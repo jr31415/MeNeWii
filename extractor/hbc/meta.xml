@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>MeNeWii Asset Extractor</name>
+  <version>1.0</version>
+  <short_description>Wii Menu assets to SD card</short_description>
+  <long_description>Reads the Wii Menu installed on this console and writes all of its graphics, layouts, animations, fonts, text, music and sound effects to sd:/menewii as PNG, JSON and WAV, together with the untouched originals.
+
+The console's internal memory is only read, never written.</long_description>
+  <ahb_access/>
+</app>

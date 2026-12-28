@@ -1,0 +1,144 @@
+#include "util.h"
+
+#include <cerrno>
+#include <sys/stat.h>
+
+namespace mnw {
+
+std::string fmt(const char* f, ...) {
+    char buf[1024];
+    va_list a;
+    va_start(a, f);
+    vsnprintf(buf, sizeof buf, f, a);
+    va_end(a);
+    return buf;
+}
+
+std::string View::str(size_t off, size_t max) const {
+    need(off, 0);
+    std::string s;
+    for (size_t i = off; i < n && s.size() < max && p[i]; i++) s += (char)p[i];
+    return s;
+}
+
+std::string View::hex(size_t off, size_t len) const {
+    need(off, len);
+    static const char d[] = "0123456789abcdef";
+    std::string s;
+    s.reserve(len * 2);
+    for (size_t i = 0; i < len; i++) {
+        s += d[p[off + i] >> 4];
+        s += d[p[off + i] & 15];
+    }
+    return s;
+}
+
+void put_utf8(std::string& s, u32 c) {
+    if (c < 0x80) s += (char)c;
+    else if (c < 0x800) { s += (char)(0xC0 | c >> 6); s += (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { s += (char)(0xE0 | c >> 12); s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63)); }
+    else { s += (char)(0xF0 | c >> 18); s += (char)(0x80 | (c >> 12 & 63)); s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63)); }
+}
+
+std::string utf16be(View v, size_t off, size_t bytes, bool stop) {
+    std::string s;
+    for (size_t i = 0; i + 1 < bytes; i += 2) {
+        u32 c = v.r16(off + i);
+        if (!c && stop) break;
+        if (c >= 0xD800 && c < 0xDC00 && i + 3 < bytes) {
+            u32 lo = v.r16(off + i + 2);
+            if (lo >= 0xDC00 && lo < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00); i += 2; }
+        }
+        if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;
+        put_utf8(s, c);
+    }
+    return s;
+}
+
+// Characters FAT cannot store (and any non-ASCII byte, e.g. Shift-JIS) become %XX, so that
+// different names always stay different.
+std::string safe_name(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char c = s[i];
+        bool bad = c < 0x20 || c > 0x7E || std::strchr("\\/:*?\"<>|%", c) || (i + 1 == s.size() && (c == '.' || c == ' '));
+        if (bad) o += fmt("%%%02X", c); else o += (char)c;
+    }
+    return o.empty() ? "_" : o;
+}
+
+std::string lower(std::string s) {
+    for (char& c : s) if (c >= 'A' && c <= 'Z') c += 32;
+    return s;
+}
+
+bool ends_with(const std::string& s, const char* x) {
+    size_t l = std::strlen(x);
+    return s.size() >= l && s.compare(s.size() - l, l, x) == 0;
+}
+
+void sha1(const u8* data, size_t len, u8 out[20]) {
+    u32 h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    auto rol = [](u32 v, int n) { return v << n | v >> (32 - n); };
+    auto block = [&](const u8* b) {
+        u32 w[80];
+        for (int i = 0; i < 16; i++) w[i] = (u32)b[i * 4] << 24 | (u32)b[i * 4 + 1] << 16 | (u32)b[i * 4 + 2] << 8 | b[i * 4 + 3];
+        for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        u32 a = h[0], c1 = h[1], c = h[2], d = h[3], e = h[4];
+        for (int i = 0; i < 80; i++) {
+            u32 f, k;
+            if (i < 20) { f = (c1 & c) | (~c1 & d); k = 0x5A827999; }
+            else if (i < 40) { f = c1 ^ c ^ d; k = 0x6ED9EBA1; }
+            else if (i < 60) { f = (c1 & c) | (c1 & d) | (c & d); k = 0x8F1BBCDC; }
+            else { f = c1 ^ c ^ d; k = 0xCA62C1D6; }
+            u32 t = rol(a, 5) + f + e + k + w[i];
+            e = d; d = c; c = rol(c1, 30); c1 = a; a = t;
+        }
+        h[0] += a; h[1] += c1; h[2] += c; h[3] += d; h[4] += e;
+    };
+    size_t i = 0;
+    for (; i + 64 <= len; i += 64) block(data + i);
+    u8 tail[128] = {0};
+    size_t r = len - i;
+    if (r) std::memcpy(tail, data + i, r);
+    tail[r] = 0x80;
+    size_t tl = r < 56 ? 64 : 128;
+    u64 bits = (u64)len * 8;
+    for (int k = 0; k < 8; k++) tail[tl - 1 - k] = (u8)(bits >> (8 * k));
+    for (size_t k = 0; k < tl; k += 64) block(tail + k);
+    for (int k = 0; k < 20; k++) out[k] = (u8)(h[k / 4] >> (24 - 8 * (k % 4)));
+}
+
+Sink::Sink(std::string root) : root_(std::move(root)) {
+    while (root_.size() > 1 && root_.back() == '/') root_.pop_back();
+    mkdir(root_.c_str(), 0777);
+}
+
+void Sink::mkdirs(const std::string& rel) {
+    for (size_t i = rel.find('/'); i != std::string::npos; i = rel.find('/', i + 1)) {
+        std::string d = rel.substr(0, i);
+        if (!made_.insert(d).second) continue;
+        std::string full = root_ + "/" + d;
+        if (mkdir(full.c_str(), 0777) != 0 && errno != EEXIST)
+            throw Error("cannot create folder " + full);
+    }
+}
+
+FILE* Sink::open(const std::string& rel) {
+    mkdirs(rel);
+    std::string full = root_ + "/" + rel;
+    FILE* f = std::fopen(full.c_str(), "wb");
+    if (!f) throw Error("cannot create " + full);
+    files++;
+    return f;
+}
+
+void Sink::write(const std::string& rel, const void* data, size_t len) {
+    FILE* f = open(rel);
+    size_t done = len ? std::fwrite(data, 1, len, f) : 0;
+    int rc = std::fclose(f);
+    if (done != len || rc != 0) throw Error("write failed (card full?): " + rel);
+    bytes += len;
+}
+
+}  // namespace mnw

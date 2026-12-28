@@ -1,0 +1,18 @@
+# Local toolchain / emulator (".nosync" also keeps them out of iCloud)
+toolchain.nosync/
+dolphin.nosync/
+
+# Build output
+extractor/build/
+extractor/dist/
+
+# Nintendo's assets, extracted from your own console. Never commit these.
+/menewii/
+/assets/
+dump.nosync/
+*.wad
+*.app
+nand.bin
+keys.bin
+
+.DS_Store
