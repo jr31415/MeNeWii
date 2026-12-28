@@ -16,11 +16,13 @@ struct Slot {
 
 class MainScreen {
 public:
-    enum Choice { kNothing, kOpen, kOptions, kBoard, kSdMenu };
+    enum Choice { kNothing, kOpen, kOptions, kBoard, kSdMenu, kEarlier, kLater };          // the last two: an arrow of an opened channel
     MainScreen(Shared& s, std::vector<Slot>& slots);
 
     void start();                                     // from the top: the clock says "Wii Menu" first
-    Choice step(bool input);                          // one frame; input: the pointers act on this screen
+    // One frame. input: the pointers act on this screen. arrows_only: on the arrows alone, for an opened
+    // channel; frozen: not even on those, which stay as they are while the channel changes.
+    Choice step(bool input, bool arrows_only = false, bool frozen = false);
     void draw(const Mtx& view = Mtx()) { draw(view, view, true); }
     void draw(const Mtx& view, const Mtx& bar, bool arrows);       // bar: the camera for what lies under the grid
     void draw_arrows();                               // only the arrows, which no camera moves
@@ -28,6 +30,8 @@ public:
     void leave();                                     // a channel was chosen: name tag and glow go, the arrows slide out
     void come_back();                                 // the camera is back: the arrows slide in
     void show_arrows(bool left, bool right);          // slides the ones that change in or out
+    int neighbour(int slot, int dir) const;           // the next place that way with something in it, round all the pages
+    void choose(int slot) { chosen = slot; page = slot / kPerPage; }   // the menu will be there when it comes back
 
     int page = 0, chosen = 0;                         // chosen: slot number for kOpen
     Mtx tile_at(int slot) const;                      // where a slot is on the current page
@@ -39,6 +43,7 @@ private:
     void tile(int page, int i, const Mtx& m, float alpha);
     void focus(int t, bool on);
     void turn(int dir);
+    int arrow_pressed();                              // -1 left, 1 right, 0 neither
     void arrows();                                    // those the page has
     void buttons_part(bool arrows, const Mtx& view);
     std::string date_text() const;
@@ -48,7 +53,7 @@ private:
     std::vector<Slot>& slots_;
     Layout bar_, grid_, noise_, glow_, clock_, btn_, sd_;
     Balloons balloons_;
-    const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_, *arw_key_l_, *arw_key_r_;
+    const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_;
     const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_;
     Btn set_, bbs_, arw_l_, arw_r_;
     Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_;

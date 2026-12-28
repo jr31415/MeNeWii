@@ -63,13 +63,18 @@ void Menu::step() {
     if (!fade_.len) { fade_.in(20); return; }
     const bool clear = !fade_.busy();
     fade_.step();
-    const bool away = channel->active();
-    const MainScreen::Choice choice = main->step(clear && !away);
+    const bool away = channel->active(), shown = channel->shown();
+    const MainScreen::Choice choice = main->step(clear && !away, shown, shown && channel->changing());
     if (away) {
         if (channel->step() == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
+        if (choice == MainScreen::kEarlier || choice == MainScreen::kLater) {
+            const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
+            main->choose(at);
+            channel->change(slots[at], at);
+        }
     } else if (choice == MainScreen::kOpen) {
         const Slot& s = slots[main->chosen];
-        if (s.ch) channel->open(*s.ch, main->chosen);     // the Disc Channel does not open yet
+        channel->open(s, main->chosen);
     }
 }
 

@@ -1,5 +1,6 @@
 #include "main_screen.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace mnw {
@@ -24,7 +25,6 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     arw_loop_ = btn_.anim(kBtn, "G_ArwRoop");
     arw_end_l_ = btn_.anim(kBtn, "G_ArwL_End"); arw_end_r_ = btn_.anim(kBtn, "G_ArwR_End");
     arw_ac_l_ = btn_.anim(kBtn, "G_ArwL_Ac"); arw_ac_r_ = btn_.anim(kBtn, "G_ArwR_Ac");
-    arw_key_l_ = btn_.anim(kBtn, "G_ArwL_HDAc"); arw_key_r_ = btn_.anim(kBtn, "G_ArwR_HDAc");
     set_ = {btn_.anim(kBtn, "G_Set"), Play(), 6900, 6906, 6930, 6938, 7000, 7020};
     bbs_ = {btn_.anim(kBtn, "G_Bbs00"), Play(), 900, 906, 930, 938, 1000, 1020};
     arw_l_ = {btn_.anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
@@ -103,8 +103,25 @@ void MainScreen::focus(int t, bool on) {
 void MainScreen::turn(int dir) {
     if (turning_ || page + dir < 0 || page + dir >= kPages) return;
     turning_ = dir;
-    s_.play("WIPL_SE_BT_PUSH");
+    s_.play("WSD_SELECT");                           // the click, and three fainter ticks after it
     if (dir > 0) scroll_.start(scroll_a_, 40, 60); else scroll_.start(scroll_a_, 0, 20);
+}
+
+int MainScreen::arrow_pressed() {
+    auto on = [&](int t) { return [this, t](const Pointer& p) { for (int k : under(p)) if (k == t) return true; return false; }; };
+    if (left_shown_ && s_.pressed(kA, on(kArwL))) { ac_l_.start(arw_ac_l_, 10700, 10726); return -1; }
+    if (right_shown_ && s_.pressed(kA, on(kArwR))) { ac_r_.start(arw_ac_r_, 10700, 10726); return 1; }
+    if ((s_.down() & kPrev) && left_shown_) return -1;         // - and + leave the arrows as they are
+    if ((s_.down() & kNext) && right_shown_) return 1;
+    return 0;
+}
+
+int MainScreen::neighbour(int slot, int dir) const {
+    for (int k = 1; k < kSlots; k++) {
+        const int at = (slot + kSlots + dir * k) % kSlots;
+        if (slots_[at].kind != Slot::kEmpty) return at;
+    }
+    return slot;
 }
 
 void MainScreen::arrows() { show_arrows(page > 0, page < kPages - 1); }
@@ -123,7 +140,7 @@ void MainScreen::leave() {
 
 void MainScreen::come_back() { arrows(); }
 
-MainScreen::Choice MainScreen::step(bool input) {
+MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
     for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
     for (Play& p : glow_p_) p.next();
     if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
@@ -136,7 +153,9 @@ MainScreen::Choice MainScreen::step(bool input) {
 
     // Pointing.
     bool now[kTargets] = {};
-    if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t : under(p)) if (!turning_ || t >= kPerPage) now[t] = true;
+    if (frozen) std::copy_n(over_, (int)kTargets, now);
+    else if (input || arrows_only) for (const Pointer& p : s_.ptr) if (p.on) for (int t : under(p))
+        if (input ? !turning_ || t >= kPerPage : t == kArwL || t == kArwR) now[t] = true;
     for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
     for (int t = 0; t < kPerPage; t++) if (!now[t] && glow_p_[t].a == glow_on_ && glow_p_[t].done()) glow_p_[t].once(glow_off_);
 
@@ -156,14 +175,14 @@ MainScreen::Choice MainScreen::step(bool input) {
     if (name.empty()) balloons_.drop(); else balloons_.point(name, at);
 
     // Choosing.
+    if (arrows_only) {
+        const int d = frozen ? 0 : arrow_pressed();
+        if (d) s_.play("WSD_SELECT");
+        return d < 0 ? kEarlier : d > 0 ? kLater : kNothing;
+    }
     if (!input) return kNothing;
     auto on = [&](int t) { return [this, t](const Pointer& p) { for (int k : under(p)) if (k == t) return true; return false; }; };
-    if (!turning_) {
-        if (left_shown_ && s_.pressed(kA, on(kArwL))) { ac_l_.start(arw_ac_l_, 10700, 10726); turn(-1); }
-        else if (right_shown_ && s_.pressed(kA, on(kArwR))) { ac_r_.start(arw_ac_r_, 10700, 10726); turn(1); }
-        else if ((s_.down() & kPrev) && left_shown_) { ac_l_.start(arw_key_l_, 10499, 10540); turn(-1); }
-        else if ((s_.down() & kNext) && right_shown_) { ac_r_.start(arw_key_r_, 10499, 10540); turn(1); }
-    }
+    if (!turning_) if (const int d = arrow_pressed()) turn(d);
     if (turning_) return kNothing;
     for (int i = 0; i < kPerPage; i++) if (over_[i] && s_.pressed(kA, on(i))) { chosen = page * kPerPage + i; balloons_.drop(); return kOpen; }
     if (s_.pressed(kA, on(kSet))) { s_.play("WIPL_SE_DECIDE"); set_.p.start(set_.a, set_.press0, set_.press1); return kOptions; }
