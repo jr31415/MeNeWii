@@ -1,0 +1,166 @@
+// MeNeWii on the console. Starts from the Homebrew Channel or straight from Priiloader; needs
+// no files besides itself: everything it shows is read from the Wii Menu in internal memory.
+#include <gccore.h>
+#include <malloc.h>
+#include <ogc/conf.h>
+#include <ogc/lwp_watchdog.h>
+#include <unistd.h>
+#include <wiiuse/wpad.h>
+
+#include <cstdlib>
+#include <ctime>
+
+#include "gfx_gx.h"
+#include "menu.h"
+#include "sound_out.h"
+
+using namespace mnw;
+
+namespace {
+
+volatile bool power_pressed, reset_pressed;
+
+// Lets this program read all of internal memory: relaxes the check in the running IOS. In RAM
+// only, and possible because the loader keeps full hardware access (<ahb_access/> in meta.xml).
+void open_nand() {
+    if (*(volatile u32*)0xCD800064 == 0xFFFFFFFF) {
+        *(volatile u16*)0xCD8B420A = 0;               // lift write protection on IOS memory
+        static const u8 from[] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66};
+        for (u8* p = (u8*)0x93400000; p < (u8*)0x94000000 - sizeof from; p += 2)
+            if (p[0] == from[0] && !std::memcmp(p, from, sizeof from)) { p[2] = 0xE0; DCFlushRange((void*)((u32)p & ~31), 64); }
+    }
+    ISFS_Initialize();
+}
+
+// Read-only.
+struct IsfsNand : Nand {
+    static constexpr u32 kChunk = 128 * 1024;
+    u8* buf = (u8*)memalign(32, kChunk);
+    fstats* st = (fstats*)memalign(32, 64);
+    char* path = (char*)memalign(32, 64 + ISFS_MAXPATH);
+    bool set(const std::string& p) { if (p.size() >= ISFS_MAXPATH) return false; std::strcpy(path, p.c_str()); return true; }
+    bool read(const std::string& p, Bytes& out, u32 off, u32 len) override {
+        out.clear();
+        if (!set(p)) return false;
+        s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
+        if (fd < 0) return false;
+        bool ok = ISFS_GetFileStats(fd, st) >= 0;
+        u32 size = ok ? st->file_length : 0;
+        off = std::min(off, size); len = std::min(len, size - off);
+        ok = ok && (!off || ISFS_Seek(fd, (s32)off, SEEK_SET) >= 0);
+        if (ok) out.resize(len);
+        for (u32 at = 0; ok && at < len;) {
+            s32 got = ISFS_Read(fd, buf, std::min(len - at, kChunk));
+            if (got <= 0) { ok = false; break; }
+            std::memcpy(&out[at], buf, got);
+            at += got;
+        }
+        ISFS_Close(fd);
+        return ok;
+    }
+    std::vector<std::string> list(const std::string& p) override {
+        std::vector<std::string> v;
+        u32* num = (u32*)memalign(32, 32);
+        *num = 0;
+        if (set(p) && ISFS_ReadDir(path, nullptr, num) >= 0 && *num) {
+            u32 n = *num, len = (n * 13 + 31) & ~31;
+            char* names = (char*)memalign(32, len);
+            std::memset(names, 0, len);
+            if (ISFS_ReadDir(path, names, num) >= 0) for (char* c = names; n-- && c < names + len; c += std::strlen(c) + 1) v.push_back(c);
+            std::free(names);
+        }
+        std::free(num);
+        return v;
+    }
+};
+
+void read_remotes(Shared& sh) {
+    static const std::pair<u32, u32> kMap[] = {
+        {WPAD_BUTTON_A, kA}, {WPAD_BUTTON_B, kB}, {WPAD_BUTTON_HOME, kHome}, {WPAD_BUTTON_MINUS, kPrev}, {WPAD_BUTTON_PLUS, kNext},
+        {WPAD_BUTTON_LEFT, kLeftKey}, {WPAD_BUTTON_RIGHT, kRightKey}, {WPAD_BUTTON_UP, kUpKey}, {WPAD_BUTTON_DOWN, kDownKey}};
+    auto keys = [](u32 b) { u32 v = 0; for (const auto& m : kMap) if (b & m.first) v |= m.second; return v; };
+    WPAD_ScanPads();
+    for (int i = 0; i < 4; i++) {
+        Pointer& p = sh.ptr[i];
+        ir_t ir;
+        std::memset(&ir, 0, sizeof ir);
+        WPAD_IR(i, &ir);
+        p.on = WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && ir.valid;
+        p.x = ir.x; p.y = ir.y; p.roll = -ir.angle;
+        p.held = keys(WPAD_ButtonsHeld(i)); p.down = keys(WPAD_ButtonsDown(i)); p.up = keys(WPAD_ButtonsUp(i));
+    }
+}
+
+void read_clock(Clock& c) {
+    time_t t = time(nullptr);
+    tm* d = gmtime(&t);
+    c = {d->tm_year + 1900, d->tm_mon + 1, d->tm_mday, d->tm_wday, d->tm_hour, d->tm_min, d->tm_sec};
+}
+
+void run() {
+    Settings set;
+    set.language = CONF_GetLanguage();
+    int r = CONF_GetRegion();
+    set.region = r >= 0 ? r : 1;
+    set.mono = CONF_GetSoundMode() == CONF_SOUND_MONO;
+    bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+    gfx::gx_init(wide);
+    WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
+    WPAD_SetVRes(WPAD_CHAN_ALL, gfx::kW, gfx::kH);
+    open_nand();
+    IsfsNand nand;
+    MenuFiles files(nand, set.language);
+    Shared sh{nand, files, set, Projection(), {}, Clock(), [](int, float) {}};
+    sh.proj.wide = wide;
+    read_clock(sh.clock);
+    Menu menu(sh);
+    SoundOut out;
+    // Everything else is loaded while the health and safety notice is up.
+    struct Loader { Menu& menu; std::string problem; } job{menu, ""};
+    lwp_t thread;
+    LWP_CreateThread(&thread, [](void* p) -> void* {
+        Loader& j = *(Loader*)p;
+        try { j.menu.load(); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        return nullptr;
+    }, &job, nullptr, 256 * 1024, 40);
+    gfx::gx_black(false);
+    while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && job.problem.empty()) {
+        read_remotes(sh);
+        read_clock(sh.clock);
+        out.play(sh.sounds);
+        menu.step();
+        gfx::frame_begin();
+        menu.draw();
+        menu.draw_pointers();
+        gfx::frame_end();
+    }
+    gfx::gx_black(true);
+    LWP_JoinThread(thread, nullptr);
+    if (!job.problem.empty()) throw Error(job.problem);
+}
+
+}  // namespace
+
+int main(int, char**) {
+    SYS_SetPowerCallback([] { power_pressed = true; });
+    SYS_SetResetCallback([](u32, void*) { reset_pressed = true; });
+    CONF_Init();
+    WPAD_Init();
+    WPAD_SetPowerButtonCallback([](s32) { power_pressed = true; });
+    srand((unsigned)gettime());
+    std::string problem;
+    try { run(); }
+    catch (const std::bad_alloc&) { problem = "Out of memory."; }
+    catch (const std::exception& e) { problem = e.what(); }
+    if (!problem.empty()) {
+        VIDEO_Init();
+        GXRModeObj* m = VIDEO_GetPreferredMode(nullptr);
+        void* fb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(m));
+        CON_Init(fb, 40, 40, m->fbWidth - 80, m->xfbHeight - 80, m->fbWidth * VI_DISPLAY_PIX_SZ);
+        VIDEO_Configure(m); VIDEO_SetNextFramebuffer(fb); VIDEO_SetBlack(false); VIDEO_Flush(); VIDEO_WaitVSync();
+        std::printf("\n  MeNeWii cannot start.\n\n  %s\n\n  Press HOME to go back.\n", problem.c_str());
+        for (;;) { WPAD_ScanPads(); if (WPAD_ButtonsDown(0) & WPAD_BUTTON_HOME || power_pressed || reset_pressed) break; VIDEO_WaitVSync(); }
+    }
+    if (power_pressed) SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+    return 0;
+}

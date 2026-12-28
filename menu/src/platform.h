@@ -1,0 +1,44 @@
+// What the menu needs from the machine it runs on. Implemented for the console (src/wii)
+// and for the desktop preview (src/host).
+#pragma once
+#include "util.h"
+
+namespace mnw {
+
+// Read-only view of the console's internal memory. The menu never writes to it.
+struct Nand {
+    virtual ~Nand() {}
+    virtual bool read(const std::string& path, Bytes& out, u32 off = 0, u32 len = 0xFFFFFFFF) = 0;   // short files give short results
+    virtual std::vector<std::string> list(const std::string& path) = 0;
+};
+
+enum Button : u32 {
+    kA = 1, kB = 2, kHome = 4, kPrev = 8, kNext = 16,
+    kLeftKey = 32, kRightKey = 64, kUpKey = 128, kDownKey = 256,
+    kArrows = kLeftKey | kRightKey | kUpKey | kDownKey,
+};
+constexpr int kPads = 5;                              // four remotes, then all GameCube controllers together
+struct Pad {
+    bool on = false, pointing = false;
+    float x = 0, y = 0, roll = 0;                     // pointer in logical units; roll in radians
+    u32 held = 0, down = 0, up = 0;
+    int battery = -1;                                 // 0..4, -1 unknown
+};
+
+struct Clock { int year = 2006, month = 11, day = 19, weekday = 0, hour = 12, minute = 0, second = 0; };
+
+struct DiscInfo {
+    enum State { kNoDrive, kEmpty, kReading, kWii, kGameCube, kUnreadable } state = kEmpty;
+    std::string id, name;
+    bool playable() const { return state == kWii || state == kGameCube; }
+};
+
+struct Settings {
+    int language = 1;                                 // SYSCONF numbering: ja en de fr es it nl zh-Hans zh-Hant ko
+    int region = 1;                                   // 0 J, 1 U, 2 E, 4 K
+    bool rumble = true, dim_when_idle = true, mono = false;
+};
+
+enum class Leave { kNone, kTitle, kDisc, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
+
+}  // namespace mnw

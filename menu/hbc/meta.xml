@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>MeNeWii</name>
+  <version>0.1</version>
+  <short_description>The Wii Menu, rebuilt</short_description>
+  <long_description>A Wii Menu that shows the pictures, texts and sounds of the Wii Menu installed on this console.
+
+The console's internal memory is only read, never written. To start it when the console is switched on, install it with Priiloader (Load/Install File) and set Priiloader's autoboot to "Installed File".</long_description>
+  <ahb_access/>
+</app>

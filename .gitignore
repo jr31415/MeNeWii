@@ -5,6 +5,8 @@ dolphin.nosync/
 # Build output
 extractor/build/
 extractor/dist/
+menu/build/
+menu/dist/
 
 # Nintendo's assets, extracted from your own console. Never commit these.
 /menewii/

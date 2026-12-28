@@ -1,0 +1,225 @@
+#include "main_screen.h"
+
+#include <cmath>
+
+namespace mnw {
+
+namespace {
+const char* const kBar = "my_IplTop_c";
+const char* const kBtn = "my_IplTop_e";
+constexpr int kClockWait = 200, kBlink = 120;         // frames until the clock replaces "Wii Menu"; from one blink to the next
+constexpr float kTileW = 128, kTileH = 96;
+}  // namespace
+
+MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
+    : s_(s), slots_(slots),
+      bar_(s.files.layout("board"), kBar, s.files.fonts), grid_(s.files.layout("chanSel"), "my_IplTop_a", s.files.fonts),
+      noise_(s.files.layout("chanSel"), "my_IplTop_b", s.files.fonts), glow_(s.files.layout("chanSel"), "my_IplTop_d", s.files.fonts),
+      clock_(s.files.layout("chanSel"), "my_Clock_a", s.files.fonts), btn_(s.files.layout("cmnBtn"), kBtn, s.files.fonts),
+      sd_(s.files.layout("cmnBtn"), "mn_Sdcard_Btn", s.files.fonts), balloons_(s) {
+    scroll_a_ = grid_.anim_only("my_IplTop_a", {"N_ChAll"});
+    noise_a_ = noise_.anim("my_IplTop_b");
+    glow_on_ = glow_.anim("my_IplTop_d_FocusOn"); glow_off_ = glow_.anim("my_IplTop_d_FocusOff");
+    clk_change_ = clock_.anim("my_Clock_a_Change"); clk_min_ = clock_.anim("my_Clock_a_Min");
+    arw_loop_ = btn_.anim(kBtn, "G_ArwRoop");
+    arw_end_l_ = btn_.anim(kBtn, "G_ArwL_End"); arw_end_r_ = btn_.anim(kBtn, "G_ArwR_End");
+    arw_ac_l_ = btn_.anim(kBtn, "G_ArwL_Ac"); arw_ac_r_ = btn_.anim(kBtn, "G_ArwR_Ac");
+    arw_key_l_ = btn_.anim(kBtn, "G_ArwL_HDAc"); arw_key_r_ = btn_.anim(kBtn, "G_ArwR_HDAc");
+    set_ = {btn_.anim(kBtn, "G_Set"), Play(), 6900, 6906, 6930, 6938, 7000, 7020};
+    bbs_ = {btn_.anim(kBtn, "G_Bbs00"), Play(), 900, 906, 930, 938, 1000, 1020};
+    arw_l_ = {btn_.anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
+    arw_r_ = {btn_.anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
+    sd_in_ = sd_.anim("mn_Sdcard_Btn_BtnL_In"); sd_over_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOver"); sd_out_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOut"); sd_on_ = sd_.anim("mn_Sdcard_Btn_BtnL_On");
+
+    grid_.anim("my_IplTop_a")->apply(0);
+    btn_.anim(kBtn)->apply(0);
+    sd_.at("Change").show(false);
+    sd_.at("N").srt[Pane::X] = -152; sd_.at("N").srt[Pane::Y] = -172;
+    grid_.at("ChMask").show(false);
+    grid_.at("Picture_16").show(false); grid_.at("ChangeTex16x9").show(false);
+
+    // Channel pictures and the clock are drawn where the screen file has empty panes for them.
+    for (int d = 0; d < 5; d++) for (int i = 0; i < kPerPage; i++)
+        if (Pane* q = grid_.pane(std::string("N_Ch_") + char('a' + d) + fmt("%02d", i + 1)))
+            q->hook = [this, d, i](const Mtx& m, float a) { tile(page + d - 2, i, m, a); };
+    for (int d = 0; d < 3; d++) if (Pane* q = grid_.pane(fmt("N_Clock%d", d))) {
+        q->show(true);
+        q->hook = [this, d](const Mtx& m, float a) { int p = page + d - 1; if (p >= 0 && p < kPages) clock_.draw(s_.proj, m, a); };
+    }
+    for (const char* n : {"Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumNull", "AM", "PM"}) if (Pane* q = clock_.pane(n)) q->show(false);
+    clock_.set_text("T_WiiMenu", s.files.text(1));
+    for (Slot& t : slots_) { t.noise = (float)(std::rand() % noise_a_->frames); if (t.icon && t.kind == Slot::kChannel) t.icon->shuffle(); }
+    start();
+}
+
+void MainScreen::start() {
+    since_ = 0;
+    noise_t_ = 0;
+    clk_p_.start(clk_change_, 0, 0);
+    loop_p_.start(arw_loop_, 10000, 10055, true);
+    loop_p_.at = 10010;                               // the arrows have been moving since the screen was set up
+    end_l_.start(arw_end_l_, 10110, 10110); end_r_.start(arw_end_r_, 10160, 10160);
+    left_shown_ = page > 0; right_shown_ = page < kPages - 1;
+    if (left_shown_) end_l_.start(arw_end_l_, 10160, 10160);
+    if (!right_shown_) end_r_.start(arw_end_r_, 10110, 10110);
+    sd_p_.start(sd_in_, 45, 45);
+    for (Btn* b : {&set_, &bbs_, &arw_l_, &arw_r_}) b->p.start(b->a, b->on0, b->on0);
+    for (Play& p : glow_p_) p = Play();
+    std::fill_n(over_, (int)kTargets, false);
+}
+
+// --- behaviour --------------------------------------------------------------------------
+std::vector<int> MainScreen::under(const Pointer& p) {
+    std::vector<int> v;
+    if (left_shown_ && btn_.hit("B_ArwL", p.x, p.y, s_.proj)) v.push_back(kArwL);
+    else if (right_shown_ && btn_.hit("B_ArwR", p.x, p.y, s_.proj)) v.push_back(kArwR);
+    else if (btn_.hit("B_Set", p.x, p.y, s_.proj)) v.push_back(kSet);
+    else if (btn_.hit("B_Bbs", p.x, p.y, s_.proj)) v.push_back(kBbs);
+    else if (sd_.hit("Ac", p.x, p.y, s_.proj)) v.push_back(kSd);
+    else for (int i = 0; i < kPerPage; i++) if (grid_.hit(fmt("N_Ch_c%02d", i + 1), p.x, p.y, s_.proj)) {
+        if (slots_[page * kPerPage + i].kind != Slot::kEmpty) v.push_back(kTile0 + i);
+        break;
+    }
+    return v;
+}
+
+void MainScreen::focus(int t, bool on) {
+    over_[t] = on;
+    if (on) s_.play(t < kPerPage ? "WIPL_SE_CH_TARGETTING" : "WIPL_SE_BT_TARGETTING");
+    auto go = [&](Btn& b) { if (on) b.p.start(b.a, b.on0, b.on1); else b.p.start(b.a, b.off0, b.off1); };
+    if (t < kPerPage) { if (on) glow_p_[t].once(glow_on_); }                              // step() lets it fade once it has lit up fully
+    else if (t == kArwL) go(arw_l_);
+    else if (t == kArwR) go(arw_r_);
+    else if (t == kSet) go(set_);
+    else if (t == kBbs) go(bbs_);
+    else if (t == kSd) sd_p_.start(on ? sd_over_ : sd_out_);
+}
+
+void MainScreen::turn(int dir) {
+    if (turning_ || page + dir < 0 || page + dir >= kPages) return;
+    turning_ = dir;
+    s_.play("WIPL_SE_BT_PUSH");
+    if (dir > 0) scroll_.start(scroll_a_, 40, 60); else scroll_.start(scroll_a_, 0, 20);
+}
+
+void MainScreen::arrows() {
+    bool l = page > 0, r = page < kPages - 1;
+    if (l != left_shown_) { left_shown_ = l; end_l_.start(arw_end_l_, l ? 10150 : 10100, l ? 10160 : 10110); }
+    if (r != right_shown_) { right_shown_ = r; end_r_.start(arw_end_r_, r ? 10150 : 10100, r ? 10160 : 10110); }
+}
+
+MainScreen::Choice MainScreen::step(bool input) {
+    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
+    for (Play& p : glow_p_) p.next();
+    balloons_.step();
+    noise_t_++;
+    if (++since_ == kClockWait) clk_p_.start(clk_change_);
+    else if (since_ > kClockWait && (since_ - kClockWait) % kBlink == kBlink / 2) clk_p_.start(clk_min_);
+    for (Slot& s : slots_) if (s.icon) s.icon->advance();
+    if (turning_ && scroll_.done()) { page += turning_; turning_ = 0; scroll_.start(scroll_a_, 0, 0); arrows(); }
+
+    // Pointing.
+    bool now[kTargets] = {};
+    if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t : under(p)) if (!turning_ || t >= kPerPage) now[t] = true;
+    for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
+    for (int t = 0; t < kPerPage; t++) if (!now[t] && glow_p_[t].a == glow_on_ && glow_p_[t].done()) glow_p_[t].once(glow_off_);
+
+    std::string name;
+    Balloons::Place at;
+    for (int t = 0; t < kTargets && name.empty(); t++) {
+        if (!now[t]) continue;
+        if (t < kPerPage) {
+            const Slot& s = slots_[page * kPerPage + t];
+            name = s.kind == Slot::kDisc ? s_.files.text(0) : s.ch ? s.ch->name : "";
+            Mtx m = tile_at(page * kPerPage + t);
+            at = {m.m[0][3], m.m[1][3] - 70, -244, 244, 19, 20};
+        } else if (t == kSet) { name = s_.files.text(14); at.x = -232; at.y = -105; }
+        else if (t == kBbs) { name = s_.files.text(15); at.x = 233; at.y = -106; }
+        else if (t == kSd) { name = s_.files.text(160); at = {-152, -122, -194, 274}; }
+    }
+    if (name.empty()) balloons_.drop(); else balloons_.point(name, at);
+
+    // Choosing.
+    if (!input) return kNothing;
+    auto on = [&](int t) { return [this, t](const Pointer& p) { for (int k : under(p)) if (k == t) return true; return false; }; };
+    if (!turning_) {
+        if (left_shown_ && s_.pressed(kA, on(kArwL))) { ac_l_.start(arw_ac_l_, 10700, 10726); turn(-1); }
+        else if (right_shown_ && s_.pressed(kA, on(kArwR))) { ac_r_.start(arw_ac_r_, 10700, 10726); turn(1); }
+        else if ((s_.down() & kPrev) && left_shown_) { ac_l_.start(arw_key_l_, 10499, 10540); turn(-1); }
+        else if ((s_.down() & kNext) && right_shown_) { ac_r_.start(arw_key_r_, 10499, 10540); turn(1); }
+    }
+    if (turning_) return kNothing;
+    for (int i = 0; i < kPerPage; i++) if (over_[i] && s_.pressed(kA, on(i))) { chosen = page * kPerPage + i; balloons_.drop(); return kOpen; }
+    if (s_.pressed(kA, on(kSet))) { s_.play("WIPL_SE_DECIDE"); set_.p.start(set_.a, set_.press0, set_.press1); return kOptions; }
+    if (s_.pressed(kA, on(kBbs))) { s_.play("WIPL_SE_DECIDE"); bbs_.p.start(bbs_.a, bbs_.press0, bbs_.press1); return kBoard; }
+    if (s_.pressed(kA, on(kSd))) { s_.play("WIPL_SE_DECIDE"); sd_p_.start(sd_on_); return kSdMenu; }
+    return kNothing;
+}
+
+Mtx MainScreen::tile_at(int slot) const {
+    int i = slot % kPerPage;
+    return Mtx::translate(-192.0f + 128 * (i % 4), 145.0f - 96 * (i / 4));
+}
+
+// --- picture ----------------------------------------------------------------------------
+std::string MainScreen::date_text() const {
+    const Clock& c = s_.clock;
+    std::string day = s_.files.text(110 + (c.weekday + 6) % 7);
+    return s_.set.region == 1 ? fmt("%s %d/%d", day.c_str(), c.month, c.day) : fmt("%s %d/%d", day.c_str(), c.day, c.month);
+}
+
+void MainScreen::clock_digits() {
+    const Clock& c = s_.clock;
+    bool half = s_.set.region == 1;                   // 12-hour clock
+    int h = half ? (c.hour + 11) % 12 + 1 : c.hour;
+    auto num = [&](const char* pane, int d) { clock_.set_texture(pane, 0, d < 0 ? std::string("my_Clock_aa.tpl") : fmt("my_Clock_a%d.tpl", d)); };
+    num("Clock3", h >= 10 ? h / 10 : -1); num("Clock2", h % 10); num("Clock1", c.minute / 10); num("Clock0", c.minute % 10);
+    clock_.at("AM_PM").show(false);
+    clock_.at("AM_PM_R").show(half);
+    clock_.set_texture("AM_PM_R", 0, c.hour < 12 ? "my_Clock_b0.tpl" : "my_Clock_b1.tpl");
+}
+
+void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
+    if (pg < 0 || pg >= kPages) return;
+    const Projection& p = s_.proj;
+    float hw = kTileW / 2 * m.m[0][0] * p.kx, hh = kTileH / 2 * m.m[1][1] * p.ky, cx = p.cx + m.m[0][3] * p.kx, cy = p.cy - m.m[1][3] * p.ky;
+    int x0 = (int)std::floor(cx - hw), x1 = (int)std::ceil(cx + hw), y0 = (int)std::floor(cy - hh), y1 = (int)std::ceil(cy + hh);
+    if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
+    gfx::scissor(x0, y0, x1 - x0, y1 - y0);
+    const Slot& s = slots_[pg * kPerPage + i];
+    if (s.kind == Slot::kEmpty || !s.icon) { noise_a_->apply(std::fmod(noise_t_ + s.noise, (float)noise_a_->frames)); noise_.draw(p, m, alpha); }
+    else s.icon->draw(p, m, alpha);
+    gfx::scissor_off();
+}
+
+void MainScreen::draw(const Mtx& view) {
+    const Projection& p = s_.proj;
+    for (const char* n : {"T_Day_a", "T_Day_b", "T_Day_c"}) bar_.set_text(n, date_text());
+    bar_.at("N_TopBack").srt[Pane::X] = 0;
+    clock_digits();
+    clk_p_.apply();
+    scroll_.apply();
+    static const char* const kMask[] = {"Picture_04", "Picture_02", "Picture_00", "Picture_01", "Picture_03"};
+    for (int d = 0; d < 5; d++) {                     // no holes and edges where there is no page
+        bool there = page + d - 2 >= 0 && page + d - 2 < kPages;
+        grid_.at(kMask[d]).show(there); grid_.at(fmt("Edge%d", d)).show(there);
+    }
+    for (Play* q : {&loop_p_, &end_l_, &end_r_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &ac_l_, &ac_r_}) q->apply();
+    sd_.at("N_Btn_On").show(sd_inserted); sd_.at("N_Btn_Off").show(!sd_inserted);
+    sd_p_.apply();
+
+    // The sheet with the channels casts its shadow on the buttons; only the arrows lie on top.
+    auto part = [&](bool arrows) {
+        for (const char* n : {"N_ArwL", "N_ArwR"}) btn_.at(n).show(arrows);
+        for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_.at(n).show(!arrows);
+        btn_.draw(p, view);
+    };
+    bar_.draw(p, view);
+    part(false);
+    sd_.draw(p, view);
+    grid_.draw(p, view);
+    for (int i = 0; i < kPerPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_.draw(p, view * tile_at(page * kPerPage + i)); }
+    part(true);
+}
+
+}  // namespace mnw

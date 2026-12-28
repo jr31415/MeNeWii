@@ -1,0 +1,55 @@
+// The first screen: four pages of channels, the clock, the date and the buttons along the bottom.
+#pragma once
+#include "screen.h"
+
+namespace mnw {
+
+constexpr int kPages = 4, kPerPage = 12, kSlots = kPages * kPerPage;
+
+// What sits in one of the 48 places.
+struct Slot {
+    enum Kind { kEmpty, kDisc, kChannel } kind = kEmpty;
+    std::shared_ptr<Channel> ch;
+    std::shared_ptr<Picture> icon;                    // null: still loading, or the channel has none
+    float noise = 0;                                  // where the picture of an empty place starts
+};
+
+class MainScreen {
+public:
+    enum Choice { kNothing, kOpen, kOptions, kBoard, kSdMenu };
+    MainScreen(Shared& s, std::vector<Slot>& slots);
+
+    void start();                                     // from the top: the clock says "Wii Menu" first
+    Choice step(bool input);                          // one frame; input: the pointers act on this screen
+    void draw(const Mtx& view = Mtx());
+    void draw_balloons() { balloons_.draw(); }
+
+    int page = 0, chosen = 0;                         // chosen: slot number for kOpen
+    Mtx tile_at(int slot) const;                      // where a slot is on the current page
+    bool sd_inserted = false;
+private:
+    enum Target { kTile0 = 0, kArwL = 20, kArwR, kSet, kBbs, kSd, kTargets };
+    struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
+    std::vector<int> under(const Pointer& p);         // what a pointer is on (at most one thing)
+    void tile(int page, int i, const Mtx& m, float alpha);
+    void focus(int t, bool on);
+    void turn(int dir);
+    void arrows();
+    std::string date_text() const;
+    void clock_digits();
+
+    Shared& s_;
+    std::vector<Slot>& slots_;
+    Layout bar_, grid_, noise_, glow_, clock_, btn_, sd_;
+    Balloons balloons_;
+    const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_, *arw_key_l_, *arw_key_r_;
+    const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_;
+    Btn set_, bbs_, arw_l_, arw_r_;
+    Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_;
+    Play glow_p_[kPerPage];
+    bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true;
+    int turning_ = 0, since_ = 0;
+    float noise_t_ = 0;
+};
+
+}  // namespace mnw

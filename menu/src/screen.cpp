@@ -1,0 +1,59 @@
+#include "screen.h"
+
+#include <algorithm>
+
+namespace mnw {
+
+Balloons::Balloons(Shared& s) : s_(s), lyt_(s.files.layout("chanSel"), "my_IplTopBalloon_a", s.files.fonts), inout_(lyt_.anim("my_IplTopBalloon_a_BalloonInOut")) {}
+
+void Balloons::point(const std::string& text, const Place& at) {
+    if (text == now_ && (text.empty() || (!items_.empty() && !items_.back().leaving && items_.back().at.x == at.x && items_.back().at.y == at.y))) return;
+    drop();
+    now_ = text;
+    if (!text.empty()) items_.push_back({text, at, 0, Play(), false});
+}
+void Balloons::drop() {
+    now_.clear();
+    for (Item& i : items_) if (!i.leaving) {
+        i.leaving = true;
+        if (i.age < i.at.delay) i.play.stop();        // was never shown
+        else i.play.start(inout_, i.play.at, 0);
+    }
+}
+void Balloons::step() {
+    for (size_t k = 0; k < items_.size();) {
+        Item& i = items_[k];
+        if (++i.age == i.at.delay && !i.leaving) i.play.start(inout_); else i.play.next();
+        if (i.age == i.at.sound && !i.leaving) s_.play("WIPL_SE_BALLOON");
+        if (i.leaving && i.play.done()) items_.erase(items_.begin() + k); else k++;
+    }
+}
+void Balloons::draw(const Mtx& view) {
+    for (Item& i : items_) {
+        if (i.age < i.at.delay) continue;
+        lyt_.set_text("T_Balloon", i.text);
+        float w = std::max(160.0f, lyt_.text_width("T_Balloon") + 40);
+        for (const char* n : {"W_Base", "W_Shade"}) lyt_.at(n).srt[Pane::W] = w;
+        i.play.apply();
+        lyt_.draw(s_.proj, view * Mtx::translate(std::min(std::max(i.at.x, i.at.left + w / 2), i.at.right - w / 2), i.at.y));
+    }
+}
+
+Cursors::Cursors(Shared& s) : s_(s) {
+    Arc a = s.files.layout("cursor");
+    for (int i = 1; i <= 4; i++) {
+        open_.emplace_back(new Layout(a, fmt("P%d_Def", i), s.files.fonts));
+        shut_.emplace_back(new Layout(a, fmt("P%d_Cat", i), s.files.fonts));
+    }
+}
+void Cursors::draw() {
+    for (int i = kPads - 1; i >= 0; i--) {
+        const Pointer& p = s_.ptr[i];
+        if (!p.on) continue;
+        Layout& l = *(grab[i] ? shut_ : open_)[std::min(i, 3)];
+        for (const char* n : {"N_Rot", "N_SRot"}) l.at(n).srt[Pane::RZ] = p.roll;
+        l.draw(s_.proj, Mtx::translate((p.x - s_.proj.cx) / s_.proj.kx, (s_.proj.cy - p.y) / s_.proj.ky));
+    }
+}
+
+}  // namespace mnw

@@ -1,0 +1,32 @@
+# The menu
+
+A replacement for the Wii Menu, to be started by Priiloader in its place. Everything it shows and plays is read, while it runs, from the Wii Menu already installed on the console. No Nintendo files are in this repository or in the built app.
+
+**Unfinished, and not yet tried on a real Wii.** Do not make it the autoboot on a console you rely on.
+
+## State
+
+| Works | Missing |
+|---|---|
+| Health and safety notice | Opening and starting channels |
+| Four pages of channels and their icons | Disc Channel and discs |
+| Pointer, name tags, clock and date | HOME Menu (HOME only quits) |
+| Music and sound effects | Moving channels, Wii Options, Message Board, SD Card Menu |
+| | 16:9 (looks wrong) |
+
+The console's internal memory is only read.
+
+## Build
+
+`./build.sh` needs devkitPPC, libogc and ppc-zlib, either in `$DEVKITPRO` or in `../toolchain.nosync/devkitpro`. The result is `dist/apps/menewii`.
+
+## Install
+
+1. Copy `dist/apps` to the root of the SD card.
+2. Start **MeNeWii** from the Homebrew Channel (1.1.0 or newer).
+3. To start it when the console is switched on: in Priiloader choose Load/Install File, pick MeNeWii, and set autoboot to Installed File. Holding RESET while switching on opens Priiloader again.
+
+## On a Mac
+
+- `./play.sh [us|eu|jp|kr] [real]` runs it in Dolphin; `real` runs the Wii Menu instead, to compare. It expects Dolphin and console folders in `../dolphin.nosync`, which are not part of the repository.
+- `tests/capture.py` records the real menu or this one in Dolphin with scripted input. `tests/replay.cpp` draws and plays this one with the inputs of such a recording and compares the two. Recordings stay out of the repository.

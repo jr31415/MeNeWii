@@ -1,0 +1,73 @@
+// What the menu's screens share: the console, the menu's files, the picture's proportions and
+// the pointers. Times are frames, as in the console's own animations.
+#pragma once
+#include "files.h"
+#include "sound.h"
+#include "titles.h"
+
+namespace mnw {
+
+struct Pointer {                                      // one Wii Remote, or the GameCube Controllers
+    bool on = false;                                  // aimed at the screen
+    float x = 0, y = 0, roll = 0;                     // pixels; degrees, anticlockwise
+    u32 held = 0, down = 0, up = 0;
+};
+
+struct Shared {
+    Nand& nand;
+    MenuFiles& files;
+    Settings& set;
+    Projection proj;
+    Pointer ptr[kPads];
+    Clock clock;
+    std::function<void(int pad, float seconds)> rumble;
+    std::atomic<Sounds*> sounds{nullptr};             // null until they are loaded
+    int play(const char* name) { Sounds* s = sounds; return s ? s->play(name) : 0; }          // starts a sound of the menu
+    u32 down() const { u32 b = 0; for (const Pointer& p : ptr) b |= p.down; return b; }
+    // Button b was pressed by a pointer for which the test holds.
+    template <class F> bool pressed(u32 b, F&& over) const { for (const Pointer& p : ptr) if (p.on && (p.down & b) && over(p)) return true; return false; }
+    template <class F> bool any(F&& over) const { for (const Pointer& p : ptr) if (p.on && over(p)) return true; return false; }
+};
+
+// The little name tags: they appear a moment after the pointer comes to rest on something.
+class Balloons {
+public:
+    explicit Balloons(Shared& s);
+    struct Place { float x = 0, y = 0, left = -274, right = 274; int delay = 17, sound = 17; };              // centre; edges it may not cross; frames until it appears and is heard
+    // Call every frame with what is under the pointer now ("" for nothing).
+    void point(const std::string& text, const Place& at);
+    void drop();                                      // fade out now
+    void step();
+    void draw(const Mtx& view = Mtx());
+private:
+    struct Item { std::string text; Place at; int age; Play play; bool leaving; };
+    Shared& s_;
+    Layout lyt_;
+    const Anim* inout_;
+    std::vector<Item> items_;
+    std::string now_;
+};
+
+// The hands that show where the remotes point: open, or closed while something is held.
+class Cursors {
+public:
+    explicit Cursors(Shared& s);
+    void draw();
+    bool grab[kPads] = {};
+private:
+    Shared& s_;
+    std::vector<std::unique_ptr<Layout>> open_, shut_;
+};
+
+// Fades between screens: brightness goes from black to full in equal steps.
+struct Fade {
+    int at = 0, len = 0;                              // at counts from 0 (black) to len (clear)
+    int dir = 0;
+    void in(int n) { len = n; at = 0; dir = 1; }
+    void out(int n) { len = n; at = n; dir = -1; }
+    void step() { at += dir; if (at <= 0) { at = 0; if (dir < 0) dir = 0; } if (at >= len) { at = len; if (dir > 0) dir = 0; } }
+    bool busy() const { return dir != 0; }
+    void draw(u32 rgb = 0) const { if (at < len) gfx::fill(0, 0, gfx::kW, gfx::kH, rgb | (u32)(255 - 255 * at / len)); }
+};
+
+}  // namespace mnw
