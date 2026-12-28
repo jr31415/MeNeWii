@@ -17,8 +17,11 @@ struct Channel {
 std::string content_path(Nand& n, const std::string& title_dir, u32 index);
 
 std::vector<Channel> find_channels(Nand& n, int language);
-std::vector<u64> console_order(Nand& n);              // channel order last used by the Wii Menu; empty if unknown
-void sort_channels(std::vector<Channel>& c, const std::vector<u64>& order);               // unknown channels go last
+// What the menu shows in each of its places: an index into `c`, or one of these.
+constexpr int kNoChannel = -1, kDiscDrive = -2;
+// As the Wii Menu arranges them: the disc drive and each channel where the menu last had them;
+// channels it has not seen yet take the first free places.
+std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places);
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p);                        // unwrapped: an archive, or audio
 std::shared_ptr<SysFont> load_console_font(Nand& n, const std::string& name);              // "wbf1.brfna"; null if not found

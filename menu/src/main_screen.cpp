@@ -188,7 +188,9 @@ void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
     if (pg < 0 || pg >= kPages) return;
     const Projection& p = s_.proj;
     float hw = kTileW / 2 * m.m[0][0] * p.kx, hh = kTileH / 2 * m.m[1][1] * p.ky, cx = p.cx + m.m[0][3] * p.kx, cy = p.cy - m.m[1][3] * p.ky;
-    int x0 = (int)std::floor(cx - hw), x1 = (int)std::ceil(cx + hw), y0 = (int)std::floor(cy - hh), y1 = (int)std::ceil(cy + hh);
+    // The same pixels the tile's rectangle would cover: the GPU tests each one at 7/12 of it.
+    auto edge = [](float v) { return (int)std::ceil(v - 7.0f / 12); };
+    int x0 = edge(cx - hw), x1 = edge(cx + hw), y0 = edge(cy - hh), y1 = edge(cy + hh);
     if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
     gfx::scissor(x0, y0, x1 - x0, y1 - y0);
     const Slot& s = slots_[pg * kPerPage + i];

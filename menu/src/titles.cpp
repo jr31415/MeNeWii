@@ -80,22 +80,25 @@ std::vector<Channel> find_channels(Nand& n, int language) {
     return v;
 }
 
-std::vector<u64> console_order(Nand& n) {
-    std::vector<u64> v;
-    Bytes b;
-    if (!n.read("/title/00000001/00000002/data/iplsave.bin", b)) return v;
-    View d(b);
-    if (!d.tag(0, "RIPL") || d.n < 0x310) return v;
-    for (int i = 0; i < 48; i++) {                    // four pages of twelve
-        size_t o = 0x10 + i * 16;
-        if (d.r8(o) == 3) v.push_back(d.r64(o + 8));
+std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places) {
+    std::vector<int> v(places, kNoChannel);
+    std::vector<bool> put(c.size(), false);
+    bool disc = false;
+    Bytes b;                                          // "RIPL", then 16 bytes for each place
+    if (n.read("/title/00000001/00000002/data/iplsave.bin", b) && View(b).tag(0, "RIPL")) {
+        View d(b);
+        for (int i = 0; i < places && 0x20 + (size_t)i * 16 <= d.n; i++) {
+            const size_t o = 0x10 + i * 16;
+            const int type = d.r8(o);                 // 1 the disc drive, 3 a channel
+            if (type == 1 && !disc) { v[i] = kDiscDrive; disc = true; }
+            else if (type == 3)                       // one that is gone leaves its place empty
+                for (size_t k = 0; k < c.size(); k++) if (!put[k] && c[k].id == d.r64(o + 8)) { v[i] = (int)k; put[k] = true; break; }
+        }
     }
+    auto take = [&](int what) { for (int& p : v) if (p == kNoChannel) { p = what; return; } };
+    if (!disc) take(kDiscDrive);
+    for (size_t k = 0; k < c.size(); k++) if (!put[k]) take((int)k);
     return v;
-}
-
-void sort_channels(std::vector<Channel>& c, const std::vector<u64>& order) {
-    auto rank = [&](const Channel& x) { return std::find(order.begin(), order.end(), x.id) - order.begin(); };
-    std::stable_sort(c.begin(), c.end(), [&](const Channel& a, const Channel& b) { return rank(a) < rank(b); });
 }
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p) {
