@@ -80,6 +80,15 @@ std::vector<Channel> find_channels(Nand& n, int language) {
     return v;
 }
 
+// Channels without a saved place are put down in this order: the ones the console came with first, as
+// its own menu lays them out (Mii, Photo, Shop, Forecast, News).
+static int factory_rank(const Channel& c) {
+    static const char* const kFactory[] = {"HAC", "HAA", "HAB", "HAF", "HAG"};
+    int i = 0;
+    while (i < 5 && c.code.compare(0, 3, kFactory[i]) != 0) i++;
+    return i;
+}
+
 std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places) {
     std::vector<int> v(places, kNoChannel);
     std::vector<bool> put(c.size(), false);
@@ -97,7 +106,8 @@ std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places) {
     }
     auto take = [&](int what) { for (int& p : v) if (p == kNoChannel) { p = what; return; } };
     if (!disc) take(kDiscDrive);
-    for (size_t k = 0; k < c.size(); k++) if (!put[k]) take((int)k);
+    for (int rank = 0; rank <= 5; rank++)
+        for (size_t k = 0; k < c.size(); k++) if (!put[k] && factory_rank(c[k]) == rank) take((int)k);
     return v;
 }
 

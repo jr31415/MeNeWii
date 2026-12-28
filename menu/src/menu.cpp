@@ -44,6 +44,7 @@ void Menu::load() {
     cursors_.reset(new Cursors(s_));
     slots = load_slots(s_);
     main.reset(new MainScreen(s_, slots));
+    channel.reset(new ChannelScreen(s_, *main, music_));
     loaded_ = true;
 }
 
@@ -62,15 +63,22 @@ void Menu::step() {
     if (!fade_.len) { fade_.in(20); return; }
     const bool clear = !fade_.busy();
     fade_.step();
-    main->step(clear);
+    const bool away = channel->active();
+    const MainScreen::Choice choice = main->step(clear && !away);
+    if (away) {
+        if (channel->step() == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
+    } else if (choice == MainScreen::kOpen) {
+        const Slot& s = slots[main->chosen];
+        if (s.ch) channel->open(*s.ch, main->chosen);     // the Disc Channel does not open yet
+    }
 }
 
 void Menu::draw() {
     gfx::scene_begin(0xFF);
     if (health_) { if (!black_) health_->draw(); return; }
     if (!loaded_ || !fade_.len) return;
-    main->draw();
-    main->draw_balloons();
+    if (channel->active()) channel->draw();
+    else { main->draw(); main->draw_balloons(); }
     fade_.draw();
 }
 

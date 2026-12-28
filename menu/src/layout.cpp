@@ -366,7 +366,7 @@ void Layout::draw(const Projection& p, const Mtx& base, float alpha) { for (int 
 
 void Layout::draw(int i, const Mtx& parent, float inherited, const Projection& p) {
     Pane& q = panes[i];
-    if (q.vis < 0.5f) return;
+    if (q.vis < 0.5f || q.gone) return;
     Mtx m = parent * local(q, p);
     float own = inherited * clamp01(q.vc[16] / 255), w = q.srt[Pane::W], h = q.srt[Pane::H];
     float x0 = -w * (q.origin % 3) * 0.5f, y0 = h * (q.origin / 3) * 0.5f;
@@ -547,7 +547,7 @@ Picture::Picture(Arc arc, const std::string& name, int language, const FontSourc
     std::set<std::string> keep;
     if (const auto* g = layout.group(mine)) keep.insert(g->begin(), g->end());
     for (const char* l : kLangGroup) if (const auto* g = layout.group(l)) for (Pane& q : layout.panes)
-        if (!keep.count(q.name) && std::find(g->begin(), g->end(), q.name) != g->end()) q.hook = [](const Mtx&, float) {};    // draws nothing
+        if (!keep.count(q.name) && std::find(g->begin(), g->end(), q.name) != g->end()) q.gone = true;
 }
 
 void Picture::shuffle() { if (!scripted) for (Clip& c : clips) if (c.a->loop && c.len > 0) c.at = (float)(std::rand() % c.len); }

@@ -112,6 +112,67 @@ Wave parse_bns(View d) {
     return w;
 }
 
+namespace {
+// Samples as stored, 8 or 16 bits, one channel after the other in each frame.
+void pcm_channels(Wave& w, View s, u32 chans, u32 bits, bool big, size_t frames, bool unsigned8) {
+    w.ch.assign(chans, std::vector<s16>(frames));
+    for (size_t i = 0, o = 0; i < frames; i++)
+        for (u32 c = 0; c < chans; c++, o += bits / 8)
+            w.ch[c][i] = bits == 8 ? (s16)((u16)(u8)(s.r8(o) ^ (unsigned8 ? 0x80 : 0)) << 8) : (s16)(big ? s.r16(o) : (u16)(s.r8(o) | s.r8(o + 1) << 8));
+}
+}  // namespace
+
+Wave parse_wav(View d) {
+    auto le16 = [&](size_t o) { return (u32)(d.r8(o) | d.r8(o + 1) << 8); };
+    auto le32 = [&](size_t o) { return le16(o) | le16(o + 2) << 16; };
+    if (!d.tag(0, "RIFF") || !d.tag(8, "WAVE")) throw Error("not a WAV file");
+    Wave w;
+    u32 format = 0, chans = 0, bits = 0;
+    size_t data = 0, len = 0;
+    for (size_t o = 12; o + 8 <= d.n;) {
+        const size_t n = le32(o + 4), at = o + 8;
+        if (d.tag(o, "fmt ")) { format = le16(at); chans = le16(at + 2); w.rate = (int)le32(at + 4); bits = le16(at + 14); }
+        else if (d.tag(o, "data")) { data = at; len = std::min(n, d.n - at); }
+        else if (d.tag(o, "smpl") && n >= 60 && le32(at + 28)) { w.loop = true; w.loop_start = le32(at + 44); w.loop_end = le32(at + 48) + 1; }
+        o = at + n + (n & 1);
+    }
+    if (format != 1 || !chans || chans > 2 || (bits != 8 && bits != 16) || !data || w.rate <= 0) throw Error("unsupported WAV");
+    pcm_channels(w, d.sub(data, len), chans, bits, false, len / (chans * bits / 8), true);
+    if (!w.loop || w.loop_end > w.frames()) w.loop_end = (u32)w.frames();
+    if (w.loop_start >= w.loop_end) w.loop = false;
+    return w;
+}
+
+Wave parse_aiff(View d) {
+    if (!d.tag(0, "FORM") || !d.tag(8, "AIFF")) throw Error("not an AIFF file");
+    Wave w;
+    u32 chans = 0, bits = 0, frames = 0;
+    size_t data = 0, len = 0, inst = 0;
+    std::map<int, u32> marks;
+    for (size_t o = 12; o + 8 <= d.n;) {
+        const size_t n = d.r32(o + 4), at = o + 8;
+        if (d.tag(o, "COMM")) {
+            chans = d.r16(at); frames = d.r32(at + 2); bits = d.r16(at + 6);
+            const int e = (d.r16(at + 8) & 0x7FFF) - 16383;                          // the rate is an 80-bit number
+            w.rate = e >= 0 && e < 31 ? (int)(d.r32(at + 10) >> (31 - e)) : 0;
+        } else if (d.tag(o, "SSND") && n >= 8) { const size_t skip = d.r32(at); data = at + 8 + skip; len = n - 8 > skip ? n - 8 - skip : 0; }
+        else if (d.tag(o, "MARK")) for (size_t i = 0, p = at + 2, count = d.r16(at); i < count; i++) { marks[d.rs16(p)] = d.r32(p + 2); p += 6 + ((d.r8(p + 6) + 2) & ~1u); }
+        else if (d.tag(o, "INST") && n >= 20) inst = at;
+        o = at + n + (n & 1);
+    }
+    if (!chans || chans > 2 || (bits != 8 && bits != 16) || !data || w.rate <= 0 || data > d.n) throw Error("unsupported AIFF");
+    const size_t each = chans * bits / 8;
+    pcm_channels(w, d.sub(data, std::min(len, d.n - data)), chans, bits, true, std::min<size_t>(frames, std::min(len, d.n - data) / each), false);
+    w.loop_end = (u32)w.frames();
+    if (inst && d.r16(inst + 8) && marks.count(d.rs16(inst + 10)) && marks.count(d.rs16(inst + 12))) {
+        w.loop = true;
+        w.loop_start = marks[d.rs16(inst + 10)];
+        w.loop_end = std::min(marks[d.rs16(inst + 12)], w.loop_end);
+        if (w.loop_start >= w.loop_end) w.loop = false;
+    }
+    return w;
+}
+
 Wave parse_rstm(View d) {
     size_t head = d.r32(16) + 8;
     size_t si = head + d.r32(head + 4), ct = head + d.r32(head + 20);

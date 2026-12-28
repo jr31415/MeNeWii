@@ -56,6 +56,7 @@ struct Pane {
     float infl[4] = {};
     std::vector<std::pair<int, u8>> frames;           // material, flip
     std::function<void(const Mtx&, float alpha)> hook;                                      // drawn in place of the pane, before its children
+    bool gone = false;                                // never drawn, nor anything under it: another language's
     void show(bool on) { vis = on; }
     void alpha(float a) { vc[16] = a; }
 };

@@ -23,6 +23,8 @@ struct Shared {
     std::function<void(int pad, float seconds)> rumble;
     std::atomic<Sounds*> sounds{nullptr};             // null until they are loaded
     int play(const char* name) { Sounds* s = sounds; return s ? s->play(name) : 0; }          // starts a sound of the menu
+    // Runs work beside the picture, if the machine can; otherwise at once.
+    std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
     u32 down() const { u32 b = 0; for (const Pointer& p : ptr) b |= p.down; return b; }
     // Button b was pressed by a pointer for which the test holds.
     template <class F> bool pressed(u32 b, F&& over) const { for (const Pointer& p : ptr) if (p.on && (p.down & b) && over(p)) return true; return false; }
@@ -38,6 +40,7 @@ public:
     // Call every frame with what is under the pointer now ("" for nothing).
     void point(const std::string& text, const Place& at);
     void drop();                                      // fade out now
+    void clear() { items_.clear(); now_.clear(); }    // gone at once
     void step();
     void draw(const Mtx& view = Mtx());
 private:
@@ -68,7 +71,8 @@ struct Fade {
     void out(int n) { len = n; at = n; dir = -1; }
     void step() { at += dir; if (at <= 0) { at = 0; if (dir < 0) dir = 0; } if (at >= len) { at = len; if (dir > 0) dir = 0; } }
     bool busy() const { return dir != 0; }
-    void draw(u32 rgb = 0) const { if (at < len) gfx::fill(0, 0, gfx::kW, gfx::kH, rgb | (u32)(255 - 255 * at / len)); }
+    // The console rounds down the opacity of whatever is coming: the picture, or the black.
+    void draw(u32 rgb = 0) const { if (at < len) gfx::fill(0, 0, gfx::kW, gfx::kH, rgb | (u32)(dir < 0 ? 255 * (len - at) / len : 255 - 255 * at / len)); }
 };
 
 }  // namespace mnw

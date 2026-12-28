@@ -49,7 +49,7 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     for (int d = 0; d < 3; d++) if (Pane* q = grid_.pane(fmt("N_Clock%d", d))) {
         q->show(true);
         // The empty pane only says where the clock goes: its own narrowing on 16:9 screens must not apply twice.
-        q->hook = [this, d](const Mtx& m, float a) { int p = page + d - 1; if (p >= 0 && p < kPages) clock_.draw(s_.proj, Mtx::translate(m.m[0][3], m.m[1][3]), a); };
+        q->hook = [this, d](const Mtx& m, float a) { int p = page + d - 1; if (p >= 0 && p < kPages) clock_.draw(s_.proj, Mtx::translate(m.m[0][3], m.m[1][3]) * Mtx::scale(view_.m[0][0], view_.m[1][1]), a); };
     }
     for (const char* n : {"Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumNull", "AM", "PM"}) if (Pane* q = clock_.pane(n)) q->show(false);
     clock_.set_text("T_WiiMenu", s.files.text(1));
@@ -62,7 +62,7 @@ void MainScreen::start() {
     noise_t_ = 0;
     clk_p_.start(clk_change_, 0, 0);
     loop_p_.start(arw_loop_, 10000, 10055, true);
-    loop_p_.at = 10010;                               // the arrows have been moving since the screen was set up
+    loop_p_.at = 10011;                               // the arrows have been moving since the screen was set up
     end_l_.start(arw_end_l_, 10110, 10110); end_r_.start(arw_end_r_, 10160, 10160);
     left_shown_ = page > 0; right_shown_ = page < kPages - 1;
     if (left_shown_) end_l_.start(arw_end_l_, 10160, 10160);
@@ -107,15 +107,26 @@ void MainScreen::turn(int dir) {
     if (dir > 0) scroll_.start(scroll_a_, 40, 60); else scroll_.start(scroll_a_, 0, 20);
 }
 
-void MainScreen::arrows() {
-    bool l = page > 0, r = page < kPages - 1;
+void MainScreen::arrows() { show_arrows(page > 0, page < kPages - 1); }
+
+void MainScreen::show_arrows(bool l, bool r) {
     if (l != left_shown_) { left_shown_ = l; end_l_.start(arw_end_l_, l ? 10150 : 10100, l ? 10160 : 10110); }
     if (r != right_shown_) { right_shown_ = r; end_r_.start(arw_end_r_, r ? 10150 : 10100, r ? 10160 : 10110); }
 }
 
+void MainScreen::leave() {
+    balloons_.clear();
+    left_ = true;                                     // the glow is still there in the frame of the press
+    std::fill_n(over_, (int)kTargets, false);
+    show_arrows(false, false);
+}
+
+void MainScreen::come_back() { arrows(); }
+
 MainScreen::Choice MainScreen::step(bool input) {
     for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
     for (Play& p : glow_p_) p.next();
+    if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
     balloons_.step();
     noise_t_++;
     if (++since_ == kClockWait) clk_p_.start(clk_change_);
@@ -199,8 +210,9 @@ void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
     gfx::scissor_off();
 }
 
-void MainScreen::draw(const Mtx& view) {
+void MainScreen::draw(const Mtx& view, const Mtx& bar, bool arrows) {
     const Projection& p = s_.proj;
+    view_ = view;
     for (const char* n : {"T_Day_a", "T_Day_b", "T_Day_c"}) bar_.set_text(n, date_text());
     bar_.at("N_TopBack").srt[Pane::X] = 0;
     clock_digits();
@@ -216,17 +228,24 @@ void MainScreen::draw(const Mtx& view) {
     sd_p_.apply();
 
     // The sheet with the channels casts its shadow on the buttons; only the arrows lie on top.
-    auto part = [&](bool arrows) {
-        for (const char* n : {"N_ArwL", "N_ArwR"}) btn_.at(n).show(arrows);
-        for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_.at(n).show(!arrows);
-        btn_.draw(p, view);
-    };
-    bar_.draw(p, view);
-    part(false);
-    sd_.draw(p, view);
+    bar_.draw(p, bar);
+    buttons_part(false, bar);
+    sd_.draw(p, bar);
     grid_.draw(p, view);
     for (int i = 0; i < kPerPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_.draw(p, view * tile_at(page * kPerPage + i)); }
-    part(true);
+    if (arrows) buttons_part(true, view);
+}
+
+// The layout with the two round buttons also holds the arrows: draws the one or the other.
+void MainScreen::buttons_part(bool arrows, const Mtx& view) {
+    for (const char* n : {"N_ArwL", "N_ArwR"}) btn_.at(n).show(arrows);
+    for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_.at(n).show(!arrows);
+    btn_.draw(s_.proj, view);
+}
+
+void MainScreen::draw_arrows() {
+    for (Play* q : {&loop_p_, &end_l_, &end_r_, &arw_l_.p, &arw_r_.p, &ac_l_, &ac_r_}) q->apply();
+    buttons_part(true, Mtx());
 }
 
 }  // namespace mnw

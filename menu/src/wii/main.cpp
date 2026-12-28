@@ -4,6 +4,7 @@
 #include <malloc.h>
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/wiilaunch.h>
 #include <unistd.h>
 #include <wiiuse/wpad.h>
 
@@ -38,8 +39,12 @@ struct IsfsNand : Nand {
     u8* buf = (u8*)memalign(32, kChunk);
     fstats* st = (fstats*)memalign(32, 64);
     char* path = (char*)memalign(32, 64 + ISFS_MAXPATH);
+    mutex_t lock = LWP_MUTEX_NULL;                    // the buffers above are used from two threads
+    IsfsNand() { LWP_MutexInit(&lock, false); }
+    struct Hold { mutex_t m; Hold(mutex_t m) : m(m) { LWP_MutexLock(m); } ~Hold() { LWP_MutexUnlock(m); } };
     bool set(const std::string& p) { if (p.size() >= ISFS_MAXPATH) return false; std::strcpy(path, p.c_str()); return true; }
     bool read(const std::string& p, Bytes& out, u32 off, u32 len) override {
+        Hold hold(lock);
         out.clear();
         if (!set(p)) return false;
         s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
@@ -59,6 +64,7 @@ struct IsfsNand : Nand {
         return ok;
     }
     std::vector<std::string> list(const std::string& p) override {
+        Hold hold(lock);
         std::vector<std::string> v;
         u32* num = (u32*)memalign(32, 32);
         *num = 0;
@@ -73,6 +79,22 @@ struct IsfsNand : Nand {
         return v;
     }
 };
+
+// One piece of work at a time beside the picture: reading what a channel shows when it is opened.
+lwp_t worker = LWP_THREAD_NULL;
+std::function<void()> job;
+void finish_background() {
+    if (worker != LWP_THREAD_NULL) LWP_JoinThread(worker, nullptr);
+    worker = LWP_THREAD_NULL;
+}
+void background(std::function<void()> f) {
+    finish_background();
+    job = std::move(f);
+    if (LWP_CreateThread(&worker, [](void*) -> void* { job(); job = nullptr; return nullptr; }, nullptr, nullptr, 256 * 1024, 40) < 0) {
+        worker = LWP_THREAD_NULL;
+        job(); job = nullptr;
+    }
+}
 
 void read_remotes(Shared& sh) {
     static const std::pair<u32, u32> kMap[] = {
@@ -97,7 +119,8 @@ void read_clock(Clock& c) {
     c = {d->tm_year + 1900, d->tm_mon + 1, d->tm_mday, d->tm_wday, d->tm_hour, d->tm_min, d->tm_sec};
 }
 
-void run() {
+// Returns the channel to start, or 0.
+u64 run() {
     Settings set;
     set.language = CONF_GetLanguage();
     int r = CONF_GetRegion();
@@ -112,19 +135,20 @@ void run() {
     MenuFiles files(nand, set.language);
     Shared sh{nand, files, set, Projection(), {}, Clock(), [](int, float) {}};
     sh.proj.wide = wide;
+    sh.background = background;
     read_clock(sh.clock);
     Menu menu(sh);
     SoundOut out;
     // Everything else is loaded while the health and safety notice is up.
-    struct Loader { Menu& menu; std::string problem; } job{menu, ""};
+    struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
     LWP_CreateThread(&thread, [](void* p) -> void* {
         Loader& j = *(Loader*)p;
         try { j.menu.load(); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
         return nullptr;
-    }, &job, nullptr, 256 * 1024, 40);
+    }, &loader, nullptr, 256 * 1024, 40);
     gfx::gx_black(false);
-    while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && job.problem.empty()) {
+    while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && loader.problem.empty()) {
         read_remotes(sh);
         read_clock(sh.clock);
         out.play(sh.sounds);
@@ -136,7 +160,9 @@ void run() {
     }
     gfx::gx_black(true);
     LWP_JoinThread(thread, nullptr);
-    if (!job.problem.empty()) throw Error(job.problem);
+    finish_background();
+    if (!loader.problem.empty()) throw Error(loader.problem);
+    return menu.leave == Leave::kTitle && !power_pressed ? menu.title : 0;
 }
 
 }  // namespace
@@ -149,9 +175,19 @@ int main(int, char**) {
     WPAD_SetPowerButtonCallback([](s32) { power_pressed = true; });
     srand((unsigned)gettime());
     std::string problem;
-    try { run(); }
+    u64 title = 0;
+    try { title = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
+    if (title) {                                      // everything of the menu is shut down by now
+        WPAD_Shutdown();
+        ISFS_Deinitialize();
+        WII_Initialize();
+        const s32 r = WII_LaunchTitle(title);         // does not come back if it works
+        problem = fmt("The channel could not be started (error %d).", (int)r);
+        ISFS_Initialize();
+        WPAD_Init();
+    }
     if (!problem.empty()) {
         VIDEO_Init();
         GXRModeObj* m = VIDEO_GetPreferredMode(nullptr);

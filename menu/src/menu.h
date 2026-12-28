@@ -1,5 +1,6 @@
 // The whole menu: the channels, the screens and the way from one to the other.
 #pragma once
+#include "channel_screen.h"
 #include "health.h"
 #include "main_screen.h"
 
@@ -11,11 +12,13 @@ public:
     void load();                                      // the channels and screens; may run beside step() and draw()
     void step();                                      // one frame: acts on the inputs and moves everything on
     void draw();                                      // the picture, without the pointers
-    void draw_pointers() { if (main && !health_) cursors_->draw(); }
+    void draw_pointers() { if (main && !health_ && !(channel && channel->pointer_hidden())) cursors_->draw(); }
     Leave leave = Leave::kNone;                       // set when the menu is done
+    u64 title = 0;                                    // the channel to start, when leaving for one
     std::unique_ptr<Sounds> sounds;
     std::vector<Slot> slots;
     std::unique_ptr<MainScreen> main;
+    std::unique_ptr<ChannelScreen> channel;
 private:
     Shared& s_;
     std::unique_ptr<HealthScreen> health_;

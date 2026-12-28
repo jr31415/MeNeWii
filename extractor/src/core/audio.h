@@ -17,6 +17,8 @@ Wave parse_wave_info(View d, size_t info, size_t base, View data);
 Wave parse_rwav(View d);
 Wave parse_bns(View d);
 Wave parse_rstm(View d);
+Wave parse_wav(View d);                               // plain PCM, as the sound of a channel may be
+Wave parse_aiff(View d);
 
 void write_wav(Sink& out, const std::string& path, const Wave& w);
 void wave_json(Json& j, const Wave& w);

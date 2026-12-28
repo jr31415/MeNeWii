@@ -215,8 +215,10 @@ void target_begin(int w, int h, u32 clear) {
 void target_end(Texture& to) {
     GX_SetTexCopySrc(0, 0, (u16)tw, (u16)th);
     GX_SetTexCopyDst((u16)to.w, (u16)to.h, (u32)to.fmt, GX_FALSE);
+    GX_SetCopyFilter(GX_FALSE, nullptr, GX_FALSE, nullptr);          // the picture as it is: smoothed once, on its way out
     GX_CopyTex(to.data, GX_FALSE);
     GX_PixModeSync();
+    GX_SetCopyFilter(mode.aa, mode.sample_pattern, GX_TRUE, mode.vfilter);
     GX_InvalidateTexAll();
     tw = th = 0;
     view(kW, kH);

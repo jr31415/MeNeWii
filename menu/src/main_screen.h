@@ -21,8 +21,13 @@ public:
 
     void start();                                     // from the top: the clock says "Wii Menu" first
     Choice step(bool input);                          // one frame; input: the pointers act on this screen
-    void draw(const Mtx& view = Mtx());
+    void draw(const Mtx& view = Mtx()) { draw(view, view, true); }
+    void draw(const Mtx& view, const Mtx& bar, bool arrows);       // bar: the camera for what lies under the grid
+    void draw_arrows();                               // only the arrows, which no camera moves
     void draw_balloons() { balloons_.draw(); }
+    void leave();                                     // a channel was chosen: name tag and glow go, the arrows slide out
+    void come_back();                                 // the camera is back: the arrows slide in
+    void show_arrows(bool left, bool right);          // slides the ones that change in or out
 
     int page = 0, chosen = 0;                         // chosen: slot number for kOpen
     Mtx tile_at(int slot) const;                      // where a slot is on the current page
@@ -34,7 +39,8 @@ private:
     void tile(int page, int i, const Mtx& m, float alpha);
     void focus(int t, bool on);
     void turn(int dir);
-    void arrows();
+    void arrows();                                    // those the page has
+    void buttons_part(bool arrows, const Mtx& view);
     std::string date_text() const;
     void clock_digits();
 
@@ -47,7 +53,8 @@ private:
     Btn set_, bbs_, arw_l_, arw_r_;
     Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_;
     Play glow_p_[kPerPage];
-    bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true;
+    Mtx view_;                                        // of the draw() under way
+    bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true, left_ = false;
     int turning_ = 0, since_ = 0;
     float noise_t_ = 0;
 };

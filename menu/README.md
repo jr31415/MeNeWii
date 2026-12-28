@@ -8,10 +8,12 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 
 | Works | Missing |
 |---|---|
-| Health and safety notice (checked in 4:3 only) | Opening and starting channels |
-| Four pages of channels and their icons | Disc Channel and discs |
+| Health and safety notice (checked in 4:3 only) | Disc Channel and discs |
+| Four pages of channels and their icons | Switching channels with the arrows of an opened one |
+| Opening a channel, going back, starting it | Forecast and News pictures that their own scripts draw |
 | Pointer, name tags, clock and date | HOME Menu (HOME only quits) |
 | Music and sound effects | Moving channels, Wii Options, Message Board, SD Card Menu |
+| | Noting what was played, for the Message Board |
 
 The console's internal memory is only read.
 
@@ -29,3 +31,4 @@ The console's internal memory is only read.
 
 - `./play.sh [us|eu|jp|kr] [wide] [real]` runs it in Dolphin; `wide` sets the console to 16:9, `real` runs the Wii Menu instead, to compare. It expects Dolphin and console folders in `../dolphin.nosync`, which are not part of the repository.
 - `tests/capture.py` records the real menu or this one in Dolphin with scripted input. `tests/replay.cpp` draws and plays this one with the inputs of such a recording and compares the two. Recordings stay out of the repository.
+- Dolphin has no Priiloader, so quitting a channel started there leads to the real Wii Menu.

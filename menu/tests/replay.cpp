@@ -2,7 +2,8 @@
 // compares the two pictures frame by frame.
 //   replay <Wii folder> <recording> <first> <last> [every] [out folder]
 // The recording's folder also holds track.txt (frame, x, y of the pointer) and inputs.txt
-// (frame, button) with the frames in which the real menu reacted. Lists the sounds that start,
+// (frame, button) with the frames in which the real menu reacted. A line "frame loaded" there says
+// when the console had read a channel it was opening; without one it takes no time. Lists the sounds that start,
 // with their frames; the out folder also gets the sound, sound.raw (16 bits, stereo, 32000 Hz),
 // from the first frame of the main screen on.
 #include <cmath>
@@ -22,15 +23,18 @@ int main(int argc, char** argv) {
     int first = std::atoi(argv[3]), last = std::atoi(argv[4]), every = argc > 5 ? std::atoi(argv[5]) : 1;
     std::map<int, std::pair<float, float>> track;
     std::map<int, u32> press;
+    std::set<int> loaded;                             // frames in which the console had finished reading
     int start = 404;
     { std::ifstream f(rec + "/track.txt"); int n; float x, y, e; while (f >> n >> x >> y >> e) track[n] = {x, y}; }
-    { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) { std::istringstream s(l); int n; std::string b; s >> n >> b; if (b == "start") start = n; else press[n] |= b == "a" ? kA : b == "b" ? kB : b == "+" ? kNext : b == "-" ? kPrev : b == "home" ? kHome : 0; } }
+    { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) { std::istringstream s(l); int n; std::string b; s >> n >> b; if (b == "start") start = n; else if (b == "loaded") loaded.insert(n); else press[n] |= b == "a" ? kA : b == "b" ? kB : b == "+" ? kNext : b == "-" ? kPrev : b == "home" ? kHome : 0; } }
 
     DirNand nand(argv[1]);
     Settings set;
     MenuFiles files(nand, set.language);
     Shared sh{nand, files, set, Projection(), {}, Clock{2025, 12, 28, 0, 7, 1, 0}, [](int, float) {}};
     sh.proj.wide = std::getenv("WIDE") != nullptr;    // the recording is of a console set to 16:9
+    std::function<void()> reading;                    // what the menu has asked to be read beside it
+    if (!loaded.empty()) sh.background = [&](std::function<void()> f) { reading = f; };
     Menu menu(sh, false);
     menu.load();
     std::vector<Slot>& slots = menu.slots;
@@ -46,6 +50,7 @@ int main(int argc, char** argv) {
         p.on = t != track.end() && t->second.first > -900;
         if (p.on) { p.x = t->second.first + 24; p.y = t->second.second + 18; }
         p.down = press.count(n) ? press[n] : 0;
+        if (reading && loaded.count(n)) { reading(); reading = nullptr; }
         menu.step();
         for (updates += 1001 / 60.0 / 3; updates >= 1; updates--) { sound.resize(sound.size() + kMixFrame * 2); menu.sounds->render(&sound[sound.size() - kMixFrame * 2]); }
         if (n < first || (n - first) % every) continue;
