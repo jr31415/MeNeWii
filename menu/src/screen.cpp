@@ -32,10 +32,14 @@ void Balloons::draw(const Mtx& view) {
     for (Item& i : items_) {
         if (i.age < i.at.delay) continue;
         lyt_.set_text("T_Balloon", i.text);
-        float w = std::max(160.0f, lyt_.text_width("T_Balloon") + 40);
+        // On a 16:9 screen the tag is narrowed with the rest, but it keeps its smallest width on the screen. The
+        // menu keeps tags on the screen in two ways: by their visible width at a tile, by their full width at a button.
+        const float a = s_.proj.adjust();
+        const float w = std::max(160.0f / a, lyt_.text_width("T_Balloon") + 40);
+        const float half = i.at.tile ? w * a / 2 : w / 2, more = 60 * (i.at.tile ? 1 - a : 1 / a - 1);
         for (const char* n : {"W_Base", "W_Shade"}) lyt_.at(n).srt[Pane::W] = w;
         i.play.apply();
-        lyt_.draw(s_.proj, view * Mtx::translate(std::min(std::max(i.at.x, i.at.left + w / 2), i.at.right - w / 2), i.at.y));
+        lyt_.draw(s_.proj, view * Mtx::translate(std::min(std::max(i.at.x, i.at.left - more + half), i.at.right + more - half), i.at.y));
     }
 }
 

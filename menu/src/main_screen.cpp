@@ -34,9 +34,13 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     grid_.anim("my_IplTop_a")->apply(0);
     btn_.anim(kBtn)->apply(0);
     sd_.at("Change").show(false);
-    sd_.at("N").srt[Pane::X] = -152; sd_.at("N").srt[Pane::Y] = -172;
+    sd_.at("N").srt[Pane::X] = s.proj.wide ? -179 : -152; sd_.at("N").srt[Pane::Y] = -172;
     grid_.at("ChMask").show(false);
     grid_.at("Picture_16").show(false); grid_.at("ChangeTex16x9").show(false);
+    if (s.proj.wide) for (int i = 0; i < 5; i++) {    // on a 16:9 screen the sheet has other holes; those two panes only keep the pictures
+        grid_.set_texture(fmt("Picture_%02d", i), 0, "IplTopMask16x9.tpl");
+        grid_.set_texture(fmt("Edge%d", i), 0, "IplTopMaskEdge16x9.tpl");
+    }
 
     // Channel pictures and the clock are drawn where the screen file has empty panes for them.
     for (int d = 0; d < 5; d++) for (int i = 0; i < kPerPage; i++)
@@ -44,7 +48,8 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
             q->hook = [this, d, i](const Mtx& m, float a) { tile(page + d - 2, i, m, a); };
     for (int d = 0; d < 3; d++) if (Pane* q = grid_.pane(fmt("N_Clock%d", d))) {
         q->show(true);
-        q->hook = [this, d](const Mtx& m, float a) { int p = page + d - 1; if (p >= 0 && p < kPages) clock_.draw(s_.proj, m, a); };
+        // The empty pane only says where the clock goes: its own narrowing on 16:9 screens must not apply twice.
+        q->hook = [this, d](const Mtx& m, float a) { int p = page + d - 1; if (p >= 0 && p < kPages) clock_.draw(s_.proj, Mtx::translate(m.m[0][3], m.m[1][3]), a); };
     }
     for (const char* n : {"Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumNull", "AM", "PM"}) if (Pane* q = clock_.pane(n)) q->show(false);
     clock_.set_text("T_WiiMenu", s.files.text(1));
@@ -132,7 +137,7 @@ MainScreen::Choice MainScreen::step(bool input) {
             const Slot& s = slots_[page * kPerPage + t];
             name = s.kind == Slot::kDisc ? s_.files.text(0) : s.ch ? s.ch->name : "";
             Mtx m = tile_at(page * kPerPage + t);
-            at = {m.m[0][3], m.m[1][3] - 70, -244, 244, 19, 20};
+            at = {m.m[0][3], m.m[1][3] - 70, -244, 244, 19, 20, true};
         } else if (t == kSet) { name = s_.files.text(14); at.x = -232; at.y = -105; }
         else if (t == kBbs) { name = s_.files.text(15); at.x = 233; at.y = -106; }
         else if (t == kSd) { name = s_.files.text(160); at = {-152, -122, -194, 274}; }

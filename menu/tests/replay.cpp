@@ -30,6 +30,7 @@ int main(int argc, char** argv) {
     Settings set;
     MenuFiles files(nand, set.language);
     Shared sh{nand, files, set, Projection(), {}, Clock{2025, 12, 28, 0, 7, 1, 0}, [](int, float) {}};
+    sh.proj.wide = std::getenv("WIDE") != nullptr;    // the recording is of a console set to 16:9
     Menu menu(sh, false);
     menu.load();
     std::vector<Slot>& slots = menu.slots;

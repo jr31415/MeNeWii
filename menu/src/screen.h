@@ -33,7 +33,8 @@ struct Shared {
 class Balloons {
 public:
     explicit Balloons(Shared& s);
-    struct Place { float x = 0, y = 0, left = -274, right = 274; int delay = 17, sound = 17; };              // centre; edges it may not cross; frames until it appears and is heard
+    // Centre; edges it may not cross (as on a 4:3 screen); frames until it appears and is heard; whether it names a tile.
+    struct Place { float x = 0, y = 0, left = -274, right = 274; int delay = 17, sound = 17; bool tile = false; };
     // Call every frame with what is under the pointer now ("" for nothing).
     void point(const std::string& text, const Place& at);
     void drop();                                      // fade out now
