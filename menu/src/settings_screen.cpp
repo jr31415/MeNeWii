@@ -540,7 +540,16 @@ void SettingsScreen::write_back() {
     switch_wiiconnect();
     s_.set.mono = get("soundId").number() == 0;
     s_.set.sensor_bar = (int)get("sensorBar").number();
-    s_.set.language = (int)get("language").number();
+    const int language = (int)get("language").number();
+    if (language != s_.set.language) {                 // what settings itself says and types changes at once
+        s_.set.language = language;
+        s_.files.set_language(language);
+        keyboard_.forget();
+        dialog_.forget();
+        pin_window_.forget();
+        keyboard_.load();
+        dialog_.load();
+    }
     apply_sound_mode();
     save();
     if (!clock_set_.empty()) set_clock();

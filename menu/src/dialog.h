@@ -10,6 +10,7 @@ class Dialog {
 public:
     explicit Dialog(Shared& s);
     bool load();                                      // false: the console's files lack something
+    void forget() { plain_.reset(); }                 // the language has changed: loaded anew
     void open(const std::string& message, const std::string& left, const std::string& right);
     // One button: chosen() is then 1. A long message is written in smaller letters.
     void open(const std::string& message, const std::string& button, bool small = false);

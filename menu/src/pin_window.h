@@ -11,6 +11,7 @@ public:
     enum Event { kNone, kField, kQuit, kOk };
 
     explicit PinWindow(Shared& s);
+    void forget() { lyt_.reset(); }                  // the language has changed: loaded anew
     bool load();                                      // false: the console's files lack something
     void open();                                      // without a PIN in it
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen

@@ -20,6 +20,7 @@ public:
 
     explicit Keyboard(Shared& s);
     bool load();                                      // false: the console's files lack something
+    void forget() { keys_.reset(); }                  // the language has changed: loaded anew
     void open(const Field& field);                    // it comes up a moment later; it is heard at once
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
     bool step(bool input);                            // one frame; true once it has gone again
