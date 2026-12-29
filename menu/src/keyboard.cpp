@@ -23,12 +23,90 @@ const char32_t kPlain[] = U"1234567890-qwertyuiopasdfghjkl:zxcvbnm,.=123[]'`/@";
 const char32_t kShifted[] = U"!\\#$%^&*()_QWERTYUIOPASDFGHJKL;ZXCVBNM<>+123{}\"?~¦";
 // The keypad's keys, 0 to 10 without 9, and what their presses go through.
 const char32_t* const kTaps[] = {U".,?@-_!1", U"abc2", U"def3", U"ghi4", U"jkl5", U"mno6", U"pqrs7", U"tuv8", U"wxyz9", U"", U" 0"};
-const char* const kLabels[] = {".,?@", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xE2\x90\xA3" "0")};
+// (U+E057 is the console font's own sign for a space.)
+const char* const kLabels[] = {".,?@", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xEE\x81\x97" "0")};
 const char* const kDigits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0"};
 const char* const kModes[] = {"Abc", "abc", "ABC", "123"};
-enum { kQuit, kOk, kToTypewriter, kToKeypad };        // the bar's buttons
 
-bool letter(u32 c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+// The kana table, row by row, and the keypad's kana keys. 9 is the key that marks the last one.
+const char32_t kTable[] = U"あかさたなはまやらわいきしちにひみゆりをうくすつぬふむよるんえけせてねへめ！れ、おこそとのほも？ろ。";
+const char32_t* const kKanaTaps[] = {U"あいうえおぁぃぅぇぉ", U"かきくけこ", U"さしすせそ", U"たちつてとっ", U"なにぬねの", U"はひふへほ",
+                                     U"まみむめも", U"やゆよゃゅょ", U"らりるれろ", U"", U"わをんゎー", U"、。！？"};
+const char32_t* const kKanaLabels[] = {U"あ", U"か", U"さ", U"た", U"な", U"は", U"ま", U"や", U"ら", U"", U"わをん", U"、。！？"};
+// The Japanese keypad's letters are not the others': capitals, and the signs at either end.
+const char32_t* const kJapanTaps[] = {U"@1_", U"ABC2", U"DEF3", U"GHI4", U"JKL5", U"MNO6", U"PQRS7", U"TUV8", U"WXYZ9", U"", U" 0", U",.!?"};
+const char* const kJapanLabels[] = {"@1_", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xEE\x81\x97" "0"), ",.!?"};
+const char* const kJapanDigits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "*"};
+const char* const kKanaModes[] = {"あいう", "アイウ", "Abc", "123"};
+
+// A kana's forms: itself, voiced, half voiced and small ('.' where there is none).
+const char32_t* const kForms[] = {U"あ..ぁ", U"い..ぃ", U"うゔ.ぅ", U"え..ぇ", U"お..ぉ", U"かが..", U"きぎ..", U"くぐ..", U"けげ..", U"こご..",
+    U"さざ..", U"しじ..", U"すず..", U"せぜ..", U"そぞ..", U"ただ..", U"ちぢ..", U"つづ.っ", U"てで..", U"とど..", U"はばぱ.", U"ひびぴ.",
+    U"ふぶぷ.", U"へべぺ.", U"ほぼぽ.", U"や..ゃ", U"ゆ..ゅ", U"よ..ょ", U"わ..ゎ"};
+enum { kPlainForm, kVoiced, kHalfVoiced, kSmall };
+
+// Katakana is hiragana moved up.
+u32 script(u32 c, bool kata) { return kata && c >= 0x3041 && c <= 0x3096 ? c + 0x60 : c; }
+
+// The form the key for `form` makes of c, or 0: it goes there, and from there back to the plain one.
+u32 marked(u32 c, int form) {
+    const bool kata = c >= 0x30A1 && c <= 0x30F6;
+    const u32 h = kata ? c - 0x60 : c;
+    for (const char32_t* f : kForms)
+        for (int i = 0; i < 4; i++)
+            if ((u32)f[i] == h) return f[form] == U'.' ? 0 : script((u32)f[i == form ? kPlainForm : form], kata);
+    return 0;
+}
+
+// The keypad's key goes round them all: plain, small, voiced, half voiced.
+u32 next_form(u32 c) {
+    const bool kata = c >= 0x30A1 && c <= 0x30F6;
+    const u32 h = kata ? c - 0x60 : c;
+    const int order[4] = {kPlainForm, kSmall, kVoiced, kHalfVoiced};
+    for (const char32_t* f : kForms)
+        for (int i = 0; i < 4; i++)
+            if ((u32)f[order[i]] == h)
+                for (int k = 1; k < 4; k++)
+                    if (f[order[(i + k) % 4]] != U'.') return script((u32)f[order[(i + k) % 4]], kata);
+    return 0;
+}
+
+struct Spelling { const char* roma; const char32_t* kana; };
+const Spelling kRomaji[] = {
+    {"a", U"あ"}, {"i", U"い"}, {"u", U"う"}, {"e", U"え"}, {"o", U"お"},
+    {"ka", U"か"}, {"ki", U"き"}, {"ku", U"く"}, {"ke", U"け"}, {"ko", U"こ"}, {"kya", U"きゃ"}, {"kyu", U"きゅ"}, {"kyo", U"きょ"},
+    {"ga", U"が"}, {"gi", U"ぎ"}, {"gu", U"ぐ"}, {"ge", U"げ"}, {"go", U"ご"}, {"gya", U"ぎゃ"}, {"gyu", U"ぎゅ"}, {"gyo", U"ぎょ"},
+    {"sa", U"さ"}, {"si", U"し"}, {"shi", U"し"}, {"su", U"す"}, {"se", U"せ"}, {"so", U"そ"},
+    {"sha", U"しゃ"}, {"shu", U"しゅ"}, {"she", U"しぇ"}, {"sho", U"しょ"}, {"sya", U"しゃ"}, {"syu", U"しゅ"}, {"syo", U"しょ"},
+    {"za", U"ざ"}, {"zi", U"じ"}, {"ji", U"じ"}, {"zu", U"ず"}, {"ze", U"ぜ"}, {"zo", U"ぞ"},
+    {"ja", U"じゃ"}, {"ju", U"じゅ"}, {"je", U"じぇ"}, {"jo", U"じょ"}, {"zya", U"じゃ"}, {"zyu", U"じゅ"}, {"zyo", U"じょ"},
+    {"ta", U"た"}, {"ti", U"ち"}, {"chi", U"ち"}, {"tu", U"つ"}, {"tsu", U"つ"}, {"te", U"て"}, {"to", U"と"},
+    {"cha", U"ちゃ"}, {"chu", U"ちゅ"}, {"che", U"ちぇ"}, {"cho", U"ちょ"}, {"tya", U"ちゃ"}, {"tyu", U"ちゅ"}, {"tyo", U"ちょ"},
+    {"da", U"だ"}, {"di", U"ぢ"}, {"du", U"づ"}, {"de", U"で"}, {"do", U"ど"},
+    {"na", U"な"}, {"ni", U"に"}, {"nu", U"ぬ"}, {"ne", U"ね"}, {"no", U"の"}, {"nya", U"にゃ"}, {"nyu", U"にゅ"}, {"nyo", U"にょ"}, {"nn", U"ん"},
+    {"ha", U"は"}, {"hi", U"ひ"}, {"hu", U"ふ"}, {"fu", U"ふ"}, {"he", U"へ"}, {"ho", U"ほ"}, {"hya", U"ひゃ"}, {"hyu", U"ひゅ"}, {"hyo", U"ひょ"},
+    {"fa", U"ふぁ"}, {"fi", U"ふぃ"}, {"fe", U"ふぇ"}, {"fo", U"ふぉ"},
+    {"ba", U"ば"}, {"bi", U"び"}, {"bu", U"ぶ"}, {"be", U"べ"}, {"bo", U"ぼ"}, {"bya", U"びゃ"}, {"byu", U"びゅ"}, {"byo", U"びょ"},
+    {"pa", U"ぱ"}, {"pi", U"ぴ"}, {"pu", U"ぷ"}, {"pe", U"ぺ"}, {"po", U"ぽ"}, {"pya", U"ぴゃ"}, {"pyu", U"ぴゅ"}, {"pyo", U"ぴょ"},
+    {"ma", U"ま"}, {"mi", U"み"}, {"mu", U"む"}, {"me", U"め"}, {"mo", U"も"}, {"mya", U"みゃ"}, {"myu", U"みゅ"}, {"myo", U"みょ"},
+    {"ya", U"や"}, {"yu", U"ゆ"}, {"yo", U"よ"},
+    {"ra", U"ら"}, {"ri", U"り"}, {"ru", U"る"}, {"re", U"れ"}, {"ro", U"ろ"}, {"rya", U"りゃ"}, {"ryu", U"りゅ"}, {"ryo", U"りょ"},
+    {"wa", U"わ"}, {"wi", U"うぃ"}, {"we", U"うぇ"}, {"wo", U"を"}, {"vu", U"ゔ"},
+    {"xa", U"ぁ"}, {"xi", U"ぃ"}, {"xu", U"ぅ"}, {"xe", U"ぇ"}, {"xo", U"ぉ"}, {"xya", U"ゃ"}, {"xyu", U"ゅ"}, {"xyo", U"ょ"}, {"xtu", U"っ"},
+    {"la", U"ぁ"}, {"li", U"ぃ"}, {"lu", U"ぅ"}, {"le", U"ぇ"}, {"lo", U"ぉ"}, {"lya", U"ゃ"}, {"lyu", U"ゅ"}, {"lyo", U"ょ"}, {"ltu", U"っ"}};
+
+const char32_t* spelled(const std::string& roma) {
+    for (const Spelling& s : kRomaji) if (roma == s.roma) return s.kana;
+    return nullptr;
+}
+bool begins(const std::string& roma) {
+    for (const Spelling& s : kRomaji) if (std::string(s.roma).compare(0, roma.size(), roma) == 0) return true;
+    return false;
+}
+
+bool lower(u32 c) { return c >= 'a' && c <= 'z'; }
+bool upper(u32 c) { return c >= 'A' && c <= 'Z'; }
+bool letter(u32 c) { return lower(c) || upper(c); }
 std::string utf8(u32 c) { std::string s; put_utf8(s, c); return s; }
 }  // namespace
 
@@ -46,11 +124,12 @@ bool Keyboard::load() {
         box_ = one_line_.get();
         pad_ = make("fs_vk_cellphone_a");
         keys_ = make("fs_vk_ascii_keytop_a");
-        for (const char* n : {"N_KeyChange_USEU", "N_KeyChange_JP", "N_VK_grid", "N_modeSelect_all", "N_modeSelect_kr", "P_key_41", "P_key_42", "P_key_43", "P_key_LF",
-                              "P_SHIFTMark", "P_CAPSMark", "P_key_HENKAN"})
+        for (const char* n : {"N_KeyChange_USEU", "N_modeSelect_kr", "P_key_41", "P_key_42", "P_key_43", "P_key_LF", "P_SHIFTMark", "P_CAPSMark", "P_key_HENKAN",
+                              "W_JP_Chng_sign", "P_Gkey_00", "P_Gkey_11", "P_Gkey_22", "P_Gkey_33", "P_Gkey_44", "P_Gkey_LF", "P_Gkey_HENKAN"})
             if (Pane* p = keys_->pane(n)) p->show(false);
-        for (const char* n : {"N_CP_onlyEU", "N_CP_onlyJP", "N_CP_LF_all", "W_CPkey_09", "P_CPkey_dakuten"})
+        for (const char* n : {"N_CP_onlyEU", "N_CP_LF_all", "N_othersBT_JP", "P_HENKAN_JP"})
             if (Pane* p = pad_->pane(n)) p->show(false);
+        japan_ = s_.set.region == 0;
         for (const char* n : {"N_CHN", "N_separateBarAll", "N_separateBarKOR"}) {
             if (Pane* p = one_line_->pane(n)) p->show(false);
             if (Pane* p = two_line_->pane(n)) p->show(false);
@@ -67,38 +146,52 @@ bool Keyboard::load() {
         bar_->set_text("T_BT_cancel", s_.files.text(37));
         bar_->set_text("T_BT_confirm", s_.files.text(46));
 
-        auto button = [](Layout* l, const std::string& pane, const std::string& bound, const std::string& stem, const std::string& model) {
+        auto button = [](Do what, int n, Layout* l, const std::string& pane, const std::string& bound, const std::string& stem, const std::string& model) {
             Button b;
-            b.lyt = l; b.pane = pane; b.bound = bound; b.stem = stem; b.model = model;
+            b.what = what; b.n = n; b.lyt = l; b.pane = pane; b.bound = bound; b.stem = stem; b.model = model;
             return b;
         };
         tools_.clear();
-        for (const char* n : {"BT_cancel", "BT_confirm", "kyChng_QWERTY", "kyChng_CP"}) {
-            const std::string name = n;
-            tools_.push_back(button(bar_.get(), "P_" + name, "B_" + name, "fs_vk_toolbar_a", name[0] == 'B' ? "P_BT_cancel" : "P_kyChng_QWERTY"));
-        }
-        typewriter_.clear();
-        for (int i = 0; i < 50; i++) {
-            if (i >= 41 && i <= 43) continue;
-            const std::string n = fmt("key_%02d", i);
-            typewriter_.push_back(button(keys_.get(), "P_" + n, "B_" + n, "fs_vk_ascii_keytop_a", "P_key_00"));
-        }
-        for (const char* n : {"key_DELETE", "key_SHIFT", "key_CAPS", "key_SPACE"})
-            typewriter_.push_back(button(keys_.get(), std::string("P_") + n, std::string("B_") + n, "fs_vk_ascii_keytop_a", std::string("P_") + n));
-        keypad_.clear();
-        for (int i = 0; i <= 10; i++) {
-            if (i == 9) continue;
-            const std::string n = fmt("CPkey_%02d", i);
-            keypad_.push_back(button(pad_.get(), "W_" + n, "B_" + n, "fs_vk_cellphone_a", "W_CPkey_00"));
-        }
-        keypad_.push_back(button(pad_.get(), "W_CPkey_DELETE", "B_CPkey_DELETE", "fs_vk_cellphone_a", "W_CPkey_00"));
+        const char* const bar[] = {"BT_cancel", "BT_confirm", "kyChng_QWERTY", "kyChng_CP"};
         for (int i = 0; i < 4; i++) {
-            const std::string n = fmt("ChngTag_%02d", i);
-            keypad_.push_back(button(pad_.get(), "W_" + n, "B_" + n, "fs_vk_cellphone_a", "W_ChngTag_00"));
-            pad_->set_text("T_" + n, kModes[i]);
+            const std::string name = bar[i];
+            tools_.push_back(button((Do)(kQuit + i), 0, bar_.get(), "P_" + name, "B_" + name, "fs_vk_toolbar_a", name[0] == 'B' ? "P_BT_cancel" : "P_kyChng_QWERTY"));
         }
-        keypad_.push_back(button(pad_.get(), "W_CPkey_11", "B_CPkey_11", "fs_vk_cellphone_a", "W_CPkey_00"));
-        pad_->set_text("T_CPkey_11", ".");
+        const std::string key = "fs_vk_ascii_keytop_a";
+        auto top = [&](Do what, int n, const std::string& name, const std::string& model) {
+            return button(what, n, keys_.get(), "P_" + name, "B_" + name, key, "P_" + model);
+        };
+        typewriter_.clear();
+        for (int i = 0; i < 50; i++)
+            if (i < 41 || i > 43) typewriter_.push_back(top(kChar, i, fmt("key_%02d", i), "key_00"));
+        typewriter_.push_back(top(kDelete, 0, "key_DELETE", "key_DELETE"));
+        typewriter_.push_back(top(kShift, 0, "key_SHIFT", "key_SHIFT"));
+        typewriter_.push_back(top(kCaps, 0, "key_CAPS", "key_CAPS"));
+        typewriter_.push_back(top(kSpace, 0, "key_SPACE", "key_SPACE"));
+        grid_.clear();
+        for (int i = 0; i < 56; i++)                  // five rows of eleven, the first column not used; the long mark
+            if (i == 55 || i % 11) grid_.push_back(top(kKana, i, fmt("Gkey_%02d", i), i == 55 ? "Gkey_55" : "Gkey_00"));
+        grid_.push_back(top(kDelete, 0, "Gkey_DELETE", "Gkey_DELETE"));
+        grid_.push_back(top(kSpace, 0, "Gkey_SPACE", "Gkey_SPACE"));
+        const char* const mark[] = {"Gkey_dakuten", "Gkey_handaku", "Gkey_komoji"};
+        for (int i = 0; i < 3; i++) grid_.push_back(top(kMark, kVoiced + i, mark[i], mark[i]));
+        // These two and the typewriter's three have their pictures and their bounds named apart from the rest.
+        grid_.push_back(top(kScript, 0, "hiragana", "hiragana"));
+        grid_.push_back(top(kScript, 1, "katakana", "katakana"));
+        const char* const roma[] = {"Mode_direct", "Mode_roma_hira", "Mode_roma_kata"};
+        for (int i = 0; i < 3; i++) typewriter_.push_back(top(kRoma, i, roma[i], "Mode_direct"));
+        tabs_.clear();
+        const char* const tab[] = {"JP_Chng_ABC", "JP_Chng_KANA"};
+        for (int i = 0; i < 2; i++) tabs_.push_back(button(kTab, i, keys_.get(), std::string("W_") + tab[i], std::string("B_") + tab[i], key, std::string("W_") + tab[i]));
+        keypad_.clear();
+        auto round = [&](Do what, int n, const std::string& name, const std::string& model) {
+            return button(what, n, pad_.get(), "W_" + name, "B_" + name, "fs_vk_cellphone_a", "W_" + model);
+        };
+        for (int i = 0; i <= 11; i++) keypad_.push_back(round(kPad, i, fmt("CPkey_%02d", i), "CPkey_00"));
+        keypad_.push_back(round(kDelete, 0, "CPkey_DELETE", "CPkey_00"));
+        for (int i = 0; i < 4; i++) keypad_.push_back(round(kPadMode, i, fmt("ChngTag_%02d", i), "ChngTag_00"));
+        keypad_.push_back(round(kPadCase, 0, "smlCptChngeBT", "smlCptChngeBT"));
+        keypad_.push_back(round(kSpace, 0, "spaceBT_JP", "CPkey_00"));
     } catch (const Error&) { keys_.reset(); }
     return keys_ != nullptr;
 }
@@ -130,11 +223,16 @@ void Keyboard::open(const Field& f) {
     shift_ = caps_ = false;
     phone_ = digits_;
     mode_ = digits_ ? 3 : 0;
+    jp_ = japan_ && f.kana;
+    abc_ = !jp_;
+    kata_ = false;
+    roma_ = jp_ ? 1 : 0;
+    pending_.clear();
     tap_key_ = -1;
     erasing_ = 0;
     eraser_ = -1;
     key_held_ = 0;
-    for (auto* list : {&tools_, &typewriter_, &keypad_})
+    for (auto* list : lists())
         for (Button& b : *list) {
             b.over = false;
             b.lit = false;
@@ -146,20 +244,23 @@ void Keyboard::open(const Field& f) {
     // for letters.
     for (const char* n : {"P_keyChange", "P_kyChng_QWERTY", "P_kyChng_CP"})
         if (Pane* p = bar_->pane(n)) p->show(!digits_ && !korea_);
-    tools_[kToTypewriter].off = tools_[kToKeypad].off = digits_ || korea_;
+    for (Button& b : tools_) if (b.what == kToTypewriter || b.what == kToKeypad) b.off = digits_ || korea_;
     for (int i = 0; i < 4; i++) {
         if (Pane* p = pad_->pane(fmt("W_ChngTag_%02d", i))) p->show(!digits_);
-        keypad_[11 + i].off = digits_;
+        pad_->set_text(fmt("T_ChngTag_%02d", i), jp_ ? kKanaModes[i] : kModes[i]);
     }
-    if (Pane* p = pad_->pane("W_CPkey_11")) p->show(dot_);          // the last of the keypad's buttons
-    keypad_[15].off = !dot_;
-    if (!digits_) {
-        light(tools_[kToTypewriter], true);
-        light(keypad_[11 + mode_], true);
-    }
+    keys_->set_text("T_JP_Chng_ABC", "ABC");
+    arrange();
+    // What is chosen is lit: the view, the mode, the tab, the script and what romaji makes.
+    for (auto* list : lists())
+        for (Button& b : *list)
+            if ((b.what == kToTypewriter && !digits_) || (b.what == kPadMode && b.n == mode_ && !digits_) || (b.what == kTab && b.n == (abc_ ? 0 : 1)) ||
+                (b.what == kScript && b.n == 0) || (b.what == kRoma && b.n == roma_))
+                light(b, true);
     box_->set_text(title_pane_, f.prompt);
     letters();
     show_text();
+    marks(true);
     phase_ = kAsked;
     t_ = 0;
     s_.play("WIPL_SE_SK_OPEN");
@@ -174,22 +275,88 @@ std::string Keyboard::text() const {
 std::vector<Keyboard::Button*> Keyboard::shown() {
     std::vector<Button*> out;
     for (Button& b : tools_) out.push_back(&b);
-    for (Button& b : phone_ ? keypad_ : typewriter_) out.push_back(&b);
+    if (phone_) for (Button& b : keypad_) out.push_back(&b);
+    else {
+        for (Button& b : abc_ ? typewriter_ : grid_)
+            if (b.what != kRoma || jp_) out.push_back(&b);
+        if (jp_) for (Button& b : tabs_) out.push_back(&b);
+    }
     return out;
 }
 
-void Keyboard::letters() {
-    for (int i = 0; i < 50; i++) {
-        if (i >= 41 && i <= 43) continue;
-        u32 c = shift_ ? (u32)kShifted[i] : (u32)kPlain[i];
-        if (letter(c)) c = (u32)(shift_ != caps_ ? kShifted[i] : kPlain[i]);
-        keys_->set_text(fmt("T_key_%02d", i), utf8(c));
+void Keyboard::arrange() {
+    auto show = [](Layout* l, const char* name, bool on) { if (Pane* p = l->pane(name)) p->show(on); };
+    show(keys_.get(), "N_VK_grid", !abc_);
+    show(keys_.get(), "N_VK_ascii", abc_);
+    show(keys_.get(), "N_modeSelect_all", jp_);
+    show(keys_.get(), "N_KeyChange_JP", jp_);
+    show(pad_.get(), "N_CP_onlyJP", jp_);
+    show(pad_.get(), "W_smlCptChngeBT", jp_ && mode_ == 2);
+    show(pad_.get(), "W_CPkey_09", jp_ && mode_ != 2);
+    show(pad_.get(), "P_CPkey_dakuten", jp_ && mode_ < 2);
+    show(pad_.get(), "W_CPkey_11", jp_ || dot_);                 // the last of the keypad's buttons
+    for (Button& b : keypad_) {
+        if (b.what == kPad && b.n == 9) b.off = !jp_ || mode_ == 2;
+        else if (b.what == kPad && b.n == 11) b.off = !jp_ && !dot_;
+        else if (b.what == kPadCase) b.off = !jp_ || mode_ != 2;
+        else if (b.what == kSpace) b.off = !jp_;
+        else if (b.what == kPadMode) b.off = digits_;
     }
-    const bool upper = mode_ == 2 || (mode_ == 0 && (line_.empty() || tap_key_ >= 0));
-    for (int i = 0; i <= 10; i++) {
-        if (i == 9) continue;
-        std::string s = mode_ == 3 ? kDigits[i] : kLabels[i];
-        if (mode_ != 3 && !upper) for (char& c : s) c = (char)std::tolower((unsigned char)c);
+}
+
+void Keyboard::marks(bool at_once) {
+    const u32 last = line_.empty() || !pending_.empty() ? 0 : line_.back();
+    for (Button& b : grid_) {
+        if (b.what != kMark) continue;
+        const bool can = last && marked(last, b.n);
+        if (!at_once && can != b.off) continue;
+        b.off = !can;
+        b.over = false;
+        animate(b, at_once ? (can ? "active_normal" : "not_active_normal") : (can ? "active-on" : "active-off"));
+    }
+}
+
+u32 Keyboard::ascii(int n) const {
+    u32 c = shift_ ? (u32)kShifted[n] : (u32)kPlain[n];
+    if (letter(c)) c = (u32)(shift_ != caps_ ? kShifted[n] : kPlain[n]);
+    // Spelling kana, a few of the keys give Japan's signs.
+    if (jp_ && roma_ && !shift_) {
+        if (n == 10) c = U'ー';
+        else if (n == 38) c = U'、';
+        else if (n == 39) c = U'。';
+        else if (n == 44) c = U'「';
+        else if (n == 45) c = U'」';
+    }
+    return c;
+}
+
+std::u32string Keyboard::taps(int key) const {
+    if (jp_) {
+        if (mode_ == 2) return kJapanTaps[key];
+        std::u32string s = kKanaTaps[key];
+        for (char32_t& c : s) c = (char32_t)script((u32)c, mode_ == 1);
+        return s;
+    }
+    return key < 11 ? kTaps[key] : U".";
+}
+
+void Keyboard::letters() {
+    for (int i = 0; i < 50; i++)
+        if (i < 41 || i > 43) keys_->set_text(fmt("T_key_%02d", i), utf8(ascii(i)));
+    for (int i = 0; i < 55; i++)
+        if (i % 11) keys_->set_text(fmt("T_Gkey_%02d", i), utf8(script((u32)kTable[i - i / 11 - 1], kata_)));
+    keys_->set_text("T_Gkey_55", "ー");
+    keys_->set_text("T_JP_Chng_KANA", kata_ ? "アイウ" : "あいう");
+    const bool capital = mode_ == 2 || (mode_ == 0 && (line_.empty() || tap_key_ >= 0));
+    for (int i = 0; i <= 11; i++) {
+        std::string s;
+        if (jp_ && mode_ < 2) for (const char32_t* c = kKanaLabels[i]; *c; c++) put_utf8(s, script((u32)*c, mode_ == 1));
+        else if (jp_) s = mode_ == 2 ? kJapanLabels[i] : kJapanDigits[i];
+        else if (i == 11) s = ".";
+        else {
+            s = mode_ == 3 ? kDigits[i] : kLabels[i];
+            if (mode_ != 3 && !capital) for (char& c : s) c = (char)std::tolower((unsigned char)c);
+        }
         pad_->set_text(fmt("T_CPkey_%02d", i), s);
     }
 }
@@ -218,10 +385,18 @@ void Keyboard::show_text() {
     box_->set_text(text_pane_, s);
     Pane* prompt = box_->pane("N_Title_text_ALL");
     if (!prompt) prompt = box_->pane(title_pane_);
-    if (prompt) { prompt->show(line_.empty()); prompt->alpha(255); }
+    if (prompt) { prompt->show(line_.empty() && pending_.empty()); prompt->alpha(255); }
 }
 
 void Keyboard::commit() {
+    if (!pending_.empty()) {                          // a lone n is a kana; other letters stay as they are
+        if (pending_ == "n") line_.push_back(script(U'ん', roma_ == 2));
+        else for (char c : pending_) if ((int)line_.size() < max_) line_.push_back((u8)c);
+        pending_.clear();
+        letters();
+        show_text();
+        marks();
+    }
     if (tap_key_ < 0) return;
     tap_key_ = -1;
     if ((int)line_.size() > max_) {
@@ -230,6 +405,35 @@ void Keyboard::commit() {
     }
     letters();
     show_text();
+    marks();
+}
+
+void Keyboard::put(const char32_t* kana) {
+    for (; *kana; kana++) {
+        if ((int)line_.size() < max_) line_.push_back(script((u32)*kana, roma_ == 2));
+        else s_.play("WIPL_SE_CHAR_DELETE_ERROR");
+    }
+}
+
+void Keyboard::romaji(char c) {
+    if ((int)line_.size() >= max_) { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
+    s_.play("WIPL_SE_CHAR_INPUT");
+    pending_ += c;
+    while (!pending_.empty()) {
+        if (const char32_t* k = spelled(pending_)) { put(k); pending_.clear(); break; }
+        // A consonant twice over is a little つ before what it goes on to spell.
+        const bool twice = pending_.size() >= 2 && pending_[0] == pending_[1] && pending_[0] != 'n';
+        if (twice) {
+            if (const char32_t* k = spelled(pending_.substr(1))) { put(U"っ"); put(k); pending_.clear(); break; }
+            if (begins(pending_.substr(1))) break;
+        } else if (begins(pending_)) break;
+        if (pending_[0] == 'n') put(U"ん");
+        else if ((int)line_.size() < max_) line_.push_back((u8)pending_[0]);
+        pending_.erase(0, 1);
+    }
+    letters();
+    show_text();
+    marks();
 }
 
 void Keyboard::type(u32 c) {
@@ -238,24 +442,27 @@ void Keyboard::type(u32 c) {
     s_.play("WIPL_SE_CHAR_INPUT");
     if (shift_) {
         shift_ = false;
-        light(typewriter_[typewriter_.size() - 3], false);
+        for (Button& b : typewriter_) if (b.what == kShift) light(b, false);
     }
     letters();
     show_text();
+    marks();
 }
 
 void Keyboard::erase() {
-    if (line_.empty()) { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
-    line_.pop_back();
+    if (!pending_.empty()) pending_.pop_back();
+    else if (!line_.empty()) line_.pop_back();
+    else { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
     tap_key_ = -1;
     s_.play("WIPL_SE_CHAR_DELETE");
     letters();
     show_text();
+    marks();
 }
 
 void Keyboard::finish(bool ok) {
     commit();
-    animate(tools_[ok ? kOk : kQuit], "pushed");
+    animate(tools_[ok ? 1 : 0], "pushed");
     confirmed_ = ok;
     phase_ = kGoing;
     t_ = 0;
@@ -263,82 +470,125 @@ void Keyboard::finish(bool ok) {
 }
 
 void Keyboard::press(int i) {
-    if (i == kQuit || i == kOk) { finish(i == kOk); return; }
     const std::vector<Button*> all = shown();
     Button& b = *all[i];
+    if (b.what == kQuit || b.what == kOk) { finish(b.what == kOk); return; }
     animate(b, "pushed");
-    if (i < 4) {
-        switch (i) {
-        case kToTypewriter: case kToKeypad:
-            if (phone_ == (i == kToKeypad)) break;
+    // Lights the chosen one of a set.
+    auto choose = [&](std::vector<Button>& list, Do what, int n) {
+        for (Button& o : list)
+            if (o.what == what) light(o, o.n == n);
+    };
+    switch (b.what) {
+    case kQuit: case kOk: break;
+    case kToTypewriter: case kToKeypad:
+        if (phone_ == (b.what == kToKeypad)) break;
+        commit();
+        phone_ = b.what == kToKeypad;
+        for (Button& o : tools_) if (o.what == kToTypewriter || o.what == kToKeypad) light(o, (o.what == kToKeypad) == phone_);
+        s_.play(phone_ ? "WIPL_SE_SK_SWITCH_TO_KETAI" : "WIPL_SE_SK_SWITCHING_01");
+        break;
+    case kChar: {
+        const u32 c = ascii(b.n);
+        if (jp_ && roma_ && lower(c)) romaji((char)c);
+        else { commit(); type(c); }
+        break;
+    }
+    case kKana: commit(); type(b.n == 55 ? (u32)U'ー' : script((u32)kTable[b.n - b.n / 11 - 1], kata_)); break;
+    case kSpace: commit(); type(' '); break;
+    case kDelete: erase(); break;
+    case kShift:                                      // Shift, and Shift again: Caps
+        if (shift_) caps_ = true;
+        shift_ = !shift_;
+        light(b, shift_);
+        for (Button& o : typewriter_) if (o.what == kCaps) light(o, caps_);
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kCaps:
+        caps_ = !caps_;
+        light(b, caps_);
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kMark:
+        if (const u32 c = line_.empty() ? 0 : marked(line_.back(), b.n)) {
+            line_.back() = c;
+            s_.play("WIPL_SE_CHAR_INPUT");
+            show_text();
+            marks();
+        }
+        break;
+    case kScript:
+        kata_ = b.n == 1;
+        choose(grid_, kScript, b.n);
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kRoma:
+        commit();
+        roma_ = b.n;
+        choose(typewriter_, kRoma, b.n);
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kTab:
+        if (abc_ == (b.n == 0)) break;
+        commit();
+        for (Button& o : abc_ ? typewriter_ : grid_) if (o.over) { o.over = false; animate(o, "focus-out"); }
+        abc_ = b.n == 0;
+        choose(tabs_, kTab, b.n);
+        arrange();
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kPadMode:
+        commit();
+        mode_ = b.n;
+        choose(keypad_, kPadMode, b.n);
+        arrange();
+        s_.play("WIPL_SE_SK_SWITCHING_02");
+        break;
+    case kPadCase:
+        if (!line_.empty() && letter(line_.back())) {
+            line_.back() ^= 'a' ^ 'A';
+            s_.play("WIPL_SE_CHAR_INPUT");
+            show_text();
+        } else s_.play("WIPL_SE_CHAR_DELETE_ERROR");
+        break;
+    case kPad: {
+        if (jp_ && b.n == 9 && mode_ < 2) {           // the kana keypad's marks
             commit();
-            phone_ = i == kToKeypad;
-            light(tools_[kToTypewriter], !phone_);
-            light(tools_[kToKeypad], phone_);
-            s_.play(phone_ ? "WIPL_SE_SK_SWITCH_TO_KETAI" : "WIPL_SE_SK_SWITCHING_01");
+            if (const u32 c = line_.empty() ? 0 : next_form(line_.back())) {
+                line_.back() = c;
+                s_.play("WIPL_SE_CHAR_INPUT");
+                show_text();
+                marks();
+            } else s_.play("WIPL_SE_CHAR_DELETE_ERROR");
             break;
         }
-        return;
-    }
-    const int k = i - 4;
-    if (!phone_) {
-        const int last = (int)typewriter_.size();
-        Button& shift = typewriter_[last - 3];
-        Button& caps = typewriter_[last - 2];
-        if (k == last - 4) { erase(); return; }
-        if (k == last - 3) {                          // Shift, and Shift again: Caps
-            if (shift_) caps_ = true;
-            shift_ = !shift_;
-            light(shift, shift_);
-            light(caps, caps_);
-            s_.play("WIPL_SE_SK_SWITCHING_02");
-        } else if (k == last - 2) {
-            caps_ = !caps_;
-            light(caps, caps_);
-            s_.play("WIPL_SE_SK_SWITCHING_02");
-        } else if (k == last - 1) type(' ');
-        else {
-            const int n = k < 41 ? k : k + 3;
-            u32 c = shift_ ? (u32)kShifted[n] : (u32)kPlain[n];
-            if (letter(c)) c = (u32)(shift_ != caps_ ? kShifted[n] : kPlain[n]);
-            type(c);
+        if (!jp_ && b.n == 11) { commit(); type('.'); break; }
+        if (mode_ == 3) { commit(); type((u8)(jp_ ? kJapanDigits : kDigits)[b.n][0]); break; }
+        const std::u32string round = taps(b.n);
+        const bool again = tap_key_ == b.n && tap_age_ < kTapTime;
+        u32 c;
+        if (again) {
+            tap_ = (tap_ + 1) % (int)round.size();
+            c = (u32)round[tap_];
+            if (lower(c) && upper(line_.back())) c += 'A' - 'a';
+            else if (upper(c) && lower(line_.back())) c += 'a' - 'A';
+            line_.back() = c;
+        } else {
+            commit();
+            tap_ = 0;
+            c = (u32)round[0];
+            if (lower(c) && (mode_ == 2 || (mode_ == 0 && line_.empty()))) c += 'A' - 'a';
+            line_.push_back(c);
+            tap_key_ = b.n;
         }
-        letters();
-        return;
+        tap_age_ = 0;
+        s_.play("WIPL_SE_CHAR_INPUT");
+        show_text();
+        marks();
+        break;
     }
-    if (k == 10) { erase(); return; }
-    if (k == 15) { type('.'); return; }
-    if (k > 10) {                                     // a mode
-        commit();
-        light(keypad_[11 + mode_], false);
-        mode_ = k - 11;
-        light(keypad_[11 + mode_], true);
-        s_.play("WIPL_SE_SK_SWITCHING_02");
-        letters();
-        return;
     }
-    const int key = k < 9 ? k : 10;
-    if (mode_ == 3) { type((u8)kDigits[key][0]); return; }
-    const std::u32string round = kTaps[key];
-    const bool again = tap_key_ == key && tap_age_ < kTapTime;
-    u32 c;
-    if (again) {
-        tap_ = (tap_ + 1) % (int)round.size();
-        c = (u32)round[tap_];
-        if (letter(c) && line_.back() >= 'A' && line_.back() <= 'Z') c += 'A' - 'a';
-        line_.back() = c;
-    } else {
-        commit();
-        tap_ = 0;
-        c = (u32)round[0];
-        if (letter(c) && (mode_ == 2 || (mode_ == 0 && line_.empty()))) c += 'A' - 'a';
-        line_.push_back(c);
-        tap_key_ = key;
-    }
-    tap_age_ = 0;
-    s_.play("WIPL_SE_CHAR_INPUT");
     letters();
-    show_text();
 }
 
 void Keyboard::hover() {
@@ -354,9 +604,9 @@ void Keyboard::hover() {
         if (under[i] == b.over) continue;
         b.over = under[i];
         // The chosen view and mode stay as they are: there is nothing to choose.
-        const bool chosen = b.lit && ((i >= kToTypewriter && i <= kToKeypad) || (phone_ && i >= 4 + 11));
+        const bool chosen = b.lit && (b.what == kToTypewriter || b.what == kToKeypad || b.what == kPadMode || b.what == kTab || b.what == kScript || b.what == kRoma);
         if (chosen) continue;
-        const bool typed = !phone_ && i >= 4;
+        const bool typed = b.what == kShift || b.what == kCaps;
         if (b.over) {
             animate(b, b.lit && typed ? "toggleon_focus-in" : "focus-in");
             b.lyt->raise(b.pane);
@@ -369,7 +619,7 @@ bool Keyboard::step(bool input) {
     if (phase_ == kAway) return false;
     t_++;
     blink_++;
-    for (auto* list : {&tools_, &typewriter_, &keypad_}) for (Button& b : *list) b.play.next();
+    for (auto* list : lists()) for (Button& b : *list) b.play.next();
     if (tap_key_ >= 0 && ++tap_age_ >= kTapTime) commit();
     if (phase_ == kAsked && t_ >= kWaitIn) { phase_ = kComing; t_ = 0; }
     else if (phase_ == kComing && t_ >= kMove) { phase_ = kUp; t_ = 0; }
@@ -378,7 +628,8 @@ bool Keyboard::step(bool input) {
 
     hover();
     const std::vector<Button*> all = shown();
-    const int back = phone_ ? 4 + 10 : 4 + (int)typewriter_.size() - 4;          // where Backspace is in `all`
+    int back = 0;                                     // where Backspace is in `all`
+    for (size_t i = 0; i < all.size(); i++) if (all[i]->what == kDelete) back = (int)i;
     for (int n = 0; n < kPads && phase_ == kUp; n++) {
         const Pointer& p = s_.ptr[n];
         if (!p.on || !(p.down & kA)) continue;
@@ -415,7 +666,7 @@ void Keyboard::draw() {
     if (phase_ == kAway || a <= 0) return;
     const float down = kRise * (1 - a);
     const Mtx at = Mtx::translate(0, -down);
-    for (auto* list : {&tools_, &typewriter_, &keypad_}) for (Button& b : *list) b.play.apply();
+    for (auto* list : lists()) for (Button& b : *list) b.play.apply();
     back_->draw(s_.proj, Mtx(), a);
     // The bar at the bottom and the band at the top have a third as far to go.
     if (Pane* top = bar_->pane("N_UP")) top->srt[Pane::Y] = down / 3;
@@ -430,12 +681,23 @@ void Keyboard::draw() {
     const float down_to = row_ * line.fh;             // the line being typed is this far down
     const Mtx w = box_->world(text_pane_, s_.proj, at);
     float end = -line.srt[Pane::W] / 2 + width;
-    if (tap_key_ >= 0 && !line_.empty()) {
-        Mat* m = box_->material(text_pane_);
+    // Spelling kana and on a Japanese console's keypad, what is under way is marked behind; elsewhere
+    // the keypad's letter is red.
+    std::string under;
+    if (tap_key_ >= 0 && !line_.empty()) under = utf8(line_.back());
+    else under = pending_;
+    const bool red = !jp_ && tap_key_ >= 0;
+    if (!under.empty()) {
+        Mat* m = red ? box_->material(text_pane_) : nullptr;
         float kept[4];
         std::string whole;
-        box_->set_text(text_pane_, utf8(line_.back()));
+        box_->set_text(text_pane_, under);
         const float one = box_->text_width(text_pane_);
+        if (!red) {
+            const float left = s_.proj.cx + (w.m[0][0] * end + w.m[0][3]) * s_.proj.kx;
+            gfx::fill(left, s_.proj.cy - w.m[1][3] * s_.proj.ky - 28 + (two_lines_ ? down_to : 0), one * w.m[0][0] * s_.proj.kx, 56,
+                      pending_.empty() ? rgba(255, 210, 12, (int)(255 * a)) : rgba(128, 255, 128, (int)(255 * a)));
+        }
         if (m) {
             for (int i = 0; i < 4; i++) kept[i] = m->col[8 + i];
             m->col[8] = 200; m->col[9] = 30; m->col[10] = 30;

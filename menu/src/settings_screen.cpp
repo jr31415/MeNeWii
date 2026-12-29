@@ -385,7 +385,7 @@ void SettingsScreen::ask() {
             // A secret's field shows asterisks: the keyboard opens with what was typed, if anything.
             if (secret(id)) value = typed_.count(id) ? typed_[id] : "";
             const bool two_lines = f.id == 18 || f.id == 19 || f.id == 2 || f.id == 22;      // a secret answer, a network's key
-            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits, two_lines, false, f.id >= 4 && f.id <= 8});
+            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits, two_lines, false, f.id >= 4 && f.id <= 8, f.id == 1});
             editing_ = id;
         }
 }

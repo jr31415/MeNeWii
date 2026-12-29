@@ -1,6 +1,8 @@
 // The console's software keyboard, from its own layout/common/sofkeybd.ash: it slides up over a
 // screen to fill in one line of text, with letters laid out like a typewriter's or on a telephone's
 // keypad, or with just the figures for a number. What it does and when was measured on the console.
+// A Japanese console's nickname has kana as well: a table of them, a typewriter that spells them
+// from romaji, and a telephone's keypad of them.
 // A keyboard on a USB port types into it too: Enter is its OK and Escape its Quit.
 #pragma once
 #include "screen.h"
@@ -17,6 +19,7 @@ public:
         bool two_lines = false;                       // the console's box of two lines of smaller letters
         bool masked = false;                          // a secret: shown as asterisks
         bool dot = false;                             // the figures, with a full stop: an address
+        bool kana = false;                            // a name: a Japanese console offers kana for it
     };
 
     explicit Keyboard(Shared& s);
@@ -31,7 +34,11 @@ public:
 
 private:
     enum Phase { kAway, kAsked, kComing, kUp, kGoing };
+    // What a button does; which of its kind is in Button::n.
+    enum Do { kQuit, kOk, kToTypewriter, kToKeypad, kChar, kDelete, kShift, kCaps, kSpace, kKana, kMark, kScript, kRoma, kTab, kPad, kPadMode, kPadCase };
     struct Button {                                   // anything that can be pointed at and pressed
+        Do what;
+        int n;
         Layout* lyt;
         std::string pane, bound;                      // its picture, and where the pointer counts
         std::string stem, model;                      // its animations, and the pane they are made for
@@ -47,10 +54,17 @@ private:
     void type(u32 c);
     void erase();
     void finish(bool ok);                             // OK or Quit
-    void commit();                                    // the keypad's letter under way becomes a letter like the others
+    void commit();                                    // the letters under way become letters like the others
+    void romaji(char c);                              // one more letter towards a kana
+    void put(const char32_t* kana);                   // ... which it has become
+    void arrange();                                   // shows the panes of the view and mode that are up
+    void marks(bool at_once = false);                 // which of the kana marks the last letter can take
+    u32 ascii(int key) const;                         // what a key of the typewriter gives now
+    std::u32string taps(int key) const;               // what presses of a key of the keypad go through
     void letters();                                   // what the keys show
     void show_text();
     std::vector<Button*> shown();                     // the buttons of the view that is up
+    std::vector<std::vector<Button>*> lists() { return {&tools_, &typewriter_, &grid_, &tabs_, &keypad_}; }
 
     Shared& s_;
     std::unique_ptr<Layout> back_, bar_, one_line_, two_line_, keys_, pad_;
@@ -61,7 +75,12 @@ private:
     bool two_lines_ = false, masked_ = false;
     float line_width_ = 0;                            // of the typed text's last line...
     int row_ = 0;                                     // ... and which line that is
-    std::vector<Button> tools_, typewriter_, keypad_;
+    std::vector<Button> tools_, typewriter_, grid_, tabs_, keypad_;
+    bool japan_ = false;                              // a Japanese console...
+    bool jp_ = false;                                 // ... and a field that takes kana
+    bool abc_ = false, kata_ = false;                 // the typewriter in place of the table; katakana
+    int roma_ = 1;                                    // what the typewriter's letters make: 0 themselves, 1 hiragana, 2 katakana
+    std::string pending_;                             // romaji not yet a kana
     Phase phase_ = kAway;
     int t_ = 0;                                       // frames in this phase
     int blink_ = 0;
@@ -69,7 +88,7 @@ private:
     int max_ = 10;
     bool confirmed_ = false, digits_ = false, dot_ = false;
     bool phone_ = false, shift_ = false, caps_ = false;
-    int mode_ = 0;                                    // of the keypad: Abc, abc, ABC, 123
+    int mode_ = 0;                                    // of the keypad: Abc, abc, ABC, 123; with kana あいう, アイウ, Abc, 123
     int tap_key_ = -1, tap_ = 0, tap_age_ = 0;        // the keypad letter under way: its key, which one, how old
     int erasing_ = 0;                                 // frames Backspace has been held
     int eraser_ = -1;                                 // whose remote holds it
