@@ -127,6 +127,7 @@ bool HomeMenu::open() {
     panel_ = kShut;
     t_ = 0;
     menu_.start(strt_, -5, (float)(strt_->frames - 1));
+    if (Sounds* s = s_.sounds) s->freeze(true, 20);      // what is playing waits; asked before the menu's own sound
     sound("HOMESE_HOME_BUTTON");
     return true;
 }

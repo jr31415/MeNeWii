@@ -164,7 +164,7 @@ void Menu::step() {
     if (!fade_.len) { fade_.in(20); return; }
     if (home_->active()) { home_step(); return; }
     if ((s_.down() & kHome) && !switching_ && !fade_.busy()) {
-        if (home_->open()) { sounds->freeze(true, 20); return; }
+        if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
     watch_disc();
