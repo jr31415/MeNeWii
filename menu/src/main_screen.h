@@ -45,6 +45,8 @@ public:
     bool sd_inserted = false;
     // How many messages the board has for today: the envelope button shows the number, which pulses.
     void messages(int count);
+    // The pulse for mail that has just come in: once through, or put back as it was.
+    void pulse(bool on) { if (on) arrival_.start(arrival_a_, 1, 160); else arrival_.start(arrival_a_, 0, 0); }
     void apply_signal(const Anim* a) const { if (a) a->apply(signal_.at); }
     DiscTile& disc() { return disc_; }                // the Disc Channel's picture
 private:
@@ -73,6 +75,8 @@ private:
     Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_, lift_;
     const Anim* signal_a_ = nullptr;
     Play signal_;
+    const Anim* arrival_a_ = nullptr;
+    Play arrival_;
     Play glow_p_[kPerPage];
     Mtx view_;                                        // of the draw() under way
     bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true, left_ = false;

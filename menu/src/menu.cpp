@@ -181,8 +181,23 @@ void Menu::step() {
         mail_ms_ = 0;
         try {
             BoardStore store;
-            if (receive_mail(s_, store)) counted_day_ = 0;
+            const int before = board_->count_today();
+            if (receive_mail(s_, store)) {
+                counted_day_ = 0;
+                // Mail that was waiting when the menu came up is announced as measured from the Wii Menu:
+                // a second after the picture, again 74 frames later, then as any other.
+                if (board_->count_today() > before) arrived_ = true, arrival_ms_ = looked_ ? 3000 : 2167, again_ = !looked_;
+            }
         } catch (const Error&) {}                     // an inbox or a board that is not as understood
+        looked_ = true;
+    }
+    // For mail that has just come in the envelope pulses with a jingle every three seconds, until the
+    // board is opened.
+    if (screen_ == kGrid && arrived_ && !switching_ && !fade_.busy() && (arrival_ms_ += s_.frame_ms) >= 3000) {
+        arrival_ms_ = again_ ? 1767 : 0;
+        again_ = false;
+        main->pulse(true);
+        s_.play("WIPL_SE_NEW_ARRIVAL");
     }
     // The number on the envelope button: counted when the menu comes up, after the board, and at midnight.
     if (screen_ != kBoard && counted_day_ != s_.clock.day) {
@@ -219,7 +234,7 @@ void Menu::step() {
     if (screen_ == kGrid) grid_step(clear);
     else if (screen_ == kBoard) {
         main->step(false);                            // the clock and the channels' pictures go on
-        if (board_->step(clear)) { screen_ = kGrid; counted_day_ = 0; }
+        if (board_->step(clear)) { screen_ = kGrid; counted_day_ = 0; main->pulse(false); }
     }
     else if (screen_ == kSd) {
         if (sd_->step(clear) && !switching_) go(kGrid, 10);
@@ -315,7 +330,7 @@ void Menu::grid_step(bool input) {
         channel->open(s, main->chosen);
     } else if (choice == MainScreen::kOptions) go(kOptions, 6);
     else if (choice == MainScreen::kSdMenu) go(kSd, 10);
-    else if (choice == MainScreen::kBoard && board_->open(*main)) screen_ = kBoard;
+    else if (choice == MainScreen::kBoard && board_->open(*main)) screen_ = kBoard, arrived_ = false;
 }
 
 void Menu::draw() {
