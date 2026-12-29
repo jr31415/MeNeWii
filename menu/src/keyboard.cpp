@@ -51,13 +51,19 @@ bool Keyboard::load() {
             if (Pane* p = keys_->pane(n)) p->show(false);
         for (const char* n : {"N_CP_onlyEU", "N_CP_onlyJP", "N_CP_LF_all", "W_CPkey_09", "P_CPkey_dakuten"})
             if (Pane* p = pad_->pane(n)) p->show(false);
-        for (const char* n : {"N_KOR", "N_CHN", "N_separateBarAll"}) {
+        for (const char* n : {"N_CHN", "N_separateBarAll", "N_separateBarKOR"}) {
             if (Pane* p = one_line_->pane(n)) p->show(false);
             if (Pane* p = two_line_->pane(n)) p->show(false);
         }
+        // A Korean console has a line and a prompt of its own in the box of one line.
+        korea_ = s_.set.region == 4;
+        if (Pane* p = one_line_->pane(korea_ ? "N_JPNUSAEUR" : "N_KOR")) p->show(false);
+        for (const char* n : {"T_title_textJPN", "T_title_textCHN", korea_ ? "T_title_text" : "T_title_textKOR"})
+            if (Pane* p = one_line_->pane(n)) p->show(false);
         if (Pane* p = two_line_->pane("N_txt_scrl")) p->show(false);            // nothing here is long enough to scroll
-        // The console has the typed line a pixel further up and along than the file does.
-        if (Pane* p = box_->pane("T_2l_TextBox")) { p->srt[Pane::X] += 1 / s_.proj.kx; p->srt[Pane::Y] += 1; }
+        // The console has the typed line a pixel further up and along than the file does, and the
+        // Korean one four pixels up.
+        if (Pane* p = one_line_->pane(korea_ ? "T_2l_TextBoxKOR" : "T_2l_TextBox")) { p->srt[Pane::X] += 1 / s_.proj.kx; p->srt[Pane::Y] += korea_ ? 4 : 1; }
         bar_->set_text("T_BT_cancel", s_.files.text(37));
         bar_->set_text("T_BT_confirm", s_.files.text(46));
 
@@ -113,6 +119,9 @@ void Keyboard::open(const Field& f) {
     two_lines_ = f.two_lines;
     masked_ = f.masked;
     box_ = (two_lines_ ? two_line_ : one_line_).get();
+    const bool own = korea_ && !two_lines_;
+    text_pane_ = own ? "T_2l_TextBoxKOR" : "T_2l_TextBox";
+    title_pane_ = own ? "T_title_textKOR" : "T_title_text";
     line_ = utf8_chars(f.text);
     max_ = f.max;
     digits_ = f.digits;
@@ -133,10 +142,11 @@ void Keyboard::open(const Field& f) {
             animate(b, "normal");
             b.play.apply();
         }
-    // The number pad has no other view to go to and no other modes.
+    // The number pad has no other view to go to and no other modes. A Korean console has no keypad
+    // for letters.
     for (const char* n : {"P_keyChange", "P_kyChng_QWERTY", "P_kyChng_CP"})
-        if (Pane* p = bar_->pane(n)) p->show(!digits_);
-    tools_[kToTypewriter].off = tools_[kToKeypad].off = digits_;
+        if (Pane* p = bar_->pane(n)) p->show(!digits_ && !korea_);
+    tools_[kToTypewriter].off = tools_[kToKeypad].off = digits_ || korea_;
     for (int i = 0; i < 4; i++) {
         if (Pane* p = pad_->pane(fmt("W_ChngTag_%02d", i))) p->show(!digits_);
         keypad_[11 + i].off = digits_;
@@ -147,7 +157,7 @@ void Keyboard::open(const Field& f) {
         light(tools_[kToTypewriter], true);
         light(keypad_[11 + mode_], true);
     }
-    box_->set_text("T_title_text", f.prompt);
+    box_->set_text(title_pane_, f.prompt);
     letters();
     show_text();
     phase_ = kAsked;
@@ -193,8 +203,8 @@ void Keyboard::show_text() {
         const u32 letter = masked_ ? (u32)'*' : line_[i];
         std::string longer = line;
         put_utf8(longer, letter);
-        box_->set_text("T_2l_TextBox", longer);
-        if (two_lines_ && !line.empty() && box_->text_width("T_2l_TextBox") > box_->at("T_2l_TextBox").srt[Pane::W]) {
+        box_->set_text(text_pane_, longer);
+        if (two_lines_ && !line.empty() && box_->text_width(text_pane_) > box_->at(text_pane_).srt[Pane::W]) {
             s += '\n';
             row_++;
             longer.clear();
@@ -203,11 +213,11 @@ void Keyboard::show_text() {
         put_utf8(s, letter);
         line = longer;
     }
-    box_->set_text("T_2l_TextBox", line);
-    line_width_ = box_->text_width("T_2l_TextBox");
-    box_->set_text("T_2l_TextBox", s);
+    box_->set_text(text_pane_, line);
+    line_width_ = box_->text_width(text_pane_);
+    box_->set_text(text_pane_, s);
     Pane* prompt = box_->pane("N_Title_text_ALL");
-    if (!prompt) prompt = box_->pane("T_title_text");
+    if (!prompt) prompt = box_->pane(title_pane_);
     if (prompt) { prompt->show(line_.empty()); prompt->alpha(255); }
 }
 
@@ -415,30 +425,31 @@ void Keyboard::draw() {
     (phone_ ? pad_ : keys_)->draw(s_.proj, at, a);
 
     // After the text: the keypad's letter under way, in red, and the cursor.
-    const Pane& line = box_->at("T_2l_TextBox");
+    const Pane& line = box_->at(text_pane_);
     const float width = line_width_;
     const float down_to = row_ * line.fh;             // the line being typed is this far down
-    const Mtx w = box_->world("T_2l_TextBox", s_.proj, at);
+    const Mtx w = box_->world(text_pane_, s_.proj, at);
     float end = -line.srt[Pane::W] / 2 + width;
     if (tap_key_ >= 0 && !line_.empty()) {
-        Mat* m = box_->material("T_2l_TextBox");
+        Mat* m = box_->material(text_pane_);
         float kept[4];
         std::string whole;
-        box_->set_text("T_2l_TextBox", utf8(line_.back()));
-        const float one = box_->text_width("T_2l_TextBox");
+        box_->set_text(text_pane_, utf8(line_.back()));
+        const float one = box_->text_width(text_pane_);
         if (m) {
             for (int i = 0; i < 4; i++) kept[i] = m->col[8 + i];
             m->col[8] = 200; m->col[9] = 30; m->col[10] = 30;
         }
-        box_->draw_only("T_2l_TextBox", s_.proj, at * Mtx::translate(width, -down_to), a);
+        box_->draw_only(text_pane_, s_.proj, at * Mtx::translate(width, -down_to), a);
         if (m) for (int i = 0; i < 4; i++) m->col[8 + i] = kept[i];
         show_text();
         end += one;
     }
     // The box of two lines writes from its top, the other in its middle.
-    const float high = two_lines_ ? line.fh * 0.93f : 53, lower = two_lines_ ? down_to - (line.srt[Pane::H] - line.fh) / 2 : 0;
+    // Korea's line is in smaller letters, with a shorter cursor.
+    const float high = two_lines_ ? line.fh * 0.93f : korea_ ? 35 : 53, lower = two_lines_ ? down_to - (line.srt[Pane::H] - line.fh) / 2 : 0;
     const float x = s_.proj.cx + (w.m[0][0] * (end - 2) + w.m[0][3]) * s_.proj.kx, y = s_.proj.cy - (w.m[1][3] - lower) * s_.proj.ky;
-    gfx::fill(x, y - (two_lines_ ? high / 2 : 27), 4 * s_.proj.adjust(), high, rgba(255, 0, 0, (int)(kBlink[blink_ % 45] * a)));
+    gfx::fill(x, y - (two_lines_ ? high / 2 : korea_ ? 14 : 27), 4 * s_.proj.adjust(), high, rgba(255, 0, 0, (int)(kBlink[blink_ % 45] * a)));
 }
 
 }  // namespace mnw

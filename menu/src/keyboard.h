@@ -55,6 +55,9 @@ private:
     Shared& s_;
     std::unique_ptr<Layout> back_, bar_, one_line_, two_line_, keys_, pad_;
     Layout* box_ = nullptr;                           // whichever of the two boxes is in use
+    const char* text_pane_ = "T_2l_TextBox";          // its typed line, and its prompt
+    const char* title_pane_ = "T_title_text";
+    bool korea_ = false;                              // a Korean console's keyboard
     bool two_lines_ = false, masked_ = false;
     float line_width_ = 0;                            // of the typed text's last line...
     int row_ = 0;                                     // ... and which line that is
