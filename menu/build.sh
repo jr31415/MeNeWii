@@ -13,10 +13,10 @@ flags=(-DGEKKO "${mach[@]}" -std=gnu++17 -O2 -ffast-math -Wall -Wextra -Isrc -I"
 jobs=$(( $(getconf _NPROCESSORS_ONLN) / 2 )); (( jobs > 0 )) || jobs=1
 mkdir -p build
 objs=() todo=()
-for f in src/*.cpp src/wii/*.cpp "$CORE"/{util,compress,image,audio,synth,brsar,seq}.cpp; do
+for f in src/*.cpp src/web/*.cpp src/wii/*.cpp "$CORE"/{util,compress,image,audio,synth,brsar,seq}.cpp; do
   [[ $f == *gfx_soft.cpp ]] && continue
   o="build/$(basename "$(dirname "$f")")_$(basename "${f%.cpp}").o"; objs+=("$o")
-  for h in "$f" src/*.h src/wii/*.h "$CORE"/*.h build.sh; do [[ ! -e $h || $o -nt $h ]] || { todo+=("$f" "$o"); break; }; done
+  for h in "$f" src/*.h src/web/*.h src/wii/*.h "$CORE"/*.h build.sh; do [[ ! -e $h || $o -nt $h ]] || { todo+=("$f" "$o"); break; }; done
 done
 # The program that starts a Wii game. It is linked where the Wii Menu itself runs, so that a game
 # can load over the rest of memory, and is carried inside the menu.
