@@ -23,6 +23,9 @@ public:
     bool any(int year, int month, int mday);          // is there a message on that day?
     bool is_open() const { return open_; }
     bool remove(const Letter& letter, const Vff::Patch& patch) { return open_ && vff_.remove(letter.path, patch); }
+    // Writes down where the message lies now, as the Wii Menu does when it is put down somewhere else.
+    // now: the console's date and time, and the same as seconds since 2000.
+    bool move(const Letter& letter, const Clock& now, u32 seconds, const Vff::Patch& patch);
 
 private:
     std::vector<std::string> records(int year, int month, int mday);          // paths of a day's messages

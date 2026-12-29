@@ -144,17 +144,40 @@ bool Vff::read(const std::string& path, Bytes& out, u32 off, u32 len) {
     return true;
 }
 
-bool Vff::remove(const std::string& path, const Patch& patch) {
-    if (fat_.empty() || bits_ != 16 || !patch) return false;
-    // The table as it is now, not as it was when the board was opened.
+bool Vff::fresh(const std::string& path, Entry& out, std::vector<u32>& clusters) {
     Bytes fat;
     if (!nand_->read(file_, fat, kHeader, (u32)fat_.size()) || fat.size() != fat_.size()) return false;
     fat_.swap(fat);
     blocks_.clear();
+    if (!find(path, out) || out.folder || out.slots.empty()) return false;
+    clusters = chain(out.cluster);
+    return clusters.size() == (out.size + cluster_ - 1) / cluster_;             // not in order: leave it be
+}
+
+bool Vff::rewrite(const std::string& path, const std::vector<Part>& parts, u16 date, u16 time, const Patch& patch) {
     Entry e;
-    if (!find(path, e) || e.folder || e.slots.empty()) return false;
-    const std::vector<u32> clusters = chain(e.cluster);
-    if (clusters.size() != (e.size + cluster_ - 1) / cluster_) return false;          // not in order: leave it be
+    std::vector<u32> clusters;
+    if (fat_.empty() || !patch || !fresh(path, e, clusters)) return false;
+    for (const Part& part : parts)
+        if (part.off > e.size || part.data.size() > e.size - part.off) return false;
+    for (const Part& part : parts)
+        for (size_t done = 0; done < part.data.size();) {
+            const u32 at = part.off + (u32)done, in = at % cluster_;
+            const size_t n = std::min<size_t>(cluster_ - in, part.data.size() - done);
+            if (!patch(file_, data_ + (clusters[at / cluster_] - 2) * cluster_ + in, Bytes(part.data.begin() + done, part.data.begin() + done + n))) return false;
+            done += n;
+        }
+    // The last of its entries is the plain one: 18 opened on, 22 changed at, 24 changed on.
+    const u8 d[2] = {(u8)date, (u8)(date >> 8)}, t[2] = {(u8)time, (u8)(time >> 8)};
+    blocks_.clear();
+    return patch(file_, e.slots.back() + 18, Bytes(d, d + 2)) && patch(file_, e.slots.back() + 22, Bytes{t[0], t[1], d[0], d[1]});
+}
+
+bool Vff::remove(const std::string& path, const Patch& patch) {
+    if (fat_.empty() || bits_ != 16 || !patch) return false;
+    Entry e;
+    std::vector<u32> clusters;
+    if (!fresh(path, e, clusters)) return false;
     // The entry first: should the rest not get done, some room is lost, but nothing points at free room.
     for (u32 at : e.slots)
         if (!patch(file_, at, Bytes(1, 0xE5))) return false;

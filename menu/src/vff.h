@@ -27,8 +27,14 @@ public:
     // Deletes a file as the Wii Menu does: its entry is marked as gone and its clusters as free, in both
     // tables. Nothing else is touched.
     bool remove(const std::string& path, const Patch& patch);
+    // Writes over parts of a file where it lies, its size unchanged, and gives its folder entry the
+    // date and time of the change, both as FAT writes them.
+    struct Part { u32 off; Bytes data; };
+    bool rewrite(const std::string& path, const std::vector<Part>& parts, u16 date, u16 time, const Patch& patch);
 
 private:
+    // A file to be written to, found with the table as it is now, not as it was when the board was opened.
+    bool fresh(const std::string& path, Entry& out, std::vector<u32>& clusters);
     bool find(const std::string& path, Entry& out);
     std::vector<Entry> entries(u32 cluster);          // of a folder; 0 for the root
     const Bytes* block(u32 cluster);

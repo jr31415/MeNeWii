@@ -136,6 +136,7 @@ bool BoardScreen::open(MainScreen& main) {
     main_ = &main;
     day_ = 0;
     turning_ = turning_month_ = 0;
+    holder_ = -1;
     pressed_place_ = -1;
     arrows_shown_ = false;
     std::fill_n(over_, (int)kTargets, false);
@@ -157,6 +158,22 @@ bool BoardScreen::open(MainScreen& main) {
 }
 
 void BoardScreen::enter(Mode mode) { mode_ = mode; t_ = 0; }
+
+u32 BoardScreen::seconds_now() const {
+    const Clock& c = s_.clock;
+    const long days = day_number(c.year, c.month, c.day) - day_number(2000, 1, 1);
+    return (u32)days * 86400 + c.hour * 3600 + c.minute * 60 + c.second;
+}
+
+// Either button let go puts the note down.
+void BoardScreen::carry(bool input) {
+    const Pointer& p = s_.ptr[holder_];
+    if (p.on) notes_.carry((p.x - grab_x_) / s_.proj.kx, (grab_y_ - p.y) / s_.proj.ky);
+    if (input && (p.held & (kA | kB)) == (kA | kB)) return;
+    holder_ = -1;
+    s_.play("WIPL_SE_BOARD_RELEASE");
+    if (const Letter* moved = notes_.drop()) store_.move(*moved, s_.clock, seconds_now(), s_.patch_file);
+}
 
 // The open message is struck out of the store, and the view of it goes as it does for "Back".
 void BoardScreen::erase() {
@@ -427,6 +444,9 @@ bool BoardScreen::step(bool input) {
     default: break;
     }
 
+    // With a note in one hand nothing else answers.
+    if (holder_ >= 0) { carry(input); return false; }
+
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
     // While a page turns only the arrows answer the pointer; what else it was on stays as it was.
@@ -445,7 +465,18 @@ bool BoardScreen::step(bool input) {
             bool button = false;
             for (int t : {kCal, kAdd, kWii, kArwL, kArwR}) button = button || under(t, p);
             if (!button) on = notes_.under(p.x, p.y);
-            if (mode_ == kDay && on >= 0 && (p.down & kA)) { notes_.point(on); open_note(on); return false; }
+            if (mode_ != kDay || on < 0 || !(p.down & kA)) continue;
+            if (p.held & kB) {                        // B held and then A: the note is picked up
+                holder_ = (int)(&p - s_.ptr);
+                grab_x_ = p.x;
+                grab_y_ = p.y;
+                notes_.hold(on);
+                s_.play("WIPL_SE_BOARD_HOLD");
+            } else {
+                notes_.point(on);
+                open_note(on);
+            }
+            return false;
         }
         notes_.point(on);
     }

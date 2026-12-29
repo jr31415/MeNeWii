@@ -8,6 +8,7 @@ namespace {
 const char* const kLayout[3] = {"letterS_a", "letterS_b", "letterS_c"};
 const char* const kAnim[3] = {"letters_a", "letters_b", "letters_c"};
 constexpr int kShown = 6;                             // letters of the text a note has room for
+constexpr float kFarX = 230, kLow = -80, kHigh = 180; // no note is left beyond these
 
 // What a note says: the start of a memo's text, or of a letter's title.
 std::string label(const Letter& l) {
@@ -50,9 +51,9 @@ BoardNotes::Page BoardNotes::page(std::vector<Letter> letters, bool paste, int w
     return out;
 }
 
-void BoardNotes::show(std::vector<Letter> letters) { now_ = page(std::move(letters), false, 0); next_.clear(); pointed_ = taken_ = -1; }
+void BoardNotes::show(std::vector<Letter> letters) { now_ = page(std::move(letters), false, 0); next_.clear(); pointed_ = taken_ = held_ = -1; }
 void BoardNotes::bring(std::vector<Letter> letters, int wait) { next_ = page(std::move(letters), true, wait); }
-void BoardNotes::arrive() { now_ = std::move(next_); next_.clear(); pointed_ = taken_ = -1; }
+void BoardNotes::arrive() { now_ = std::move(next_); next_.clear(); pointed_ = taken_ = held_ = -1; }
 
 int BoardNotes::under(float sx, float sy) {
     auto on = [&](int i) {
@@ -74,6 +75,29 @@ void BoardNotes::point(int i) {
     if (i < 0) return;
     now_[i].play.once(in_[std::min<u32>(now_[i].letter.kind, 2)]);
     s_.play("WIPL_SE_BOARD_FOCUS");
+}
+
+void BoardNotes::hold(int i) {
+    point(i);                                         // it is lifted, and lies on top
+    held_ = i;
+    from_x_ = now_[i].letter.x;
+    from_y_ = now_[i].letter.y;
+}
+
+void BoardNotes::carry(float dx, float dy) {
+    if (held_ < 0) return;
+    now_[held_].letter.x = from_x_ + dx;
+    now_[held_].letter.y = from_y_ + dy;
+}
+
+const Letter* BoardNotes::drop() {
+    if (held_ < 0) return nullptr;
+    Letter& l = now_[held_].letter;
+    held_ = -1;
+    if (l.x == from_x_ && l.y == from_y_) return nullptr;
+    l.x = std::min(kFarX, std::max(-kFarX, l.x));
+    l.y = std::min(kHigh, std::max(kLow, l.y));
+    return &l;
 }
 
 void BoardNotes::take(int i) {

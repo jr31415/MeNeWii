@@ -17,8 +17,13 @@ public:
     // The note of the page shown that a pointer at (sx, sy) is on, the one on top first; -1: none.
     int under(float sx, float sy);
     const Letter& letter(int i) const { return now_[i].letter; }
-    void remove(int i) { now_.erase(now_.begin() + i); pointed_ = taken_ = -1; }
+    void remove(int i) { now_.erase(now_.begin() + i); pointed_ = taken_ = held_ = -1; }
     void point(int i);                                // the pointer has come to rest on it; -1: on none
+    // Picked up, a note goes where the hand goes: (dx, dy) is how far that has gone, layout units. Let
+    // go, it lies there, brought within the board. drop returns it if it lies somewhere new.
+    void hold(int i);
+    void carry(float dx, float dy);
+    const Letter* drop();
     void take(int i);                                 // it opens: its note fades into the view
     void put_back();                                  // ... and comes back
     // Draws the page shown, and the one coming, each dx layout units to the side.
@@ -33,7 +38,8 @@ private:
     std::unique_ptr<Layout> lyt_[3];                  // a memo, a yellow envelope, a white one
     const Anim *def_[3] = {}, *new_[3] = {}, *paste_[3] = {};
     const Anim *in_[3] = {}, *out_[3] = {}, *take_[3] = {}, *back_[3] = {};
-    int pointed_ = -1, taken_ = -1;
+    int pointed_ = -1, taken_ = -1, held_ = -1;
+    float from_x_ = 0, from_y_ = 0;                   // where the one held lay
     Page now_, next_;
 };
 

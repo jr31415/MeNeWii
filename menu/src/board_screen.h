@@ -13,7 +13,8 @@ public:
     bool open(MainScreen& main);                      // the channels slide away; false without the board's files
     bool step(bool input);                            // true when the channels are back
     void draw();
-    void forget() { bar_.reset(); }                   // the language or the shape of the screen has changed
+    bool holds(int pad) const { return holder_ == pad; }          // that pointer has a note in its hand
+    void forget() { bar_.reset(); holder_ = -1; }                   // the language or the shape of the screen has changed
 private:
     enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase };
     // What a pointer can be on; the calendar's 42 places follow.
@@ -28,6 +29,8 @@ private:
     void press(int target);
     void turn_day(int dir);
     void open_note(int i);
+    void carry(bool input);                           // the note in a hand: moved, or put down
+    u32 seconds_now() const;                          // of the console's clock, since 2000
     void turn_month(int dir);
     std::vector<Letter> letters(long day);            // the messages of a day, counted as day_number does
     void arrows(bool shown);                          // slides them in or out
@@ -49,6 +52,8 @@ private:
     int opening_ = 0;                                  // the note on its way to being read
     u32 kind_ = 0;                                     // ... and what sort it is
     Dialog ask_;                                       // "Erase this?"
+    int holder_ = -1;                                  // the pointer holding a note
+    float grab_x_ = 0, grab_y_ = 0;                    // ... and where it took hold, pixels
     float page_ = 0;                                  // how far apart two days lie on the board, layout units
     const Anim *scroll_ = nullptr, *change_ = nullptr, *mail_new_ = nullptr, *back_in_ = nullptr, *back_out_ = nullptr;
     const Anim *loop_ = nullptr, *end_l_ = nullptr, *end_r_ = nullptr, *ac_l_ = nullptr, *ac_r_ = nullptr;
