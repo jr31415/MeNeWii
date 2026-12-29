@@ -43,6 +43,7 @@ void Dialog::open(Window& w, const std::string& message) {
     for (int b = 0; b < 2; b++) { button_[b] = Play(); on_[b] = false; }
     chosen_ = -1;
     paged_ = false;
+    quits_ = 0;
     words(1, true);
     phase_ = kComing;                                 // it starts to come in the same frame, as on the console
     window_.once(w.in);
@@ -83,12 +84,14 @@ void Dialog::open(const std::string& message, const std::string& button, bool sm
     open(one_, message);
 }
 
-void Dialog::ask(const std::string& question, const std::string& left, const std::string& right) {
+void Dialog::ask(const std::string& question, const std::string& left, const std::string& right, int quits) {
     if (!load()) return;
+    if (Pane* p = question_.lyt->pane("N_Top")) p->show(!question.empty());
     question_.lyt->set_text("T_BtnA", left);
     question_.lyt->set_text("T_BtnB", right);
     first_ = 0;
     open(question_, question);
+    quits_ = quits;
 }
 
 void Dialog::notice(const std::string& message, int frames) {
@@ -153,7 +156,7 @@ bool Dialog::step(bool input) {
             chosen_ = b;
             phase_ = kPressed;
             button_[b].once(w_->press[b]);
-            s_.play(b == 0 ? "WIPL_SE_CANCEL" : "WIPL_SE_DECIDE");
+            s_.play(b == quits_ ? "WIPL_SE_CANCEL" : "WIPL_SE_DECIDE");
         }
     }
     return false;

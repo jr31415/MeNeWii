@@ -1,5 +1,6 @@
 // The Wii Message Board: a day's page, the calendar and the choice of what to write.
 #pragma once
+#include "address_book.h"
 #include "board_sheet.h"
 #include "board_notes.h"
 #include "dialog.h"
@@ -24,7 +25,7 @@ public:
     }
     void forget() { bar_.reset(); keys_.forget(); ask_.forget(); holder_ = -1; }                   // the language or the shape of the screen has changed
 private:
-    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost };
+    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost, kBook };
     // What a pointer can be on; the calendar's 42 places follow.
     enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -58,6 +59,9 @@ private:
     BoardNotes notes_;
     BoardSheet memo_, letter_, write_;
     Keyboard keys_;
+    AddressBook book_;
+    bool cards_shown_ = false;                        // the three, while the book comes and goes
+    bool book_right_ = false;                         // the bar has a right button for it
     std::string text_;                                // of the memo being written
     std::string posted_;                              // the path of the one just posted
     u32 chance_ = 0;                                  // for where it comes to lie
@@ -73,6 +77,7 @@ private:
     const Anim *loop_ = nullptr, *end_l_ = nullptr, *end_r_ = nullptr, *ac_l_ = nullptr, *ac_r_ = nullptr;
     const Anim *sheet_ = nullptr, *week_ = nullptr;
     const Anim *ink_ = nullptr, *paper_ = nullptr, *mark_ = nullptr, *swell_ = nullptr, *flash_ = nullptr;
+    const Anim *to_book_ = nullptr, *from_book_ = nullptr;          // the three cards, about the Address Book
     const Anim *mail_in_ = nullptr, *mail_out_ = nullptr, *grow_[3] = {}, *shrink_[3] = {};
     Btn cal_b_, add_b_, wii_b_, calback_, addback_, bin_b_, post_b_, arw_l_, arw_r_;
     Play scroll_p_, change_p_, back_p_, loop_p_, endl_p_, endr_p_, acl_p_, acr_p_, sheet_p_, mail_p_, grow_p_[3], place_p_[42], flash_p_;

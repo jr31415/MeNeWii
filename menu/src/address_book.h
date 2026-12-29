@@ -1,0 +1,78 @@
+// The Message Board's Address Book: a cover with the console's Wii number, twenty pages of five friends
+// each, and a friend's card, from the console's own layout/common/board.ash. The bar's buttons under it
+// belong to the board, which this tells what to do with them. Timings were measured on the console.
+#pragma once
+#include "dialog.h"
+#include "friends.h"
+#include "keyboard.h"
+
+namespace mnw {
+
+class AddressBook {
+public:
+    struct Board {                                    // what the book asks of the board it lies on
+        std::function<void(float from, float to)> bar;    // plays that part of the bar's change-over
+        std::function<void(bool shown)> arrows;           // slides the side arrows in or out
+        std::function<void(bool back)> cards;             // the three cards, away or back again
+        std::function<void(const std::string& back, const std::string& right)> words;    // on the bar's two buttons
+    };
+    AddressBook(Shared& s, Keyboard& keys, Dialog& ask, Board board);
+    bool load(const Arc& board);                      // false: the console's files lack something
+    void open();                                      // from its card among the three
+    bool step(bool input);                            // one frame; true once it is shut and gone
+    void draw_under();                                // the book, and the dark over it: under the bar
+    void draw_over();                                 // the card and the nickname's window
+
+    // The bar's buttons and the arrows: whether they answer, and what pressing them does.
+    bool back_there() const;
+    bool right_there() const;
+    bool turnable() const { return mode_ == kBook; }
+    bool arrows_live() const { return mode_ == kBook || mode_ == kTurn; }  // pointed at, that is
+    void back();
+    void right();
+    void turn(int dir);
+
+private:
+    enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToName, kName, kKeys, kFromName };
+    static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
+
+    void enter(Mode mode);
+    int place(int row) const { return (page_ - 1) * kRows + row; }
+    void fill();                                      // the two pages' names
+    void rows_rest();                                 // nothing pointed at
+    void draw_book();
+    void draw_card();
+
+    Shared& s_;
+    Keyboard& keys_;
+    Dialog& ask_;
+    Board board_;
+    FriendList friends_;
+    std::unique_ptr<Layout> book_, card_, name_;
+    const Anim *grow_ = nullptr, *shrink_ = nullptr, *turn_ = nullptr, *cover_ = nullptr;
+    // By row: come onto, left, pressed; then the same for one still waiting.
+    const Anim* row_[kRows][6] = {};
+    const Anim* grey_[kRows] = {};
+    const Anim *card_in_ = nullptr, *card_out_ = nullptr, *msg_in_ = nullptr, *msg_out_ = nullptr;
+    // By button: come onto, left, pressed, shrunk away, grown again.
+    const Anim* button_[kButtons][5] = {};
+    const Anim *name_in_ = nullptr, *name_out_ = nullptr;
+    Play fly_, turn_p_, row_p_[kRows], card_p_, msg_p_, button_p_[kButtons], name_p_;
+
+    Mode mode_ = kBook;
+    int t_ = 0;                                       // frames in this mode
+    int page_ = 0;                                    // 0 is the cover
+    int leaf_ = 0;                                    // the page on the leaf that is turning
+    int turning_ = 0;                                 // which way
+    bool all_ = false;                                // the whole book's leaves turn: between cover and last page
+    int chosen_ = -1;                                 // the friend whose card is up: the place in the list
+    int over_row_ = -1;
+    bool over_button_[kButtons] = {};
+    int pressed_ = -1;                                // the card's button on its way somewhere
+    int dark_[2] = {};                                // how dark the book, and the card under the window: 0 to 10
+    int darkening_[2] = {};                           // +1, -1
+    bool card_shown_ = false, name_shown_ = false;
+    std::string nickname_;
+};
+
+}  // namespace mnw
