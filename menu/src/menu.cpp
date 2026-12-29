@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "playlog.h"
+
 namespace mnw {
 
 namespace {
@@ -53,6 +55,7 @@ void Menu::load() {
     settings_.reset(new SettingsScreen(s_, music_));
     sd_.reset(new SdScreen(s_));
     board_.reset(new BoardScreen(s_));
+    try { file_play(s_); } catch (const Error&) {}    // what was played last goes on the board
     loaded_ = true;
 }
 
@@ -260,14 +263,32 @@ void Menu::go(Screen to, int black) {
     fade_.out(20);
 }
 
+// What is being started goes down in the play record: a channel, or a Wii disc (not a GameCube one).
+void Menu::note_start(const Slot& what) {
+    if (!what.ch) return;
+    const Channel& c = *what.ch;
+    std::string code, maker;
+    if (what.kind == Slot::kDisc) {
+        if (s_.disc.state != DiscInfo::kWii || s_.disc.id.size() < 6) return;
+        code = s_.disc.id.substr(0, 4);
+        maker = s_.disc.id.substr(4, 2);
+    } else {
+        for (int shift = 24; shift >= 0; shift -= 8) code += (char)(c.id >> shift);
+        Bytes group;                                  // the maker, from the title's metadata
+        if (s_.nand.read(fmt("/title/%08x/%08x/content/title.tmd", (unsigned)(c.id >> 32), (unsigned)c.id), group, 0x198, 2) && group.size() == 2)
+            maker.assign(group.begin(), group.end());
+    }
+    note_play(s_, c.name, c.line2, code, maker);
+}
+
 void Menu::grid_step(bool input) {
     if (switching_) { main->step(false, false, true); return; }       // as it was, while it fades
     const bool away = channel->active(), shown = channel->shown();
     const MainScreen::Choice choice = main->step(input && !away, shown, shown && channel->changing());
     if (away) {
         const ChannelScreen::Event e = channel->step();
-        if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
-        else if (e == ChannelScreen::kStartDisc) leave = Leave::kDisc;
+        if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); note_start(slots[channel->slot()]); }
+        else if (e == ChannelScreen::kStartDisc) { leave = Leave::kDisc; note_start(slots[channel->slot()]); }
         if ((choice == MainScreen::kEarlier || choice == MainScreen::kLater) && channel->shown()) {   // not one being left
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
             main->choose(at);

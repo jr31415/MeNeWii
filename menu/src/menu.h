@@ -40,6 +40,7 @@ private:
     void restart();                                   // the menu again, as after "Wii Menu" there
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
     void grid_step(bool input);
+    void note_start(const Slot& what);                // writes the play record
 
     Shared& s_;
     std::shared_ptr<ReadDisc> read_;

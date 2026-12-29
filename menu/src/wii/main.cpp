@@ -117,6 +117,38 @@ bool save_file(const std::string& path, const Bytes& data) {
     return ok;
 }
 
+// A file of the console's with these contents, read and written by all, as games expect of play_rec.dat.
+bool make_file(const std::string& path, const Bytes& data) {
+    static char name[ISFS_MAXPATH] __attribute__((aligned(32)));
+    static fstats st __attribute__((aligned(32)));
+    if (path.size() >= ISFS_MAXPATH || data.empty()) return false;
+    std::strcpy(name, path.c_str());
+    s32 fd = ISFS_Open(name, ISFS_OPEN_RW);
+    if (fd >= 0 && (ISFS_GetFileStats(fd, &st) < 0 || st.file_length > data.size())) {      // it cannot be cut short
+        ISFS_Close(fd);
+        ISFS_Delete(name);
+        fd = -1;
+    }
+    if (fd < 0) {
+        ISFS_CreateFile(name, 0, ISFS_OPEN_RW, ISFS_OPEN_RW, ISFS_OPEN_RW);
+        fd = ISFS_Open(name, ISFS_OPEN_RW);
+    }
+    if (fd < 0) return false;
+    u8* copy = (u8*)memalign(32, (data.size() + 31) & ~31u);
+    if (copy) std::memcpy(copy, data.data(), data.size());
+    bool ok = copy && ISFS_Write(fd, copy, data.size()) == (s32)data.size();
+    ok = ISFS_Close(fd) >= 0 && ok;
+    std::free(copy);
+    return ok;
+}
+
+bool remove_file(const std::string& path) {
+    static char name[ISFS_MAXPATH] __attribute__((aligned(32)));
+    if (path.size() >= ISFS_MAXPATH) return false;
+    std::strcpy(name, path.c_str());
+    return ISFS_Delete(name) >= 0;
+}
+
 // Writes into a file of the console's, within its size.
 bool patch_file(const std::string& path, u32 off, const Bytes& data) {
     static char name[ISFS_MAXPATH] __attribute__((aligned(32)));
@@ -300,6 +332,8 @@ Chosen run() {
     sh.save_settings = save_settings;
     sh.save_file = save_file;
     sh.patch_file = patch_file;
+    sh.make_file = make_file;
+    sh.remove_file = remove_file;
     sh.mac_address = wii_mac_address;
     sh.look_for_lan = wii_look_for_lan;
     sh.lan_address = wii_lan_address;

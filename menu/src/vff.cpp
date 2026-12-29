@@ -363,6 +363,42 @@ bool Vff::create(const std::string& path, const Bytes& data, u16 date, u16 time,
     return true;
 }
 
+bool Vff::replace(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch) {
+    if (fat_.empty() || bits_ != 16 || !patch || data.empty()) return false;
+    Entry e;
+    std::vector<u32> old;
+    if (!fresh(path, e, old)) return false;
+    std::vector<u32> body;
+    const size_t wanted = (data.size() + cluster_ - 1) / cluster_;
+    for (u32 c = 2; c < end_ && body.size() < wanted; c++)
+        if (!fat_[c * 2] && !fat_[c * 2 + 1]) body.push_back(c);
+    if (body.size() < wanted) return false;
+    for (size_t i = 0; i < body.size(); i++) {
+        Bytes piece(data.begin() + i * cluster_, data.begin() + std::min<size_t>((i + 1) * cluster_, data.size()));
+        piece.resize(cluster_, 0);
+        if (!patch(file_, data_ + (body[i] - 2) * cluster_, piece)) return false;
+    }
+    auto mark = [&](u32 c, u32 v) {
+        put16(&fat_[c * 2], v);
+        const Bytes two(fat_.begin() + c * 2, fat_.begin() + c * 2 + 2);
+        return patch(file_, kHeader + c * 2, two) && patch(file_, kHeader + (u32)fat_.size() + c * 2, two);
+    };
+    for (size_t i = 0; i < body.size(); i++)
+        if (!mark(body[i], i + 1 < body.size() ? body[i + 1] : 0xFFFF)) return false;
+    // From byte 18 of the plain entry: opened on, (nothing), changed at, changed on, first cluster, size.
+    u8 tail[14] = {};
+    put16(tail, date);
+    put16(tail + 4, time);
+    put16(tail + 6, date);
+    put16(tail + 8, body[0]);
+    put16(tail + 10, (u32)data.size());
+    put16(tail + 12, (u32)data.size() >> 16);
+    blocks_.clear();
+    if (!patch(file_, e.slots.back() + 18, Bytes(tail, tail + 14))) return false;
+    for (u32 c : old) if (!mark(c, 0)) return false;
+    return true;
+}
+
 bool Vff::remove(const std::string& path, const Patch& patch) {
     if (fat_.empty() || bits_ != 16 || !patch) return false;
     Entry e;

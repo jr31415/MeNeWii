@@ -35,6 +35,9 @@ public:
     // there is such a file already or no room. Nothing shows until the last write: cut short, the file
     // system is as it was, at worst with some room lost.
     bool create(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch);
+    // Puts new contents, of any length but nothing, in place of a file's. They go into room of their
+    // own first: the file is the old one up to the one write that changes its folder entry.
+    bool replace(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch);
     u32 free_bytes() const;                           // in clusters nothing uses
 
 private:
