@@ -97,15 +97,37 @@ bool Vff::open(Nand& nand, const std::string& file) {
     cluster_ = v.r16(12) * 16u;
     if (cluster_ < 512 || cluster_ > 0x8000 || (cluster_ & (cluster_ - 1))) return false;
     const u32 count = size / cluster_;
-    bits_ = count >= 0xFFF5 ? 32 : count >= 0xFF5 ? 16 : 12;
-    if (bits_ == 32 || !count) return false;          // the console's are far smaller than that
-    const u32 fat = ((count * bits_ + 7) / 8 + cluster_ - 1) / cluster_ * cluster_;
+    // The console makes room for a table of entries as wide as the whole file's clusters would need,
+    // and then, as FAT has it, goes by the clusters there are for data: its send box, 2 MB, has
+    // entries of 12 bits in a table with room for 16.
+    const int sized = count >= 0xFFF5 ? 32 : count >= 0xFF5 ? 16 : 12;
+    if (sized == 32 || !count) return false;          // the console's are far smaller than that
+    const u32 fat = ((count * sized + 7) / 8 + cluster_ - 1) / cluster_ * cluster_;
     root_ = kHeader + 2 * fat;                        // there are two copies of the table
     data_ = root_ + kRootBytes;
     if (size <= data_) return false;
+    bits_ = (size - data_) / cluster_ < 0xFF5 ? 12 : 16;
     end_ = std::min(2 + (size - data_) / cluster_, fat * 8 / (u32)bits_);
     if (!nand.read(file, fat_, kHeader, fat) || fat_.size() != fat) { fat_.clear(); return false; }
     return true;
+}
+
+u32 Vff::get(u32 c) const {
+    if (bits_ == 16) return le16(&fat_[c * 2]);
+    const u32 pair = le16(&fat_[c + c / 2]);
+    return c & 1 ? pair >> 4 : pair & 0xFFF;
+}
+
+void Vff::set(u32 c, u32 v) {
+    if (bits_ == 16) { put16(&fat_[c * 2], v); return; }
+    const u32 at = c + c / 2, pair = le16(&fat_[at]);
+    put16(&fat_[at], c & 1 ? (pair & 0x000F) | (v & 0xFFF) << 4 : (pair & 0xF000) | (v & 0xFFF));
+}
+
+bool Vff::store(u32 first, u32 last, const Patch& patch) {
+    const u32 from = bits_ == 16 ? first * 2 : first + first / 2, to = (bits_ == 16 ? last * 2 : last + last / 2) + 2;
+    const Bytes piece(fat_.begin() + from, fat_.begin() + to);
+    return patch(file_, kHeader + from, piece) && patch(file_, kHeader + (u32)fat_.size() + from, piece);
 }
 
 std::vector<u32> Vff::chain(u32 c) const {
@@ -113,8 +135,7 @@ std::vector<u32> Vff::chain(u32 c) const {
     const u32 end = bits_ == 12 ? 0xFF0 : 0xFFF0, limit = (u32)fat_.size() * 8 / bits_;
     while (c >= 2 && c < end && c < limit && out.size() < limit) {             // a looping chain stops at the limit
         out.push_back(c);
-        if (bits_ == 16) c = le16(&fat_[c * 2]);
-        else { const u32 pair = le16(&fat_[c + c / 2]); c = c & 1 ? pair >> 4 : pair & 0xFFF; }
+        c = get(c);
     }
     return out;
 }
@@ -247,14 +268,14 @@ bool Vff::rewrite(const std::string& path, const std::vector<Part>& parts, u16 d
 }
 
 u32 Vff::free_bytes() const {
-    if (bits_ != 16) return 0;
+    if (fat_.empty()) return 0;
     u32 n = 0;
-    for (u32 c = 2; c < end_; c++) n += !fat_[c * 2] && !fat_[c * 2 + 1];
+    for (u32 c = 2; c < end_; c++) n += !get(c);
     return n * cluster_;
 }
 
 bool Vff::create(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch) {
-    if (bits_ != 16 || !patch || !reload()) return false;
+    if (!patch || !reload()) return false;
     std::vector<std::string> parts;
     for (size_t at = 0; at < path.size();) {
         const size_t end = std::min(path.find('/', at), path.size());
@@ -281,7 +302,7 @@ bool Vff::create(const std::string& path, const Bytes& data, u16 date, u16 time,
     std::vector<u32> taken;
     auto take = [&](size_t n, std::vector<u32>& out) {
         for (; out.size() < n && next < end_; next++)
-            if (!fat_[next * 2] && !fat_[next * 2 + 1]) { out.push_back(next); taken.push_back(next); }
+            if (!get(next)) { out.push_back(next); taken.push_back(next); }
         return out.size() == n;
     };
     std::vector<u32> body, made;                       // the file's clusters, and one for each new folder
@@ -343,9 +364,8 @@ bool Vff::create(const std::string& path, const Bytes& data, u16 date, u16 time,
 
     // The table, both copies: what is new first, then (if the folder grew) the join to it.
     auto mark = [&](u32 c, u32 v) {
-        put16(&fat_[c * 2], v);
-        const Bytes two(fat_.begin() + c * 2, fat_.begin() + c * 2 + 2);
-        return patch(file_, kHeader + c * 2, two) && patch(file_, kHeader + (u32)fat_.size() + c * 2, two);
+        set(c, v);
+        return store(c, c, patch);
     };
     for (size_t i = 0; i < body.size(); i++)
         if (!mark(body[i], i + 1 < body.size() ? body[i + 1] : 0xFFFF)) return false;
@@ -364,14 +384,14 @@ bool Vff::create(const std::string& path, const Bytes& data, u16 date, u16 time,
 }
 
 bool Vff::replace(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch) {
-    if (fat_.empty() || bits_ != 16 || !patch || data.empty()) return false;
+    if (fat_.empty() || !patch || data.empty()) return false;
     Entry e;
     std::vector<u32> old;
     if (!fresh(path, e, old)) return false;
     std::vector<u32> body;
     const size_t wanted = (data.size() + cluster_ - 1) / cluster_;
     for (u32 c = 2; c < end_ && body.size() < wanted; c++)
-        if (!fat_[c * 2] && !fat_[c * 2 + 1]) body.push_back(c);
+        if (!get(c)) body.push_back(c);
     if (body.size() < wanted) return false;
     for (size_t i = 0; i < body.size(); i++) {
         Bytes piece(data.begin() + i * cluster_, data.begin() + std::min<size_t>((i + 1) * cluster_, data.size()));
@@ -379,9 +399,8 @@ bool Vff::replace(const std::string& path, const Bytes& data, u16 date, u16 time
         if (!patch(file_, data_ + (body[i] - 2) * cluster_, piece)) return false;
     }
     auto mark = [&](u32 c, u32 v) {
-        put16(&fat_[c * 2], v);
-        const Bytes two(fat_.begin() + c * 2, fat_.begin() + c * 2 + 2);
-        return patch(file_, kHeader + c * 2, two) && patch(file_, kHeader + (u32)fat_.size() + c * 2, two);
+        set(c, v);
+        return store(c, c, patch);
     };
     for (size_t i = 0; i < body.size(); i++)
         if (!mark(body[i], i + 1 < body.size() ? body[i + 1] : 0xFFFF)) return false;
@@ -400,23 +419,20 @@ bool Vff::replace(const std::string& path, const Bytes& data, u16 date, u16 time
 }
 
 bool Vff::remove(const std::string& path, const Patch& patch) {
-    if (fat_.empty() || bits_ != 16 || !patch) return false;
+    if (fat_.empty() || !patch) return false;
     Entry e;
     std::vector<u32> clusters;
     if (!fresh(path, e, clusters)) return false;
     // The entry first: should the rest not get done, some room is lost, but nothing points at free room.
     for (u32 at : e.slots)
         if (!patch(file_, at, Bytes(1, 0xE5))) return false;
-    for (u32 c : clusters) fat_[c * 2] = fat_[c * 2 + 1] = 0;
+    for (u32 c : clusters) set(c, 0);
     std::vector<u32> freed = clusters;
     std::sort(freed.begin(), freed.end());
     for (size_t i = 0; i < freed.size();) {
         size_t run = 1;                               // neighbours are written in one go
         while (i + run < freed.size() && freed[i + run] == freed[i] + run) run++;
-        const u32 off = freed[i] * 2;
-        const Bytes piece(fat_.begin() + off, fat_.begin() + off + run * 2);
-        for (u32 table = 0; table < 2; table++)
-            if (!patch(file_, kHeader + table * (u32)fat_.size() + off, piece)) return false;
+        if (!store(freed[i], freed[i + run - 1], patch)) return false;
         i += run;
     }
     return true;

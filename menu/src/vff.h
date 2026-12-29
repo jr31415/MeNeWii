@@ -48,6 +48,9 @@ private:
     std::vector<Entry> entries(u32 cluster);          // of a folder; 0 for the root
     const Bytes* block(u32 cluster);
     std::vector<u32> chain(u32 cluster) const;
+    u32 get(u32 cluster) const;                       // its entry in the table
+    void set(u32 cluster, u32 value);
+    bool store(u32 first, u32 last, const Patch& patch);    // those entries, into both copies of the table
 
     Nand* nand_ = nullptr;
     std::string file_;

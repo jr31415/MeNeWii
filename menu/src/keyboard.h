@@ -25,7 +25,9 @@ public:
         bool dot = false;                             // the figures, with a full stop: an address
         bool kana = false;                            // a name: a Japanese console offers kana for it
         bool page = false;                            // a memo: no box of its own, the screen shows what is typed;
-    };                                                // Enter starts a new line, and "Back" keeps it all
+        bool number_groups = false;                   // a Wii's number: figures in four boxes of four
+        bool mail = false;                            // an e-mail address: the typewriter and nothing else
+    };                                                // (a page: Enter starts a new line, "Back" keeps it all)
 
     explicit Keyboard(Shared& s);
     bool load();                                      // false: the console's files lack something
@@ -80,7 +82,7 @@ private:
     const char* text_pane_ = "T_2l_TextBox";          // its typed line, and its prompt
     const char* title_pane_ = "T_title_text";
     bool korea_ = false;                              // a Korean console's keyboard
-    bool two_lines_ = false, masked_ = false, page_ = false;
+    bool two_lines_ = false, masked_ = false, page_ = false, groups_ = false, mail_ = false;
     float line_width_ = 0;                            // of the typed text's last line...
     int row_ = 0;                                     // ... and which line that is
     std::vector<Button> tools_, typewriter_, grid_, tabs_, keypad_;

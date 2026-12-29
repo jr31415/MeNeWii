@@ -220,6 +220,11 @@ void Keyboard::open(const Field& f) {
     max_ = f.max;
     digits_ = f.digits;
     dot_ = f.dot;
+    groups_ = f.number_groups;
+    mail_ = f.mail;
+    if (Pane* p = one_line_->pane("N_separateBarAll")) p->show(groups_);
+    // The box of two lines writes in grey; an address is written in the other box's blue.
+    if (Pane* p = two_line_->pane("T_2l_TextBox")) p->ctop = p->cbottom = mail_ ? 0x0072FFFF : 0x404040FF;
     confirmed_ = false;
     shift_ = caps_ = false;
     phone_ = digits_;
@@ -244,8 +249,8 @@ void Keyboard::open(const Field& f) {
     // The number pad has no other view to go to and no other modes. A Korean console has no keypad
     // for letters.
     for (const char* n : {"P_keyChange", "P_kyChng_QWERTY", "P_kyChng_CP"})
-        if (Pane* p = bar_->pane(n)) p->show(!digits_ && !korea_);
-    for (Button& b : tools_) if (b.what == kToTypewriter || b.what == kToKeypad) b.off = digits_ || korea_;
+        if (Pane* p = bar_->pane(n)) p->show(!digits_ && !korea_ && !mail_);
+    for (Button& b : tools_) if (b.what == kToTypewriter || b.what == kToKeypad) b.off = digits_ || korea_ || mail_;
     for (int i = 0; i < 4; i++) {
         if (Pane* p = pad_->pane(fmt("W_ChngTag_%02d", i))) p->show(!digits_);
         pad_->set_text(fmt("T_ChngTag_%02d", i), jp_ ? kKanaModes[i] : kModes[i]);

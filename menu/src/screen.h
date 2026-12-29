@@ -75,6 +75,8 @@ struct Shared {
     // Keeps WiiConnect24 from collecting mail while the menu changes the inbox, and lets it go on.
     // False: it is busy, leave the inbox be. Empty where nothing collects.
     std::function<bool(bool hold)> hold_mail{};
+    // The universal time WiiConnect24 goes by, in seconds since 1970; 0 if the console cannot say.
+    std::function<std::uint64_t()> universal_time{};
     // The network. A test tries the connection the console's settings file says is used, and runs on
     // its own: polled, it says 0 while it does, 1 once through and -1 if it failed. Empty where there is none.
     std::function<bool(u8 mac[6])> mac_address{};

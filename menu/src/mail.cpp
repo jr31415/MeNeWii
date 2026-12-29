@@ -1,6 +1,9 @@
 #include "mail.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cstring>
+#include <ctime>
 
 #include "friends.h"
 #include "sysconf.h"
@@ -10,6 +13,9 @@ namespace mnw {
 namespace {
 const char* const kIndex = "/shared2/wc24/mbox/wc24recv.ctl";
 const char* const kBox = "/shared2/wc24/mbox/wc24recv.mbx";
+const char* const kOutIndex = "/shared2/wc24/mbox/wc24send.ctl";
+const char* const kOutBox = "/shared2/wc24/mbox/wc24send.mbx";
+const char* const kConfig = "/shared2/wc24/nwc24msg.cfg";
 constexpr u32 kEntry = 128;                           // the index's header and each of its entries
 constexpr u32 kTextMost = 3000;                       // letters the menu takes of a message
 
@@ -188,6 +194,37 @@ std::u16string unix_lines(const std::u16string& s) {
     return out;
 }
 
+bool plain_ascii(const std::string& s) {
+    return std::all_of(s.begin(), s.end(), [](char c) { return !((u8)c & 0x80); });
+}
+
+std::string encode64(const std::string& s) {
+    static const char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (size_t i = 0; i < s.size(); i += 3) {
+        const u32 v = (u32)(u8)s[i] << 16 | (i + 1 < s.size() ? (u32)(u8)s[i + 1] << 8 : 0) | (i + 2 < s.size() ? (u8)s[i + 2] : 0);
+        out += kLetters[v >> 18];
+        out += kLetters[v >> 12 & 63];
+        out += i + 1 < s.size() ? kLetters[v >> 6 & 63] : '=';
+        out += i + 2 < s.size() ? kLetters[v & 63] : '=';
+    }
+    return out;
+}
+
+std::string encode_quoted(const std::string& s) {
+    std::string out;
+    size_t line = 0;
+    for (size_t i = 0; i < s.size(); i++) {
+        const u8 c = (u8)s[i];
+        if (c == '\r' && i + 1 < s.size() && s[i + 1] == '\n') { out += "\r\n"; line = 0; i++; continue; }
+        const std::string one = c >= ' ' && c < 127 && c != '=' ? std::string(1, (char)c) : fmt("=%02X", c);
+        if (line + one.size() > 75) { out += "=\r\n"; line = 0; }
+        out += one;
+        line += one.size();
+    }
+    return out;
+}
+
 // Reads one message of the inbox into what goes on the board. False: it stays where it is.
 bool understand(const u8* e, const std::string& message, const std::string& own, const FriendList& friends, u32 now, Delivery& d) {
     const u32 flags = get32(e + 4), head_size = get32(e + 16);
@@ -304,6 +341,111 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
     return true;
 }
 }  // namespace
+
+// The message a new e-mail friend gets, put into the outbox as the menu's library puts it there, for
+// the console to send. The words are the console's own (385 and 386).
+bool send_registration(Shared& s, const std::string& to) {
+    if (!s.patch_file || !Sysconf(s.nand).number("IPL.EULA", 0)) return false;
+    Bytes config;                                      // this console's number and address
+    if (!s.nand.read(kConfig, config, 0, 0x118) || config.size() != 0x118 || std::memcmp(config.data(), "WcCf", 4)) return false;
+    // The configuration holds the address's ending, "@wii.com" or another service's: before it goes
+    // "w" and the number.
+    const std::string ending((const char*)&config[0x18], strnlen((const char*)&config[0x18], 0x100));
+    const size_t at_sign = ending.find('@');
+    if (at_sign == std::string::npos) return false;
+    std::uint64_t number = 0;
+    for (int i = 8; i < 16; i++) number = number << 8 | config[i];
+    const std::string own = fmt("w%016llu", (unsigned long long)number), mine = own + ending.substr(at_sign);
+
+    if (s.hold_mail && !s.hold_mail(true)) return false;
+    struct Release { Shared& s; ~Release() { if (s.hold_mail) s.hold_mail(false); } } release{s};
+    Bytes index;
+    if (!s.nand.read(kOutIndex, index) || index.size() < kEntry || std::memcmp(index.data(), "WcTf", 4) || get32(&index[4]) != 4 ||
+        get32(&index[20]) != index.size()) return false;
+    const u32 count = get32(&index[8]), most = get32(&index[12]), id = get32(&index[24]), place = get32(&index[28]);
+    if (count >= most || !place || place % kEntry || place + kEntry > index.size() || get32(&index[place])) return false;
+    Vff box;
+    if (!box.open(s.nand, kOutBox)) return false;
+
+    std::string body = s.files.text(386), subject = s.files.text(385);
+    const std::string example = "w1234567890123456";
+    for (size_t at = 0; (at = body.find(example, at)) != std::string::npos; at += own.size()) body.replace(at, example.size(), own);
+    for (size_t at = 0; (at = body.find('\n', at)) != std::string::npos; at += 2) body.replace(at, 1, "\r\n");
+    const bool ascii = plain_ascii(body);
+    const std::string charset = ascii ? "us-ascii" : "utf-8", encoding = ascii ? "7bit" : "quoted-printable";
+    if (!ascii) body = encode_quoted(body);
+    if (!plain_ascii(subject)) subject = "=?utf-8?B?" + encode64(subject) + "?=";
+
+    const Clock& c = s.clock;
+    static const char* const kMonth[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    // Mail is dated in universal time; failing the console's, the clock's own will have to do.
+    std::uint64_t unix = s.universal_time ? s.universal_time() : 0;
+    if (!unix) unix = (std::uint64_t)seconds_since_2000(c) + 946684800;
+    const std::time_t stamp = (std::time_t)unix;
+    std::tm utc{};
+    gmtime_r(&stamp, &utc);
+    const u32 minutes = (u32)(unix / 60) + 36816480;                           // since 1900
+
+    // The index points into the text: the length in the top twelve bits, where in the rest.
+    std::string m = "MAIL FROM: " + mine + "\r\nRCPT TO: " + to + "\r\nDATA\r\n";
+    auto line = [&](const char* name, const std::string& value) {
+        m += name;
+        m += ": ";
+        const u32 packed = (u32)value.size() << 20 | (u32)m.size();
+        m += value + "\r\n";
+        return packed;
+    };
+    line("Date", fmt("%d %s %d %02d:%02d:%02d -0000", utc.tm_mday, kMonth[utc.tm_mon], utc.tm_year + 1900, utc.tm_hour, utc.tm_min, utc.tm_sec));
+    const u32 from_at = line("From", mine);
+    const u32 to_at = line("To", to);
+    line("Message-Id", fmt("<%05u%016llu%08X@", (unsigned)id, (unsigned long long)number, (unsigned)minutes) + ending.substr(at_sign + 1) + ">");
+    const u32 subject_at = line("Subject", subject);
+    line("MIME-Version", "1.0");
+    m += "Content-Type: text/plain; charset=";
+    const u32 charset_at = (u32)(charset.size() + 1) << 20 | (u32)m.size();      // the line's end counted in
+    m += charset + "\r\n";
+    m += "Content-Transfer-Encoding: ";
+    const u32 encoding_at = (u32)(encoding.size() + 1) << 20 | (u32)m.size();
+    m += encoding + "\r\n\r\n";
+    const u32 head_size = (u32)m.size();
+    m += body;
+    if (m.size() >= 0x80000) return false;
+
+    Bytes file(m.begin(), m.end());
+    file.resize((file.size() + 31) / 32 * 32, 0);      // the library reads 32 bytes at a time
+    const u16 date = (u16)((c.year - 1980) << 9 | c.month << 5 | c.day), time = (u16)(c.hour << 11 | c.minute << 5 | c.second / 2);
+    if (!box.create(fmt("/mb/s%07u.msg", (unsigned)id), file, date, time, s.patch_file)) return false;
+
+    Bytes entry(kEntry, 0);
+    put32(&entry[0], id);
+    put32(&entry[4], 0x00200312);                      // in the outbox, to go out as e-mail
+    put32(&entry[8], (u32)m.size());
+    std::memcpy(&entry[12], "HAEA", 4);
+    put32(&entry[16], head_size);
+    put32(&entry[32], (u32)(number >> 32));
+    put32(&entry[36], (u32)number);
+    put32(&entry[40], minutes);
+    put32(&entry[48], 0x01000001);                     // one address, and the menu's group
+    put32(&entry[52], from_at);
+    put32(&entry[56], to_at);
+    put32(&entry[60], subject_at);
+    put32(&entry[64], charset_at);
+    put32(&entry[68], encoding_at);
+    put32(&entry[72], head_size);
+    put32(&entry[76], (u32)body.size());
+    put32(&entry[104], 0x10000);                       // nothing attached: text, both
+    put32(&entry[108], 0x10000);
+    put32(&entry[112], (u32)body.size());
+    put32(&entry[120], 0x80000000);
+    Bytes totals(index.begin(), index.begin() + kEntry);
+    put32(&totals[8], count + 1);
+    put32(&totals[16], get32(&totals[16]) + (u32)m.size());
+    put32(&totals[24], id + 1);
+    put32(&totals[28], get32(&index[place + 12]));     // the next free place
+    if (!count) put32(&totals[32], id);                // the oldest
+    put32(&totals[36], std::max<u32>(box.free_bytes(), 512) - 512);
+    return s.patch_file(kOutIndex, place, entry) && s.patch_file(kOutIndex, 0, totals);
+}
 
 int receive_mail(Shared& s, BoardStore& board) {
     if (!s.patch_file || !Sysconf(s.nand).number("IPL.EULA", 0)) return 0;    // WiiConnect24 not agreed to

@@ -180,6 +180,22 @@ bool hold_mail(bool hold) {
     return r >= 0 && (s32)out[0] >= 0;
 }
 
+// The universal time WiiConnect24 keeps (its time device, ioctl 0x14: a result, then the seconds).
+std::uint64_t universal_time() {
+    static char name[] __attribute__((aligned(32))) = "/dev/net/kd/time";
+    static u8 out[32] __attribute__((aligned(32)));
+    const s32 fd = IOS_Open(name, 0);
+    if (fd < 0) return 0;
+    std::memset(out, 0, sizeof(out));
+    const s32 r = IOS_Ioctl(fd, 0x14, nullptr, 0, out, sizeof(out));
+    IOS_Close(fd);
+    std::uint64_t seconds = 0;
+    for (int i = 4; i < 12; i++) seconds = seconds << 8 | out[i];
+    u32 result = 0;
+    for (int i = 0; i < 4; i++) result = result << 8 | out[i];
+    return r >= 0 && !result ? seconds : 0;
+}
+
 // The picture dimmed, or as it was: a message to IOS's power manager, the one the Wii Menu sends
 // (read from its program).
 void set_dimmed(bool dimmed) {
@@ -347,6 +363,7 @@ Chosen run() {
     sh.save_file = save_file;
     sh.patch_file = patch_file;
     sh.hold_mail = hold_mail;
+    sh.universal_time = universal_time;
     sh.make_file = make_file;
     sh.remove_file = remove_file;
     sh.mac_address = wii_mac_address;

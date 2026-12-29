@@ -76,6 +76,7 @@ bool AddressBook::load(const Arc& board) {
     name_->at("T_name_00").alpha(255);
     if (Pane* p = name_->pane("N_mii_all")) p->show(false);
     if (Pane* p = book->pane("N_note_move")) p->show(false);       // what a name is dragged about by
+    if (!load_add(board)) return false;
     book_ = std::move(book);
     return true;
 }
@@ -89,7 +90,7 @@ void AddressBook::open() {
     all_ = false;
     chosen_ = over_row_ = pressed_ = -1;
     dark_[0] = dark_[1] = darkening_[0] = darkening_[1] = 0;
-    card_shown_ = name_shown_ = false;
+    card_shown_ = name_shown_ = choice_shown_ = false;
     fly_ = turn_p_ = card_p_ = msg_p_ = name_p_ = Play();
     for (Play& p : button_p_) p = Play();
     fill();
@@ -118,20 +119,30 @@ void AddressBook::rows_rest() {
     }
 }
 
-bool AddressBook::back_there() const { return !ask_.active() && (mode_ == kBook || mode_ == kCard || mode_ == kName); }
-bool AddressBook::right_there() const { return !ask_.active() && (mode_ == kBook || mode_ == kName); }
+bool AddressBook::back_there() const {
+    return !ask_.active() && (mode_ == kBook || mode_ == kCard || mode_ == kName || mode_ == kRegChoose || mode_ == kRegCard || mode_ == kRegAdded);
+}
+bool AddressBook::right_there() const {
+    return !ask_.active() && (mode_ == kBook || mode_ == kName || (mode_ == kRegCard && step_done()) || mode_ == kRegAdded);
+}
 
 void AddressBook::back() {
     if (mode_ == kBook) enter(kClosing);
     else if (mode_ == kCard) enter(kFromCard);
     else if (mode_ == kName) enter(kFromName);
+    else if (mode_ == kRegChoose) enter(kRegLeave);
+    else if (mode_ == kRegCard) { if (step_ == 0) enter(kRegShrink); else swap_to(step_ - 1); }
+    else if (mode_ == kRegAdded) enter(kRegUndo);
 }
 
 void AddressBook::right() {
     if (mode_ == kBook) {
-        // "Register" needs the Internet; without it the console says so. (With it, the steps of adding
-        // a friend are still to come.)
-        online(kBook);
+        online(kRegAsk);                              // "Register" needs the Internet
+    } else if (mode_ == kRegCard) {
+        if (step_ < 2) swap_to(step_ + 1);
+        else enter(kRegAdd);
+    } else if (mode_ == kRegAdded) {
+        enter(kRegTold);
     } else if (mode_ == kName) {
         if (friends_.rename(chosen_, nickname_, s_)) {
             card_->set_text("T_name_00", friends_.at(chosen_).name);
@@ -141,12 +152,13 @@ void AddressBook::right() {
     }
 }
 
-// What needs the Internet tries it first, and says so when there is none.
+// What needs the Internet tries it first, and says so when there is none. "Register" goes on from
+// there; writing a letter is still to come.
 void AddressBook::online(Mode then) {
     after_test_ = then;
     if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kTesting); return; }
     ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-    enter(then);
+    enter(then == kRegAsk ? kBook : then);
 }
 
 // A leaf goes away to show the page beyond it, or comes back to cover the one shown. The cover goes away
@@ -169,9 +181,11 @@ void AddressBook::turn(int dir) {
 
 bool AddressBook::step(bool input) {
     for (int i = 0; i < 2; i++) dark_[i] = std::min(kShadeFrames, std::max(0, dark_[i] + darkening_[i]));
-    for (Play* p : {&fly_, &card_p_, &msg_p_, &name_p_}) p->next();
+    for (Play* p : {&fly_, &card_p_, &msg_p_, &name_p_, &choice_p_}) p->next();
     for (Play& p : row_p_) p.next();
     for (Play& p : button_p_) p.next();
+    for (Play& p : choice_btn_p_) p.next();
+    for (Play& p : word_p_) p.next();
     t_++;
 
     const std::string back = s_.files.text(35);
@@ -317,8 +331,11 @@ bool AddressBook::step(bool input) {
     case kTesting: {
         const int result = s_.poll_net_test();
         if (!result) break;
-        if (result < 0) ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-        enter(after_test_);
+        if (result < 0) {
+            ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
+            enter(after_test_ == kRegAsk ? kBook : after_test_);
+        } else if (after_test_ == kRegAsk) start_add();
+        else enter(after_test_);
         break;
     }
     case kErased:
@@ -364,6 +381,9 @@ bool AddressBook::step(bool input) {
         if (t_ == kNameButtonsOut) board_.bar(4513, 4528);
         if (t_ == kNameCardBar) { board_.words(back, ""); board_.bar(4700, 4715); name_shown_ = false; }
         if (t_ == kNameDone) { nickname_ = friends_.at(chosen_).name; enter(kCard); }
+        break;
+    default:
+        step_add(input);
         break;
     }
     return false;
@@ -426,12 +446,21 @@ void AddressBook::draw_under() {
     draw_book();
     dark(dark_[0]);
     if (card_shown_) draw_card();
+    if (choice_shown_) {
+        // The last to be applied wins: the buttons' own swelling, but not over their coming and going.
+        const bool moving = choice_p_.a == choice_out_ || !choice_p_.done();
+        if (!moving) choice_p_.apply();
+        for (const Play& p : choice_btn_p_) p.apply();
+        if (moving) choice_p_.apply();
+        choice_->draw(s_.proj);
+    }
     dark(dark_[1]);
 }
 
 void AddressBook::draw_over() {
     if (!name_shown_) return;
     name_p_.apply();
+    for (const Play& p : word_p_) p.apply();
     name_->draw(s_.proj);
 }
 

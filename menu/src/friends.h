@@ -16,6 +16,9 @@ struct Friend {
 // Sixteen figures in four fours, as a Wii number is written.
 std::string wii_number(std::uint64_t n);
 
+// Do the figures of a Wii number add up? The check is the console's own, so a mistyped number is told.
+bool wii_number_ok(std::uint64_t n);
+
 class FriendList {
 public:
     static constexpr int kPlaces = 100;
@@ -23,6 +26,15 @@ public:
     const Friend& at(int place) const { return friends_[place]; }
     bool rename(int place, const std::string& name, Shared& s);     // false: not written
     bool erase(int place, Shared& s);
+
+    // What an address may be refused for. kOwn is this console, or for e-mail one at the Wii's own domain.
+    enum Refusal { kNone, kIncorrect, kOwn, kTaken };
+    Refusal refuses_wii(std::uint64_t number, Nand& nand) const;
+    Refusal refuses_mail(const std::string& address, Nand& nand) const;
+    bool full() const;
+    // Puts a friend in the first free place, still waiting for the other side; -1: not written.
+    int add_wii(std::uint64_t number, const std::string& name, Shared& s);
+    int add_mail(const std::string& address, const std::string& name, Shared& s);
     // This console's own number; all noughts if it was never given one.
     static std::string own(Nand& nand);
 
@@ -30,6 +42,7 @@ private:
     Bytes data_;                                      // the file, as it is on the console
     Friend friends_[kPlaces];
     void parse(int place);
+    int add(u32 type, std::uint64_t id, const Bytes& address, const std::string& name, Shared& s);
 };
 
 }  // namespace mnw

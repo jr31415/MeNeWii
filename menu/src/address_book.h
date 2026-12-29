@@ -33,7 +33,9 @@ public:
     void turn(int dir);
 
 private:
-    enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToSend, kToName, kName, kKeys, kFromName };
+    enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToSend, kToName, kName, kKeys, kFromName,
+                // "Register": see address_add.cpp
+                kRegAsk, kRegChoose, kRegLeave, kRegGrow, kRegCard, kRegKeys, kRegSwap, kRegShrink, kRegAdd, kRegAdded, kRegUndo, kRegTold, kRegDone };
     Mode after_test_ = kBook;                         // where "Register" or "Send Message" leaves the book
     static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
 
@@ -44,6 +46,17 @@ private:
     void rows_rest();                                 // nothing pointed at
     void draw_book();
     void draw_card();
+    bool load_add(const Arc& board);
+    void start_add();
+    void step_add(bool input);
+    void write_step();
+    void parts(int step, bool (&on)[4]) const;
+    void show_parts();
+    bool step_done() const;
+    void bar_now();
+    void swap_to(int step);
+    void type_entry();
+    void take_entry();
 
     Shared& s_;
     Keyboard& keys_;
@@ -75,6 +88,18 @@ private:
     int darkening_[2] = {};                           // +1, -1
     bool card_shown_ = false, name_shown_ = false;
     std::string nickname_;
+
+    // "Register"
+    std::unique_ptr<Layout> choice_;                  // "Wii" or "Others"
+    const Anim *choice_in_ = nullptr, *choice_out_ = nullptr, *over_[2][3] = {};
+    const Anim *word_in_[4] = {}, *word_out_[4] = {};  // the card's question, answer, hint and Mii
+    Play choice_p_, choice_btn_p_[2], word_p_[4];
+    bool choice_shown_ = false, choice_over_[2] = {};
+    bool wii_ = true;                                 // a Wii, or an e-mail address
+    int step_ = 0, to_ = 0;                           // the card asks: the address, the nickname, the Mii
+    std::string entry_, new_name_;
+    bool entry_ok_ = false, typed_ = false, saved_ = false;
+    FriendList::Refusal refused_ = FriendList::kNone;
 };
 
 }  // namespace mnw

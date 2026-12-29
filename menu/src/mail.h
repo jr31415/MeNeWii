@@ -13,5 +13,7 @@ namespace mnw {
 // (a notice of a system update, a Mii, a JPEG picture, a script it cannot convert) it leaves in the inbox,
 // where the Wii Menu finds it.
 int receive_mail(Shared& s, BoardStore& board);
+// Queues the message that asks a new e-mail friend to register this console; false: nothing queued.
+bool send_registration(Shared& s, const std::string& to);
 
 }  // namespace mnw
