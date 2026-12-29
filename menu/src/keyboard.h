@@ -16,6 +16,7 @@ public:
         bool digits = false;                          // a number: the keypad with just the figures
         bool two_lines = false;                       // the console's box of two lines of smaller letters
         bool masked = false;                          // a secret: shown as asterisks
+        bool dot = false;                             // the figures, with a full stop: an address
     };
 
     explicit Keyboard(Shared& s);
@@ -63,7 +64,7 @@ private:
     int blink_ = 0;
     std::vector<u32> line_;
     int max_ = 10;
-    bool confirmed_ = false, digits_ = false;
+    bool confirmed_ = false, digits_ = false, dot_ = false;
     bool phone_ = false, shift_ = false, caps_ = false;
     int mode_ = 0;                                    // of the keypad: Abc, abc, ABC, 123
     int tap_key_ = -1, tap_ = 0, tap_age_ = 0;        // the keypad letter under way: its key, which one, how old

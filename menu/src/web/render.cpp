@@ -354,8 +354,11 @@ public:
             auto says = [e](const char* name, int otherwise) { const int n = std::atoi(e->value(name).c_str()); return n > 0 ? n : otherwise; };
             float above, below;
             metrics(own, above, below);
-            if (!own.has_w) w = (says(area ? "cols" : "size", 20) + 2) * own.size / 2;
-            if (!own.has_h) h = says("rows", area ? 2 : 1) * std::floor(above + below) + 6;
+            // A text area is measured without the two characters, and its lines are tighter.
+            if (!own.has_w) w = area ? says("cols", 20) * own.size / 2 + 6 : (says("size", 20) + 2) * own.size / 2;
+            if (!own.has_h) h = says("rows", area ? 2 : 1) * (area ? area_line(own) : std::floor(above + below)) + 6;
+            // The size a style gives a line to type in is of what is inside its two-pixel frame.
+            if (!area) { if (own.has_w) w += 4; if (own.has_h) h += 4; }
             // A line to type in stands on its text's baseline, as the text around it does.
             if (!area) {
                 const float base = std::floor((h - above - below) / 2 + above);
@@ -364,8 +367,15 @@ public:
         }
         if (im && own.has_w && !own.has_h) h = w * im->h / std::max(im->w, 1);
         if (im && own.has_h && !own.has_w) w = h * im->w / std::max(im->h, 1);
+        // A text area set to the middle takes of the line what it covers there, not all of it above.
+        if (e->tag == "textarea" && own.valign == 1) {
+            const float up = std::floor(h / 2 + own.size / 4);
+            return {Atom::kPicture, e, own, w, up, h - up, {}, im, h};
+        }
         return {Atom::kPicture, e, own, w, h, 0, {}, im, h};
     }
+
+    static float area_line(const Style& s) { return std::floor(s.size * 1.3f); }
 
     // Lays atoms into lines from (x, y) within width w; returns the height used.
     float lines(Element* owner, const Style& s, std::vector<Atom>& a, float x, float y, float w, Layer& layer) {
@@ -387,6 +397,11 @@ public:
                 if (a[j - 1].kind != Atom::kSpace) { used = width; last = j; }
             }
             float above = strut_a, below = strut_b;
+            // A line of smaller words only is no taller than they are, not padded to its block's font.
+            bool small = false, full = false;
+            for (size_t k = i; k < last; k++)
+                if (a[k].kind == Atom::kWord) (a[k].st.size < s.size ? small : full) = true;
+            if (small && !full) above = below = 0;
             for (size_t k = i; k < last; k++) {
                 above = std::max(above, a[k].above);
                 below = std::max(below, a[k].below);
@@ -444,15 +459,17 @@ public:
     // stars. A line stands in the middle of its field; a text area fills from the top.
     void input(Element* e, const Style& own, float x, float y, float w, float h, Layer& layer) {
         Style s = own;
-        s.gothic = own.fixed;
+        const bool area = e->tag == "textarea";
+        const std::string type = lower(e->value("type"));
+        // What is typed in a line is set like the text around it; only a text area is in fixed pitch.
+        if (area) s.gothic = own.fixed;
         if (!s.back) {
             Cmd c;
             c.kind = Cmd::kFill; c.e = e; c.x = std::floor(x); c.y = std::floor(y); c.w = w; c.h = h; c.color = 0xFFFFFFFF;
             layer.cmds.push_back(c);
         }
         std::vector<u32> chars = utf8_chars(e->typed());
-        if (lower(e->value("type")) == "password") std::fill(chars.begin(), chars.end(), (u32)'*');
-        const bool area = e->tag == "textarea";
+        if (type == "password") std::fill(chars.begin(), chars.end(), (u32)'*');
         float a, b;
         metrics(s, a, b);
         float base = area ? y + 3 + a : y + (h - a - b) / 2 + a;
@@ -468,7 +485,7 @@ public:
             text(e, s, line, s.align == 1 ? x + std::floor((w - len) / 2) : x + 3, base, layer);
             i += n + (i + n < chars.size() && chars[i + n] == '\n' ? 1 : 0);
             if (!area) break;
-            base += std::floor(a + b);
+            base += area_line(s);
         }
     }
 
@@ -479,18 +496,30 @@ public:
     float content(Element* e, const Style& s, float x, float y, float w, Layer& layer, std::vector<Placed>& placed) {
         std::vector<Atom> run;
         float cy = y;
+        bool after_paragraph = false;
         auto flush = [&] {
             if (!run.empty()) cy += lines(e, s, run, x, cy, w, layer);
             run.clear();
         };
         std::function<void(Element*, const Style&)> walk = [&](Element* k, const Style& outer) {
-            if (k->tag.empty()) { gather(k, outer, run); return; }
+            if (k->tag.empty()) {
+                if (k->text.find_first_not_of(" \t\r\n") != std::string::npos) after_paragraph = false;
+                gather(k, outer, run);
+                return;
+            }
             if (k->tag == "script" || k->tag == "style" || k->tag == "title" || k->tag == "head" || k->tag == "meta" || k->tag == "link") return;
             const Style st = style(k, outer);
             if (st.placed) { placed.push_back({k, st, x, cy}); return; }
             if (blockish(k)) {
                 flush();
+                // Two paragraphs are a blank line apart. (A first or last one is left as close as it was.)
+                const bool paragraph = k->tag == "p";
+                if (paragraph && after_paragraph) cy += st.size;
+                after_paragraph = paragraph;
                 cy += block(k, st, x, cy, w, layer, placed);
+                // A form with no paragraph of its own leaves a line's room under it (the network name's page).
+                if (k->tag == "form" && std::none_of(k->kids.begin(), k->kids.end(), [](Element* g) { return g->tag == "p"; }))
+                    cy += std::floor(st.size * 1.25f);
                 return;
             }
             if (k->tag == "img" || k->tag == "br" || k->field()) { gather(k, outer, run); return; }

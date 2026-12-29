@@ -49,7 +49,7 @@ bool Keyboard::load() {
         for (const char* n : {"N_KeyChange_USEU", "N_KeyChange_JP", "N_VK_grid", "N_modeSelect_all", "N_modeSelect_kr", "P_key_41", "P_key_42", "P_key_43", "P_key_LF",
                               "P_SHIFTMark", "P_CAPSMark", "P_key_HENKAN"})
             if (Pane* p = keys_->pane(n)) p->show(false);
-        for (const char* n : {"N_CP_onlyEU", "N_CP_onlyJP", "N_CP_LF_all", "W_CPkey_09", "W_CPkey_11", "P_CPkey_dakuten"})
+        for (const char* n : {"N_CP_onlyEU", "N_CP_onlyJP", "N_CP_LF_all", "W_CPkey_09", "P_CPkey_dakuten"})
             if (Pane* p = pad_->pane(n)) p->show(false);
         for (const char* n : {"N_KOR", "N_CHN", "N_separateBarAll"}) {
             if (Pane* p = one_line_->pane(n)) p->show(false);
@@ -91,6 +91,8 @@ bool Keyboard::load() {
             keypad_.push_back(button(pad_.get(), "W_" + n, "B_" + n, "fs_vk_cellphone_a", "W_ChngTag_00"));
             pad_->set_text("T_" + n, kModes[i]);
         }
+        keypad_.push_back(button(pad_.get(), "W_CPkey_11", "B_CPkey_11", "fs_vk_cellphone_a", "W_CPkey_00"));
+        pad_->set_text("T_CPkey_11", ".");
     } catch (const Error&) { keys_.reset(); }
     return keys_ != nullptr;
 }
@@ -114,6 +116,7 @@ void Keyboard::open(const Field& f) {
     line_ = utf8_chars(f.text);
     max_ = f.max;
     digits_ = f.digits;
+    dot_ = f.dot;
     confirmed_ = false;
     shift_ = caps_ = false;
     phone_ = digits_;
@@ -138,6 +141,8 @@ void Keyboard::open(const Field& f) {
         if (Pane* p = pad_->pane(fmt("W_ChngTag_%02d", i))) p->show(!digits_);
         keypad_[11 + i].off = digits_;
     }
+    if (Pane* p = pad_->pane("W_CPkey_11")) p->show(dot_);          // the last of the keypad's buttons
+    keypad_[15].off = !dot_;
     if (!digits_) {
         light(tools_[kToTypewriter], true);
         light(keypad_[11 + mode_], true);
@@ -292,6 +297,7 @@ void Keyboard::press(int i) {
         return;
     }
     if (k == 10) { erase(); return; }
+    if (k == 15) { type('.'); return; }
     if (k > 10) {                                     // a mode
         commit();
         light(keypad_[11 + mode_], false);
@@ -384,7 +390,7 @@ bool Keyboard::step(bool input) {
         if (c == '\r') finish(true);
         else if (c == 27) finish(false);
         else if (c == '\b') { erase(); key_held_ = 0; }
-        else if (c >= ' ' && c != 127 && (!digits_ || (c >= '0' && c <= '9'))) { commit(); type(c); }
+        else if (c >= ' ' && c != 127 && (!digits_ || (c >= '0' && c <= '9') || (dot_ && c == '.'))) { commit(); type(c); }
     }
     if (s_.erase_held && phase_ == kUp && ++key_held_ >= kEraseFirst && (key_held_ - kEraseFirst) % kEraseEvery == 0) erase();
     return false;

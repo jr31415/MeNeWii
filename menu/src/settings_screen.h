@@ -43,6 +43,11 @@ private:
     void start_test();                                // of the connection picked
     void step_test();
     void load_spinner();
+    Connection connection() const;                    // the one picked, with what has been changed
+    Connection& draft();                              // ...to be changed
+    bool get_network(const std::string& name, js::Value& v) const;
+    bool set_network(const std::string& name, const js::Value& v);
+    int take_network(int what);                       // what was typed: the funcResult for it
     void save_parental(bool whole = false);                             // writes Parental Controls, if they may be kept
     void set_parental(const std::string& name, const js::Value& v);      // what a page sets of them
     void set_clock();                                 // writes the date or time a page has set
@@ -96,6 +101,8 @@ private:
     Test test_ = kNoTest;
     int test_frames_ = 0;
     Bytes before_test_;                                          // the file, to go back to if it fails
+    std::unique_ptr<Connection> draft_;                          // being edited by hand: not saved yet
+    u8 security_before_ = 0;                                     // for backing out of typing a key
     int profile_ = 0;                                            // the connection picked, of three
     bool wire_ = false;                                          // ...which is to be set up as a wired one
     bool told_ = false;                                          // the pop-up up now only says something

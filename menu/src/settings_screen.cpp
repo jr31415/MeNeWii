@@ -1,8 +1,10 @@
 #include "settings_screen.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "compress.h"
 #include "titles.h"
@@ -41,6 +43,47 @@ const Field kFields[] = {
 
 // What Back and leaving put back as it was, if it was not confirmed.
 const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos", "nwc24"};
+
+// The network's key and the proxy's password are not shown.
+bool secret(int field) { return field == 2 || field == 13 || field == 22; }
+
+std::string dotted(const u8 a[4]) {
+    char s[16];
+    std::snprintf(s, sizeof s, "%03d.%03d.%03d.%03d", a[0], a[1], a[2], a[3]);
+    return s;
+}
+
+// Four numbers to 255 with full stops between them; an empty one is all noughts.
+bool address(const std::string& s, u8 out[4]) {
+    int part = 0, n = 0, digits = 0;
+    u8 got[4] = {};
+    for (size_t i = 0; i <= s.size(); i++) {
+        const char c = i < s.size() ? s[i] : '.';
+        if (c >= '0' && c <= '9') { n = n * 10 + (c - '0'); if (++digits > 3 || n > 255) return false; }
+        else if (c == '.' && digits && part < 4) { got[part++] = (u8)n; n = digits = 0; }
+        else return false;
+    }
+    if (part != 4) return false;
+    for (int i = 0; i < 4; i++) out[i] = got[i];
+    return true;
+}
+
+// The pages number the kinds of security 1 to 4: WEP, then WPA with TKIP, with AES, and WPA2.
+int security_choice(u8 s) { return s == 1 || s == 2 ? 1 : s == 4 ? 2 : s == 6 ? 3 : s == 5 ? 4 : 0; }
+u8 security_number(int choice) { return choice == 1 ? 1 : choice == 2 ? 4 : choice == 3 ? 6 : choice == 4 ? 5 : 0; }
+
+// What was typed as a key, as the file holds it. A WEP key is 5 or 13 characters, or those bytes in hex;
+// a WPA pass phrase has 8 to 63 characters, or is the key itself in 64 of hex.
+bool make_key(const std::string& typed, bool wep, std::string& key) {
+    bool hex = !typed.empty();
+    for (const char c : typed) hex = hex && std::isxdigit((unsigned char)c);
+    if (!wep) { key = typed; return (typed.size() >= 8 && typed.size() <= 63) || (typed.size() == 64 && hex); }
+    if (typed.size() == 5 || typed.size() == 13) { key = typed; return true; }
+    if (!hex || (typed.size() != 10 && typed.size() != 26)) return false;
+    key.clear();
+    for (size_t i = 0; i < typed.size(); i += 2) key += (char)std::strtol(typed.substr(i, 2).c_str(), nullptr, 16);
+    return true;
+}
 
 // The parts of the date and time, as the pages name them.
 bool of_clock(const std::string& name) { return name == "year" || name == "month" || name == "date" || name == "hour" || name == "minute"; }
@@ -85,6 +128,7 @@ bool SettingsScreen::open() {
     country_asked_ = pin_said_ = told_ = wire_ = false;
     test_ = kNoTest;
     back_to_.clear();
+    draft_.reset();
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
@@ -321,7 +365,10 @@ void SettingsScreen::ask() {
     if (!browser_->field(value, most)) return;
     for (const Field& f : kFields)
         if (f.id == id) {
-            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits, f.id == 18 || f.id == 19});   // the secret answer
+            // A secret's field shows asterisks: the keyboard opens with what was typed, if anything.
+            if (secret(id)) value = typed_.count(id) ? typed_[id] : "";
+            const bool two_lines = f.id == 18 || f.id == 19 || f.id == 2 || f.id == 22;      // a secret answer, a network's key
+            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits, two_lines, false, f.id >= 4 && f.id <= 8});
             editing_ = id;
         }
 }
@@ -331,6 +378,7 @@ void SettingsScreen::ask() {
 void SettingsScreen::take(int what) {
     int result = 3;
     switch (what) {
+    case 3: case 4: case 5: case 6: case 7: case 8: case 9: result = take_network(what); break;
     case 2:                                           // the nickname
         if (typed_.count(1)) {
             if (typed_[1].empty()) { result = 0; break; }
@@ -388,6 +436,11 @@ js::Value SettingsScreen::get(const std::string& name) {
         return js::Value(std::string(text));
     }
     if (name == "macAvailable") return js::Value(0);                   // a LAN adapter is not looked for
+    js::Value network_value;
+    if (get_network(name, network_value)) return network_value;
+    // Reading these keeps a copy to go back to, or goes back to it.
+    if (name == "backupNCD") { draft(); return js::Value(0); }
+    if (name == "resetNCD") { draft_.reset(); return js::Value(0); }
     // "languageSave": what was last confirmed, which Back goes back to.
     const bool kept = ends_with(name, "Save");
     const std::map<std::string, js::Value>& from = kept ? saved_ : values_;
@@ -415,7 +468,8 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     for (const char* p : {"pare_flag", "rate", "rateSave", "secQ", "secQSave", "restrictions"})
         if (name == p) { set_parental(name, v); return; }
     if (name == "flush") { write_back(); return; }
-    if (name == "profileID") { profile_ = (int)v.number(); wire_ = false; }
+    if (name == "profileID") { profile_ = (int)v.number(); wire_ = false; draft_.reset(); }
+    if (set_network(name, v)) return;
     if (name == "selectWire") wire_ = true;
     if (name == "useID") {                                    // "Use this connection"
         NetConfig n = network();
@@ -476,6 +530,12 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         if (id == 100) values_["funcResult"] = js::Value(2);      // the erase itself: not done
         // The Internet's pages: clear the connection, keep the wired one just chosen, test it, and
         // what is said once it is through.
+        if (id == 24 && draft_) {                          // saved by hand
+            NetConfig n = network();
+            n.put(profile_, *draft_);
+            save_network(n);
+            draft_.reset();
+        }
         if (id == 10 || (id == 24 && wire_)) {
             NetConfig n = network();
             if (id == 10) n.clear(profile_); else n.wire(profile_);
@@ -553,14 +613,103 @@ void SettingsScreen::step_test() {
     }
 }
 
+Connection SettingsScreen::connection() const { return draft_ ? *draft_ : network().get(profile_); }
+
+Connection& SettingsScreen::draft() {
+    if (!draft_) draft_.reset(new Connection(network().get(profile_)));
+    return *draft_;
+}
+
+bool SettingsScreen::get_network(const std::string& name, js::Value& v) const {
+    static const char* const kNames[] = {"connectType", "selectSecKey", "securityKey", "dummySec", "ssID", "autoIP", "autoDNS", "autoProxy",
+                                         "autoBasic", "ipAddr", "subnet", "gateway", "dns1", "dns2", "proxy", "proxyPort", "basicName", "basicPass", "mtu"};
+    bool ours = false;
+    for (const char* n : kNames) ours = ours || name == n;
+    if (!ours) return false;
+    const Connection c = connection();
+    if (name == "connectType") v = js::Value(c.wired ? 1 : 2);
+    else if (name == "selectSecKey") v = js::Value(security_choice(c.security));
+    else if (name == "securityKey") v = js::Value(std::string(c.key.size(), '*'));
+    else if (name == "dummySec") v = js::Value(std::string());             // the key asked for after a search: none yet
+    else if (name == "ssID") v = js::Value(c.ssid);
+    else if (name == "autoIP") v = js::Value(c.auto_ip ? 1 : 0);
+    else if (name == "autoDNS") v = js::Value(c.auto_dns ? 1 : 0);
+    else if (name == "autoProxy") v = js::Value(c.proxy ? 1 : 0);
+    else if (name == "autoBasic") v = js::Value(c.proxy_auth ? 1 : 0);
+    else if (name == "ipAddr") v = js::Value(dotted(c.ip));
+    else if (name == "subnet") v = js::Value(dotted(c.mask));
+    else if (name == "gateway") v = js::Value(dotted(c.gateway));
+    else if (name == "dns1") v = js::Value(dotted(c.dns1));
+    else if (name == "dns2") v = js::Value(dotted(c.dns2));
+    else if (name == "proxy") v = js::Value(c.server);
+    else if (name == "proxyPort") v = js::Value(c.port ? std::to_string(c.port) : std::string());
+    else if (name == "basicName") v = js::Value(c.user);
+    else if (name == "basicPass") v = js::Value(std::string(c.password.size(), '*'));
+    else v = js::Value(std::to_string(c.mtu));
+    return true;
+}
+
+bool SettingsScreen::set_network(const std::string& name, const js::Value& v) {
+    const int n = (int)v.number();
+    if (name == "changeConnectType") draft().wired = n == 1;
+    else if (name == "selectSecKey") { security_before_ = draft().security; draft().security = security_number(n); }
+    else if (name == "backSecKey") draft().security = security_before_;
+    else if (name == "autoIP") { draft().auto_ip = n != 0; if (!n) draft().auto_dns = false; }   // no address, no servers either
+    else if (name == "autoDNS") draft().auto_dns = n != 0;
+    else if (name == "autoProxy") draft().proxy = n != 0;
+    else if (name == "autoBasic") draft().proxy_auth = n != 0;
+    else return false;
+    return true;
+}
+
+int SettingsScreen::take_network(int what) {
+    Connection c = connection();
+    auto typed = [this](int id, std::string& s) { if (typed_.count(id)) s = typed_[id]; return typed_.count(id) != 0; };
+    std::string s, t;
+    switch (what) {
+    case 3:                                           // the key: it has to suit the kind of security
+        if (typed(2, s)) {
+            std::string key;
+            const bool wep = security_choice(c.security) == 1;
+            if (!make_key(s, wep, key)) return 0;
+            c.key = key;
+            if (wep) c.security = key.size() == 13 ? 2 : 1;
+        } else if (c.key.empty()) return 0;
+        break;
+    case 4: typed(3, c.ssid); break;
+    case 5: {
+        u8 ip[4], mask[4], router[4];
+        std::memcpy(ip, c.ip, 4); std::memcpy(mask, c.mask, 4); std::memcpy(router, c.gateway, 4);
+        if ((typed(4, s) && !address(s, ip)) || (typed(5, s) && !address(s, mask)) || (typed(6, s) && !address(s, router))) return 0;
+        std::memcpy(c.ip, ip, 4); std::memcpy(c.mask, mask, 4); std::memcpy(c.gateway, router, 4);
+        break;
+    }
+    case 6: {
+        u8 first[4], second[4];
+        std::memcpy(first, c.dns1, 4); std::memcpy(second, c.dns2, 4);
+        if ((typed(7, s) && !address(s, first)) || (typed(8, s) && !address(s, second))) return 0;
+        std::memcpy(c.dns1, first, 4); std::memcpy(c.dns2, second, 4);
+        break;
+    }
+    case 7:
+        typed(10, c.server);
+        if (typed(11, t)) c.port = std::min(std::atoi(t.c_str()), 0xFFFF);
+        break;
+    case 8: typed(12, c.user); typed(13, c.password); break;
+    case 9:
+        if (typed(14, t)) { const int mtu = std::atoi(t.c_str()); if (!mtu || (mtu >= 576 && mtu <= 1500)) c.mtu = mtu; }
+        break;
+    }
+    draft() = c;
+    return 3;
+}
+
 bool SettingsScreen::refuses(const std::string& path) {
     // What is not built yet is said so: its pages would claim to have done it.
     static const struct { const char* page; const char* said; } kNotYet[] = {
         {"ommon0102", "This menu cannot set up\nwireless connections yet."},
         {"ommon0201", "This menu cannot set up\nwireless connections yet."},
-        {"ommon0209", "This menu cannot set up\nwireless connections yet."},
-        {"and_connect_select", "This menu cannot edit\nthese settings by hand yet."},
-        {"and_Connect_select", "This menu cannot edit\nthese settings by hand yet."}};
+        {"ommon0209", "This menu cannot set up\nwireless connections yet."}};
     for (const auto& n : kNotYet)
         if (path.find(n.page) != std::string::npos) {
             dialog_.open(n.said, s_.files.text(46));
@@ -730,7 +879,7 @@ bool SettingsScreen::step(bool input_on) {
             if (keyboard_.confirmed()) pin_window_.set_pin(keyboard_.text());
         } else if (gone && keyboard_.confirmed()) {
             typed_[editing_] = keyboard_.text();
-            browser_->set_field(typed_[editing_]);
+            browser_->set_field(secret(editing_) ? std::string(typed_[editing_].size(), '*') : typed_[editing_]);
         }
     }
     // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
