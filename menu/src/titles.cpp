@@ -123,25 +123,31 @@ Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p) {
     return decompress(View(b), out).empty() ? b : out;
 }
 
-std::shared_ptr<SysFont> load_console_font(Nand& n, const std::string& name) {
+Bytes load_shared_file(Nand& n, const std::string& name) {
     const std::string dir = "/title/00000001/00000002";
     Bytes tb;
-    if (!n.read(dir + "/content/title.tmd", tb)) return nullptr;
+    if (!n.read(dir + "/content/title.tmd", tb)) return {};
     View t(tb);
+    const std::string want = lower(name);
     for (u32 i = 0; i < t.r16(0x1DE); i++) {
-        if (!(t.r16(0x1E4 + i * 36 + 6) & 0x8000)) continue;                                   // fonts are shared with other titles
+        if (!(t.r16(0x1E4 + i * 36 + 6) & 0x8000)) continue;
         std::string p = content_path(n, dir, t.r16(0x1E4 + i * 36 + 4));
         Bytes head;
         if (p.empty() || !n.read(p, head, 0, 0x1000) || !View(head).tag(0, "\x55\xAA\x38\x2D")) continue;
         try {
             for (const auto& f : Archive(View(head)).files)
-                if (f.name.size() >= name.size() && f.name.compare(f.name.size() - name.size(), name.size(), name) == 0) {
+                if (ends_with(lower(f.name), want.c_str())) {
                     Bytes b;
-                    if (n.read(p, b, f.off, f.len) && b.size() == f.len) return std::make_shared<SysFont>(std::move(b));
+                    if (n.read(p, b, f.off, f.len) && b.size() == f.len) return b;
                 }
         } catch (const Error&) {}
     }
-    return nullptr;
+    return {};
+}
+
+std::shared_ptr<SysFont> load_console_font(Nand& n, const std::string& name) {
+    Bytes b = load_shared_file(n, name);                                                      // fonts are shared with other titles
+    return b.empty() ? nullptr : std::make_shared<SysFont>(std::move(b));
 }
 
 }  // namespace mnw

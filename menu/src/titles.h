@@ -28,6 +28,7 @@ constexpr int kNoChannel = -1, kDiscDrive = -2;
 std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places);
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p);                        // unwrapped: an archive, or audio
+Bytes load_shared_file(Nand& n, const std::string& name);                                 // one the Wii Menu shares with channels; empty if not found
 std::shared_ptr<SysFont> load_console_font(Nand& n, const std::string& name);              // "wbf1.brfna"; null if not found
 
 }  // namespace mnw
