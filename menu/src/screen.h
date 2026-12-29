@@ -39,6 +39,11 @@ struct Shared {
     std::function<bool(const std::map<std::string, Bytes>&)> save_settings{};
     // Writes over another file of the console's, of the same size. False: not saved.
     std::function<bool(const std::string& path, const Bytes& data)> save_file{};
+    // The network. A test tries the connection the console's settings file says is used, and runs on
+    // its own: polled, it says 0 while it does, 1 once through and -1 if it failed. Empty where there is none.
+    std::function<bool(u8 mac[6])> mac_address{};
+    std::function<void()> start_net_test{};
+    std::function<int()> poll_net_test{};
     // The picture on the TV: its shape, and how far it is moved sideways (as IPL.DH has it). Empty
     // where there is no TV.
     std::function<void(bool wide, int offset)> set_picture{};

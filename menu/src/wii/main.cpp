@@ -17,6 +17,7 @@
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
+#include "net.h"
 #include "sound_out.h"
 
 using namespace mnw;
@@ -243,6 +244,9 @@ Chosen run() {
     sh.background = background;
     sh.save_settings = save_settings;
     sh.save_file = save_file;
+    sh.mac_address = wii_mac_address;
+    sh.start_net_test = wii_start_net_test;
+    sh.poll_net_test = wii_poll_net_test;
     sh.set_picture = gfx::gx_set_picture;
     sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;

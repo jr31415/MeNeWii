@@ -4,6 +4,7 @@
 #pragma once
 #include "dialog.h"
 #include "keyboard.h"
+#include "netconfig.h"
 #include "parental.h"
 #include "pin_window.h"
 #include "sysconf.h"
@@ -37,6 +38,11 @@ private:
     void open_wiiconnect();                           // what the page of that name leads to
     void switch_wiiconnect();                         // on or off, and what goes with it
     void change_country();                            // with everything that has to be chosen again
+    NetConfig network() const;                        // the console's connections, as its file has them now
+    void save_network(const NetConfig& n);
+    void start_test();                                // of the connection picked
+    void step_test();
+    void load_spinner();
     void save_parental(bool whole = false);                             // writes Parental Controls, if they may be kept
     void set_parental(const std::string& name, const js::Value& v);      // what a page sets of them
     void set_clock();                                 // writes the date or time a page has set
@@ -86,6 +92,13 @@ private:
     std::unique_ptr<Layout> spinner_;                            // the console's little dots for waiting
     Play spin_;
     bool to_menu_ = false;                                       // left for the Wii Menu itself
+    enum Test { kNoTest, kRunning, kThrough, kFailed, kPassed, kNothingToFetch };      // how far a connection test has got
+    Test test_ = kNoTest;
+    int test_frames_ = 0;
+    Bytes before_test_;                                          // the file, to go back to if it fails
+    int profile_ = 0;                                            // the connection picked, of three
+    bool wire_ = false;                                          // ...which is to be set up as a wired one
+    bool told_ = false;                                          // the pop-up up now only says something
     std::string back_to_;                                        // the page to go to once a refusal has been read
     int answers_[2] = {2, 1};                                    // funcResult for the pop-up's left and right buttons
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed

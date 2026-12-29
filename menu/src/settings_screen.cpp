@@ -27,6 +27,7 @@ constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kV
 // The notice that a secret answer is too short leaves by itself.
 constexpr int kShortNotice = 208;
 constexpr int kTestTime = 180;          // the console takes as long as its network does
+constexpr int kTestShown = 120;         // ...and a connection test is on the screen at least this long
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
@@ -81,7 +82,8 @@ bool SettingsScreen::open() {
     browser_.reset();
     leaving_ = to_menu_ = false;
     update_ = kNoUpdate;
-    country_asked_ = pin_said_ = false;
+    country_asked_ = pin_said_ = told_ = wire_ = false;
+    test_ = kNoTest;
     back_to_.clear();
     turn_ = -1;
     hold_ = way_ = 0;
@@ -375,6 +377,17 @@ js::Value SettingsScreen::get(const std::string& name) {
     if (name == "restrictions") return js::Value((int)parental_.restrict);
     if (name == "rateSave") return js::Value(page_kept_.count("rate") ? page_kept_["rate"] : (int)console_parental_.rating);
     if (name == "secQSave") return js::Value(page_kept_.count("secQ") ? page_kept_["secQ"] : (int)console_parental_.question);
+    if (name == "connectType1" || name == "connectType2" || name == "connectType3") return js::Value((int)network().type(name.back() - '1'));
+    if (name == "useID") return js::Value(network().used());
+    if (name == "connectTest" || name == "changeEnable") return js::Value(1);        // both are offered
+    if (name == "macAddr" || name == "lanMac") {
+        u8 mac[6] = {};
+        if (name == "macAddr" && s_.mac_address) s_.mac_address(mac);
+        char text[18];
+        std::snprintf(text, sizeof text, "%02x-%02x-%02x-%02x-%02x-%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        return js::Value(std::string(text));
+    }
+    if (name == "macAvailable") return js::Value(0);                   // a LAN adapter is not looked for
     // "languageSave": what was last confirmed, which Back goes back to.
     const bool kept = ends_with(name, "Save");
     const std::map<std::string, js::Value>& from = kept ? saved_ : values_;
@@ -402,6 +415,14 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     for (const char* p : {"pare_flag", "rate", "rateSave", "secQ", "secQSave", "restrictions"})
         if (name == p) { set_parental(name, v); return; }
     if (name == "flush") { write_back(); return; }
+    if (name == "profileID") { profile_ = (int)v.number(); wire_ = false; }
+    if (name == "selectWire") wire_ = true;
+    if (name == "useID") {                                    // "Use this connection"
+        NetConfig n = network();
+        n.use(profile_);
+        save_network(n);
+        return;
+    }
     // The Sensitivity page: its message, then the camera view, while the page waits for funcResult.
     if (name == "pageID" && v.number() == 30) {
         values_["funcResult"] = js::Value(0);
@@ -453,6 +474,20 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
             }
         }
         if (id == 100) values_["funcResult"] = js::Value(2);      // the erase itself: not done
+        // The Internet's pages: clear the connection, keep the wired one just chosen, test it, and
+        // what is said once it is through.
+        if (id == 10 || (id == 24 && wire_)) {
+            NetConfig n = network();
+            if (id == 10) n.clear(profile_); else n.wire(profile_);
+            save_network(n);
+            wire_ = false;
+        }
+        if (id == 1) start_test();
+        if (id == 9) {
+            dialog_.open(s_.files.text(365), s_.files.text(321), s_.files.text(322));
+            test_ = dialog_.active() ? kPassed : kNoTest;
+            values_["funcResult"] = js::Value(dialog_.active() ? 0 : 2);
+        }
         // A country has been confirmed: another one than the console's takes settings with it.
         if (id == 83) {
             const View place = Sysconf(s_.nand).bytes("IPL.SADR");
@@ -469,7 +504,69 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
 
 // Nothing here erases the console's memory, so the page that says it is being done is never shown,
 // nor the one after it that says it has been.
+NetConfig SettingsScreen::network() const {
+    Bytes file;
+    s_.nand.read(kNetworkFile, file);
+    return NetConfig(file);
+}
+
+void SettingsScreen::save_network(const NetConfig& n) {
+    if (n.ok() && !(s_.save_file && s_.save_file(kNetworkFile, n.file()))) log("the network settings were not saved");
+}
+
+void SettingsScreen::load_spinner() {
+    try {
+        if (!spinner_) spinner_.reset(new Layout(s_.files.layout("setting"), "it_waiting_a", s_.files.fonts));
+        spin_.start(spinner_->anim("it_waiting_a_wait"));
+    } catch (const Error&) { spinner_.reset(); }
+}
+
+// The console's network settings say which connection is used, so the one to be tried is made that
+// first, and the file is put back if it does not get through.
+void SettingsScreen::start_test() {
+    NetConfig n = network();
+    before_test_ = n.file();
+    n.use(profile_);
+    save_network(n);
+    values_["funcResult"] = js::Value(0);
+    test_ = kRunning;
+    test_frames_ = 0;
+    load_spinner();
+    if (s_.start_net_test) s_.start_net_test();
+}
+
+void SettingsScreen::step_test() {
+    if (test_ != kRunning || ++test_frames_ < kTestShown) return;
+    const int result = s_.poll_net_test ? s_.poll_net_test() : -1;
+    if (!result) return;
+    if (result > 0) {
+        NetConfig n = network();
+        n.passed(profile_);
+        save_network(n);
+        test_ = kThrough;                              // the page notices within a second
+        values_["funcResult"] = js::Value(1);
+    } else {
+        save_network(NetConfig(before_test_));
+        dialog_.open(s_.files.text(411), s_.files.text(46));
+        test_ = dialog_.active() ? kFailed : kNoTest;
+        if (test_ == kNoTest) values_["funcResult"] = js::Value(2);
+    }
+}
+
 bool SettingsScreen::refuses(const std::string& path) {
+    // What is not built yet is said so: its pages would claim to have done it.
+    static const struct { const char* page; const char* said; } kNotYet[] = {
+        {"ommon0102", "This menu cannot set up\nwireless connections yet."},
+        {"ommon0201", "This menu cannot set up\nwireless connections yet."},
+        {"ommon0209", "This menu cannot set up\nwireless connections yet."},
+        {"and_connect_select", "This menu cannot edit\nthese settings by hand yet."},
+        {"and_Connect_select", "This menu cannot edit\nthese settings by hand yet."}};
+    for (const auto& n : kNotYet)
+        if (path.find(n.page) != std::string::npos) {
+            dialog_.open(n.said, s_.files.text(46));
+            told_ = dialog_.active();
+            return true;
+        }
     if (path.find("ormat_index03") == std::string::npos) return false;
     const size_t folder = path.rfind('/', path.rfind('/') - 1);
     dialog_.open("This menu cannot format the\nWii System Memory yet.\nNothing has been erased.", s_.files.text(46));
@@ -588,10 +685,7 @@ void SettingsScreen::turned() {
     loads_ = browser_->loads();
     if (update_ != kNoUpdate) {                        // "Testing connection": it is not told of success
         values_["funcResult"] = js::Value(0);
-        try {
-            if (!spinner_) spinner_.reset(new Layout(s_.files.layout("setting"), "it_waiting_a", s_.files.fonts));
-            spin_.start(spinner_->anim("it_waiting_a_wait"));
-        } catch (const Error&) { spinner_.reset(); }
+        load_spinner();
     }
     std::swap(now_, before_);
     shown_ = ~0u;
@@ -649,6 +743,14 @@ bool SettingsScreen::step(bool input_on) {
                 pin_window_.leave();
                 if (guarded_ == 78 && !Sysconf(s_.nand).number("IPL.EULA", 0)) open_wiiconnect();
             }
+        } else if (told_) {
+            told_ = false;
+        } else if (test_ == kPassed && dialog_.chosen() == 0 && get("version").string().find("4.3") != std::string::npos) {
+            test_ = kNothingToFetch;                  // "Yes" to an update: 4.3 has none
+            dialog_.open(s_.files.text(359), s_.files.text(46));
+        } else if (test_ != kNoTest) {                // back to the connection's page
+            test_ = kNoTest;
+            values_["funcResult"] = js::Value(2);
         } else if (!back_to_.empty()) {              // told that nothing was formatted
             browser_->open(back_to_);
             back_to_.clear();
@@ -683,6 +785,7 @@ bool SettingsScreen::step(bool input_on) {
     }
     if (input_on && !asking) camera();
     spin_.next();
+    step_test();
     if (update_ == kTesting && ++testing_ == kTestTime) {
         dialog_.open(s_.files.text(359), s_.files.text(16));
         update_ = dialog_.active() ? kNothingNew : kNoUpdate;
@@ -727,7 +830,7 @@ void SettingsScreen::draw(float light) {
         page(now_, 0, grey(1, (float)k / kCross));
     }
     draw_camera(light);
-    if (spinner_ && (update_ == kTesting || update_ == kNothingNew)) {
+    if (spinner_ && (update_ == kTesting || update_ == kNothingNew || test_ == kRunning || test_ == kThrough || test_ == kFailed)) {
         spin_.apply();
         spinner_->draw(s_.proj);
     }
