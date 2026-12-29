@@ -96,6 +96,9 @@ public:
     // Binds an animation file ("my_IplTop_e"), optionally only to one group's panes. Null if absent.
     const Anim* anim(const std::string& file, const std::string& group = "");
     const Anim* anim_only(const std::string& file, const std::vector<std::string>& panes);
+    // An animation made for some panes, put on others: {name in the file, pane it is to move} (their materials
+    // go along). The console has one such file for all the keys of a keyboard.
+    const Anim* anim_as(const std::string& file, const std::vector<std::pair<std::string, std::string>>& as);
     std::vector<std::string> anim_files() const;      // those that belong to this layout by name
     const std::vector<std::string>* group(const std::string& name) const;
     const std::vector<std::pair<std::string, std::vector<std::string>>>& groups() const { return groups_; }
@@ -107,10 +110,13 @@ public:
     Mat* material(const std::string& pane);
 
     void draw(const Projection& p, const Mtx& at = Mtx(), float alpha = 1);
+    void draw_only(const std::string& pane, const Projection& p, const Mtx& at = Mtx(), float alpha = 1);    // that pane and what is in it
+    void raise(const std::string& pane);              // drawn after its neighbours from now on: on top of them
     Mtx world(const std::string& pane, const Projection& p, const Mtx& at = Mtx());         // transform of a pane as last animated
     bool hit(const std::string& pane, float sx, float sy, const Projection& p, const Mtx& at = Mtx());   // screen point inside the pane?
     std::vector<Pane> panes;
 private:
+    const Anim* bind(const std::string& file, const std::vector<std::string>& only, const std::vector<std::pair<std::string, std::string>>& as);
     int texture(const std::string& name);
     void parse(View d);
     void material(View s, size_t o);

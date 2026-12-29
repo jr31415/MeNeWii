@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace mnw {
@@ -166,6 +167,7 @@ void Browser::call(Window& w, js::Obj* f) {
 void Browser::load(Window& w, const std::string& path) {
     if (over_in_ == &w || !w.parent) { over_ = nullptr; over_in_ = nullptr; }
     for (auto& f : w.frames) if (over_in_ == f.get()) { over_ = nullptr; over_in_ = nullptr; }
+    field_ = nullptr;
     w.timers.clear();
     w.frames.clear();
     w.painted.clear();
@@ -218,6 +220,7 @@ void Browser::load(Window& w, const std::string& path) {
 
 void Browser::open(const std::string& path) {
     top_.reset(new Window());
+    field_ = nullptr;
     over_ = nullptr;
     over_in_ = nullptr;
     load(*top_, path);
@@ -292,12 +295,27 @@ void Browser::click() {
     Element* link = over_;
     while (link && !(link->tag == "a" && link->has("href"))) link = link->parent;
     const std::string href = link ? link->value("href") : "", target = link ? link->value("target") : "";
+    field_ = over_->field() && !over_->has("readonly") ? over_ : nullptr;
     dispatch(w, over_, "onclick");
-    if (!href.empty() && href[0] != '#' && lower(href).compare(0, 11, "javascript:") != 0) {
+    if (lower(href).compare(0, 11, "javascript:") == 0) {      // a link may run a script instead
+        const std::string code = href.substr(11);
+        if (code.compare(0, 4, "void") != 0) run(w, code);
+    } else if (!href.empty() && href[0] != '#') {
         Window& to = target == "_top" || target == "_parent" ? w.top() : w;
         to.go = resolve(w.path, href);
     }
     pending();
+}
+
+bool Browser::field(std::string& value, int& most) const {
+    if (!field_) return false;
+    value = field_->typed();
+    most = std::atoi(field_->value("maxlength").c_str());
+    return true;
+}
+
+void Browser::set_field(const std::string& value) {
+    if (field_) field_->set("value", js::Value(value));
 }
 
 void Browser::key(int code) {

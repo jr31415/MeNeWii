@@ -24,6 +24,8 @@ struct Element : js::Obj {
     std::string id() const { return value("id"); }
     std::string value(const char* name) const { auto f = attr.find(name); return f == attr.end() ? "" : f->second; }
     bool has(const char* name) const { return attr.count(name) != 0; }
+    bool field() const { return tag == "input" || tag == "textarea"; }       // something to type in
+    std::string typed() const;                        // what is in a field
     js::Value get(const std::string& name) override;
     void set(const std::string& name, const js::Value& v) override;
 };

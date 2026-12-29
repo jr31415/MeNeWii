@@ -40,6 +40,19 @@ void put_utf8(std::string& s, u32 c) {
     else { s += (char)(0xF0 | c >> 18); s += (char)(0x80 | (c >> 12 & 63)); s += (char)(0x80 | (c >> 6 & 63)); s += (char)(0x80 | (c & 63)); }
 }
 
+std::vector<u32> utf8_chars(const std::string& s) {
+    std::vector<u32> out;
+    for (size_t i = 0; i < s.size();) {
+        const u8 c = (u8)s[i];
+        const int n = c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : 4;
+        u32 v = n == 1 ? c : c & (0x7F >> n);
+        for (int k = 1; k < n && i + k < s.size(); k++) v = v << 6 | ((u8)s[i + k] & 0x3F);
+        out.push_back(v);
+        i += n;
+    }
+    return out;
+}
+
 std::string utf16be(View v, size_t off, size_t bytes, bool stop) {
     std::string s;
     for (size_t i = 0; i + 1 < bytes; i += 2) {

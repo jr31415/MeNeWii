@@ -209,9 +209,12 @@ const Anim* Layout::anim(const std::string& file, const std::string& grp) {
     const std::vector<std::string>* g = group(grp);
     return g ? anim_only(file, *g) : nullptr;
 }
-const Anim* Layout::anim_only(const std::string& file, const std::vector<std::string>& only) {
+const Anim* Layout::anim_only(const std::string& file, const std::vector<std::string>& only) { return bind(file, only, {}); }
+const Anim* Layout::anim_as(const std::string& file, const std::vector<std::pair<std::string, std::string>>& as) { return bind(file, {}, as); }
+const Anim* Layout::bind(const std::string& file, const std::vector<std::string>& only, const std::vector<std::pair<std::string, std::string>>& as) {
     std::string key = lower(file);
     for (const std::string& p : only) key += "|" + p;
+    for (const auto& r : as) key += "|" + r.first + ">" + r.second;
     auto have = anims_.find(key);
     if (have != anims_.end()) return have->second.get();
     const View* v = arc_->find("arc/anim/" + lower(file) + ".brlan");
@@ -232,6 +235,11 @@ const Anim* Layout::anim_only(const std::string& file, const std::vector<std::st
         for (u32 k = 0, m = s.r16(14); k < m; k++) {
             size_t o = s.r32(co + k * 4);
             std::string target = s.str(o, 20);
+            if (!as.empty()) {
+                const auto r = std::find_if(as.begin(), as.end(), [&](const std::pair<std::string, std::string>& n) { return n.first == target; });
+                if (r == as.end()) continue;
+                target = r->second;
+            }
             Pane* pn = nullptr;
             Mat* mt = nullptr;
             if (s.r8(o + 21) == 1) {                  // a material counts as part of a group if a pane in the group uses it
@@ -363,6 +371,18 @@ bool Layout::hit(const std::string& name, float sx, float sy, const Projection& 
     return u >= x0 && u <= x0 + q.srt[Pane::W] && v <= y0 && v >= y0 - q.srt[Pane::H];
 }
 void Layout::draw(const Projection& p, const Mtx& base, float alpha) { for (int r : roots_) draw(r, base, alpha, p); }
+void Layout::draw_only(const std::string& name, const Projection& p, const Mtx& base, float alpha) {
+    const Pane& q = at(name);
+    const Mtx parent = q.parent >= 0 ? world(panes[q.parent].name, p, base) : base;
+    draw((int)(&q - panes.data()), parent, alpha, p);
+}
+void Layout::raise(const std::string& name) {
+    const Pane& q = at(name);
+    const int i = (int)(&q - panes.data());
+    std::vector<int>& among = q.parent >= 0 ? panes[q.parent].kids : roots_;
+    const auto f = std::find(among.begin(), among.end(), i);
+    if (f != among.end()) std::rotate(f, f + 1, among.end());
+}
 
 void Layout::draw(int i, const Mtx& parent, float inherited, const Projection& p) {
     Pane& q = panes[i];

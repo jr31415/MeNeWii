@@ -25,6 +25,10 @@ public:
     void pointer(bool on, float x, float y);                                // in page coordinates, 608 x 456
     void click();                                                           // A, where the pointer is
     void key(int code);                                                     // the D-pad: 37 left, 39 right
+    // The field that was pressed last, which the console's keyboard fills: what is in it and how many
+    // characters it takes (0: it does not say). False: the last press was not on one.
+    bool field(std::string& value, int& most) const;
+    void set_field(const std::string& value);
     void update();                                                          // redraws what changed
     const Image& page() const { return page_; }
     u32 drawn() const { return drawn_; }                                    // changes whenever page() does
@@ -50,6 +54,7 @@ private:
     Image page_;
     Element* over_ = nullptr;                                               // what the pointer is on...
     Window* over_in_ = nullptr;                                             // ... and in which window
+    Element* field_ = nullptr;                                              // the field last pressed
     u32 loads_ = 0, drawn_ = 0;
     Area changed_;
     int next_timer_ = 1;

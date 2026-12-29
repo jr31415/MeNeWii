@@ -9,15 +9,24 @@
 namespace mnw {
 
 namespace {
-// Measured on the console. A new page waits this long after the press, then either slides in (the
-// old one going the same way, 502 pixels of a 4:3 screen ahead) or fades over it where it is.
-constexpr int kAsked = 8, kSlide = 24, kCross = 20;
+// Measured on the console. After the press a new page either slides in (the old one going the same
+// way, 502 pixels of a 4:3 screen ahead) or fades over it where it is; a fade starts sooner.
+constexpr int kBeforeSlide = 8, kBeforeCross = 4, kSlide = 24, kCross = 20;
 constexpr float kApart = 502;
 const float kSlid[kSlide] = {7, 28, 59, 99, 145, 196, 248, 299, 348, 391, 427, 453, 467, 474, 480, 485, 489, 493, 496, 498, 499, 501, 501, 502};
 const float kShown[kSlide] = {.006f, .021f, .037f, .067f, .107f, .145f, .192f, .244f, .294f, .353f, .412f, .470f,       // of the new page
                               .530f, .588f, .647f, .706f, .756f, .808f, .855f, .893f, .933f, .963f, .979f, .994f};
 // The pointer is heeded again this long after the page has arrived.
 constexpr int kAfterSlide = 15, kAfterCross = 1;
+
+// The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
+// menu's), whether it takes a number, and how much it takes where the page does not say.
+struct Field { u8 id; u16 prompt; bool digits; u8 most; };
+const Field kFields[] = {
+    {1, 348, false, 10},  {2, 339, false, 64},  {3, 338, false, 32},  {4, 333, true, 15},   {5, 336, true, 15},
+    {6, 337, true, 15},   {7, 334, true, 15},   {8, 335, true, 15},   {10, 340, false, 255}, {11, 341, true, 5},
+    {12, 342, false, 32}, {13, 343, false, 32}, {14, 344, true, 4},   {15, 345, true, 4},   {16, 345, true, 4},
+    {17, 345, true, 4},   {18, 346, false, 32}, {19, 346, false, 32}, {20, 347, true, 5},   {22, 339, false, 64}};
 
 // What Back and leaving put back as it was, if it was not confirmed.
 const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos"};
@@ -28,7 +37,7 @@ u32 grey(float light, float alpha = 1) {
 }
 }  // namespace
 
-SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music) {}
+SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music), keyboard_(s), dialog_(s) {}
 
 // The pages are in an archive of the menu's, one per region, with a folder for each language.
 bool SettingsScreen::start_page(std::string& archive, std::string& page) {
@@ -51,6 +60,10 @@ bool SettingsScreen::open() {
     leaving_ = false;
     turn_ = -1;
     hold_ = way_ = 0;
+    asked_ = se_ = 0;
+    typed_.clear();
+    keyboard_.load();                                 // now, so that neither has the player waiting later
+    dialog_.load();
     try {
         std::string archive, page;
         if (!start_page(archive, page)) return false;
@@ -140,7 +153,57 @@ std::map<std::string, Bytes> SettingsScreen::changes() {
         if (b.empty()) b.assign(v.p, v.p + v.n);
         b[k.at] = (u8)(position ? (now - 16) * 2 : now);
     }
+    // The nickname: ten UTF-16 letters, then how many of them are used.
+    const std::string name = get("nickname").string();
+    const View v = c.bytes("IPL.NIK");
+    if (v.n == 22 && !name.empty() && name != c.nickname()) {
+        Bytes b(22, 0);
+        size_t n = 0;
+        for (u32 ch : utf8_chars(name))
+            if (n < 10 && ch < 0x10000) { b[n * 2] = (u8)(ch >> 8); b[n * 2 + 1] = (u8)ch; n++; }
+        b[21] = (u8)n;
+        out["IPL.NIK"] = b;
+    }
     return out;
+}
+
+void SettingsScreen::save() {
+    const std::map<std::string, Bytes> c = changes();
+    if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) log("the console's settings were not saved");
+}
+
+void SettingsScreen::ask() {
+    const int id = asked_;
+    asked_ = 0;
+    std::string value;
+    int most = 0;
+    if (!browser_->field(value, most)) return;
+    for (const Field& f : kFields)
+        if (f.id == id) {
+            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits});
+            editing_ = id;
+        }
+}
+
+// What the page then reads in funcResult: 3 once it is kept, 0 while there is nothing to keep, and for a
+// PIN entered again 1 if it is the same one and 2 if not.
+void SettingsScreen::take(int what) {
+    int result = 3;
+    switch (what) {
+    case 2:                                           // the nickname
+        if (typed_.count(1)) {
+            if (typed_[1].empty()) { result = 0; break; }
+            values_["nickname"] = saved_["nickname"] = js::Value(typed_[1]);
+            save();
+        }
+        break;
+    case 10:
+        pin_ = typed_[15];
+        if (pin_.size() != 4) result = 0;
+        break;
+    case 11: result = typed_[16] == pin_ ? 1 : 2; break;
+    }
+    values_["funcResult"] = js::Value(result);
 }
 
 js::Value SettingsScreen::get(const std::string& name) {
@@ -153,10 +216,14 @@ js::Value SettingsScreen::get(const std::string& name) {
 
 void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (name == "se" || name == "excse") {
-        sound((int)v.number());
+        // Heard once, however often a press asks for it (a link's handler and its script both do).
+        se_ = (int)v.number();
+        if (se_ == 4) for (const char* k : kKept) values_[k] = saved_[k];       // Back: what was picked but not confirmed
         return;
     }
     if (name == "finish") { leaving_ = true; return; }
+    if (name == "formID") { asked_ = (int)v.number(); return; }
+    if (name == "setstring") { take((int)v.number()); return; }
     if (name == "funcID") {
         // The Sound page does without the music, so that its test sounds are heard.
         const int id = (int)v.number();
@@ -164,6 +231,12 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         if (id == 82 && a && music_) { a->stop(music_, 20); music_ = 0; }
         if (id == 81 && a && !music_) music_ = a->play("WIPL_BGM_MENU");
         if (id == 81) { values_["soundId"] = saved_["soundId"]; apply_sound_mode(); }
+        // Before a PIN is chosen: the warning that forgetting it has consequences. The page waits
+        // while funcResult is 0, then goes on if it is 1 and back if it is 2.
+        if (id == 26) {
+            dialog_.open(s_.files.text(351), s_.files.text(35), s_.files.text(46));
+            if (dialog_.active()) values_["funcResult"] = js::Value(0);
+        }
     }
     values_[name] = v;
     if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
@@ -175,8 +248,7 @@ void SettingsScreen::write_back() {
     s_.set.sensor_bar = (int)get("sensorBar").number();
     s_.set.language = (int)get("language").number();
     apply_sound_mode();
-    const std::map<std::string, Bytes> c = changes();
-    if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) log("the console's settings were not saved");
+    save();
 }
 
 void SettingsScreen::apply_sound_mode() {
@@ -186,7 +258,6 @@ void SettingsScreen::apply_sound_mode() {
 void SettingsScreen::sound(int n) {
     static const char* const kSounds[] = {"WIPL_SE_BT_PUSH", "WIPL_SE_BT_TARGETTING", "WIPL_SE_DECIDE", "WIPL_SE_CANCEL", "WIPL_SE_CHOICE_CHG", "WIPL_SE_GRAY_BUTTON"};
     if (n >= 1 && n <= 6) s_.play(kSounds[n - 1]);
-    if (n == 4) for (const char* k : kKept) values_[k] = saved_[k];       // Back: what was picked but not confirmed
 }
 
 void SettingsScreen::log(const std::string& what) {
@@ -213,6 +284,7 @@ void SettingsScreen::turned() {
     loads_ = browser_->loads();
     std::swap(now_, before_);
     shown_ = ~0u;
+    typed_.clear();
     turn_ = 0;
     turning_ = way_;
     way_ = 0;
@@ -224,13 +296,14 @@ void SettingsScreen::input() {
     const Pointer& p = s_.ptr[pointer_];
     browser_->pointer(p.on, page_x(p.x), p.y);
     turned();
-    for (int i = 0; i < kPads && turn_ < 0 && !leaving_; i++) {
+    for (int i = 0; i < kPads && turn_ < 0 && !leaving_ && !keyboard_.active() && !dialog_.active(); i++) {
         const Pointer& q = s_.ptr[i];
         if ((q.down & kA) && q.on) {
             pointer_ = i;
             browser_->pointer(true, page_x(q.x), q.y);
             show();                                   // as it looks when it is left
             browser_->click();
+            if (asked_) ask();
         } else if (q.down & kPrev) browser_->key(37);     // only - and + turn the pages, not the D-pad
         else if (q.down & kNext) browser_->key(39);
         turned();
@@ -241,13 +314,22 @@ bool SettingsScreen::step(bool input_on) {
     if (!browser_) return true;
     browser_->step(s_.frame_ms);
     turned();
+    // The keyboard and the pop-up take over from the page, from the frame after they are asked for.
+    const bool typing = keyboard_.active(), asking = dialog_.active();
+    if (typing && keyboard_.step(input_on) && keyboard_.confirmed()) {
+        typed_[editing_] = keyboard_.text();
+        browser_->set_field(typed_[editing_]);
+    }
+    if (asking && dialog_.step(input_on)) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
     if (turn_ >= 0) {
-        if (++turn_ > kAsked + (turning_ ? kSlide : kCross)) {
+        if (++turn_ > (turning_ ? kBeforeSlide + kSlide : kBeforeCross + kCross)) {
             turn_ = -1;
             hold_ = turning_ ? kAfterSlide : kAfterCross;
         }
     } else if (hold_) hold_--;
-    else if (input_on && !leaving_) input();
+    else if (input_on && !leaving_ && !typing && !asking) input();
+    sound(se_);
+    se_ = 0;
     show();
     return leaving_;
 }
@@ -265,7 +347,7 @@ void SettingsScreen::draw(float light) {
         const float u = -(left + moved) / wide, uv[4] = {u, 0, u + gfx::kW / wide, 1};
         gfx::image(*t, 0, 0, gfx::kW, gfx::kH, tint, uv);
     };
-    const int k = turn_ - kAsked;                     // how far into the change
+    const int k = turn_ - (turning_ ? kBeforeSlide : kBeforeCross);         // how far into the change
     if (turn_ < 0) page(now_, 0, grey(light));
     else if (k <= 0) page(before_, 0, grey(light));
     else if (turning_) {
@@ -277,6 +359,8 @@ void SettingsScreen::draw(float light) {
         page(before_, 0, grey(1));
         page(now_, 0, grey(1, (float)k / kCross));
     }
+    if (keyboard_.active()) keyboard_.draw();
+    dialog_.draw();
 }
 
 }  // namespace mnw

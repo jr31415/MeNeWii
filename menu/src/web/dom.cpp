@@ -96,6 +96,7 @@ js::Value Element::get(const std::string& name) {
         for (Element* k : kids) s += k->text;
         return s;
     }
+    if (name == "value" && field()) return typed();
     if (name == "src" || name == "name" || name == "id" || name == "href" || name == "value" || name == "width" || name == "height") return value(name.c_str());
     const auto own = props.find(name);
     if (own != props.end()) return own->second;
@@ -105,6 +106,14 @@ js::Value Element::get(const std::string& name) {
         return found;
     }
     return Obj::get(name);
+}
+
+// A text area starts out holding what stands between its tags.
+std::string Element::typed() const {
+    if (tag != "textarea" || has("value")) return value("value");
+    std::string s;
+    for (const Element* k : kids) s += k->text;
+    return s;
 }
 
 void Element::set(const std::string& name, const js::Value& v) {
@@ -126,11 +135,17 @@ Element* Document::make(const std::string& tag, Element* parent) {
     return e;
 }
 
+// A file of the pages as text, without the mark some of them begin with.
+static std::string text_of(const Bytes& b) {
+    const size_t skip = b.size() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF ? 3 : 0;
+    return std::string(b.begin() + (std::ptrdiff_t)skip, b.end());
+}
+
 Document::Document(js::Interpreter& j, Load l, const std::string& p) : js(j), load(std::move(l)), path(lower(p)) {
     Bytes b;
     if (!load(path, b)) throw Error("there is no page " + path);
     root = make("#root", nullptr);
-    parse(std::string(b.begin(), b.end()), root);
+    parse(text_of(b), root);
     find(root, [&](Element* e) { if (e->tag == "body" || e->tag == "frameset") { body = e; return true; } return false; });
     if (!body) body = root;
     // Sheets and scripts, in the order the page names them.
@@ -138,14 +153,14 @@ Document::Document(js::Interpreter& j, Load l, const std::string& p) : js(j), lo
         if (e->tag == "link" && lower(e->value("rel")) == "stylesheet") {
             const std::string f = resolve(path, e->value("href"));
             Bytes s;
-            if (load(f, s)) sheet(std::string(s.begin(), s.end()), f, 0);
+            if (load(f, s)) sheet(text_of(s), f, 0);
         } else if (e->tag == "style") {
             for (Element* k : e->kids) sheet(k->text, path, 0);
         } else if (e->tag == "script") {
             if (e->has("src")) {
                 const std::string f = resolve(path, e->value("src"));
                 Bytes s;
-                if (load(f, s)) scripts.push_back({std::string(s.begin(), s.end()), f});
+                if (load(f, s)) scripts.push_back({text_of(s), f});
             }
             for (Element* k : e->kids) scripts.push_back({k->text, path});
         }
@@ -287,7 +302,7 @@ void Document::sheet(const std::string& css, const std::string& file, int depth)
                 std::string f = at.find("url(") != std::string::npos ? url(at, file) : "";
                 if (f.empty()) { const size_t q = at.find_first_of("\"'"); if (q != std::string::npos) f = resolve(file, at.substr(q + 1, at.rfind(at[q]) - q - 1)); }
                 Bytes b;
-                if (load(f, b)) sheet(std::string(b.begin(), b.end()), f, depth + 1);
+                if (load(f, b)) sheet(text_of(b), f, depth + 1);
             }
             if (e != std::string::npos && s[e] == '{') { const size_t c = s.find('}', e); i = c == std::string::npos ? s.size() : c + 1; }
             else i = e == std::string::npos ? s.size() : e + 1;

@@ -299,16 +299,7 @@ public:
     void gather(Element* e, const Style& s, std::vector<Atom>& out) {
         if (e->tag.empty()) {
             // Spaces collapse; words are kept whole.
-            std::vector<u32> chars;
-            for (size_t i = 0; i < e->text.size();) {
-                const unsigned char c = e->text[i];
-                u32 cp = c;
-                int n = c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : 4;
-                if (n > 1) cp = c & (0x7F >> n);
-                for (int k = 1; k < n && i + k < e->text.size(); k++) cp = cp << 6 | (e->text[i + k] & 0x3F);
-                i += n;
-                chars.push_back(cp);
-            }
+            const std::vector<u32> chars = utf8_chars(e->text);
             float above, below;
             metrics(s, above, below);
             std::vector<u32> word;
@@ -336,15 +327,30 @@ public:
         const Style own = style(e, s);
         if (own.placed) return;                       // taken care of by the block around
         if (e->tag == "br") { float a, b; metrics(own, a, b); out.push_back({Atom::kBreak, e, own, 0, a, b, {}, nullptr, 0}); return; }
-        if (e->tag == "img" || e->tag == "input") { out.push_back(picture(e, own)); return; }
+        if (e->tag == "img" || e->field()) { out.push_back(picture(e, own)); return; }
         for (Element* k : e->kids) gather(k, own, out);
     }
 
-    // A picture or a form field, as big as its style or its file says.
+    // A picture or a form field, as big as its style or its file says. A field that does not say is
+    // half a letter's height wide for each character it is meant for and two more (the console's browser
+    // does this), and as tall as its lines of text and a frame.
     Atom picture(Element* e, const Style& own) {
         const Image* im = e->tag == "img" && e->has("src") ? pictures_.get(resolve(doc_.path, e->value("src"))) : nullptr;
-        float w = own.has_w ? own.width : im ? (float)im->w : e->tag == "input" ? 150.f : 0;
-        float h = own.has_h ? own.height : im ? (float)im->h : e->tag == "input" ? own.size + 6 : 0;
+        float w = own.has_w ? own.width : im ? (float)im->w : 0;
+        float h = own.has_h ? own.height : im ? (float)im->h : 0;
+        if (e->field()) {
+            const bool area = e->tag == "textarea";
+            auto says = [e](const char* name, int otherwise) { const int n = std::atoi(e->value(name).c_str()); return n > 0 ? n : otherwise; };
+            float above, below;
+            metrics(own, above, below);
+            if (!own.has_w) w = (says(area ? "cols" : "size", 20) + 2) * own.size / 2;
+            if (!own.has_h) h = says("rows", area ? 2 : 1) * std::floor(above + below) + 6;
+            // A line to type in stands on its text's baseline, as the text around it does.
+            if (!area) {
+                const float base = std::floor((h - above - below) / 2 + above);
+                return {Atom::kPicture, e, own, w, base, h - base, {}, nullptr, h};
+            }
+        }
         if (im && own.has_w && !own.has_h) h = w * im->h / std::max(im->w, 1);
         if (im && own.has_h && !own.has_w) w = h * im->w / std::max(im->h, 1);
         return {Atom::kPicture, e, own, w, h, 0, {}, im, h};
@@ -371,7 +377,7 @@ public:
             }
             float above = strut_a, below = strut_b;
             for (size_t k = i; k < last; k++) {
-                above = std::max(above, a[k].kind == Atom::kPicture ? a[k].h : a[k].above);
+                above = std::max(above, a[k].above);
                 below = std::max(below, a[k].below);
             }
             const float base = cy + above;
@@ -379,7 +385,7 @@ public:
             for (size_t k = i; k < last; k++) {
                 Atom& t = a[k];
                 if (t.kind == Atom::kPicture) {
-                    float top = base - t.h;
+                    float top = base - t.above;
                     if (t.st.valign == 0) top = cy;
                     else if (t.st.valign == 1) top = base - t.h / 2 - t.st.size / 4;
                     behind(t.e, t.st, cx, top, t.w, t.h, layer);
@@ -389,7 +395,7 @@ public:
                         c.x = c.ox = std::floor(cx); c.y = c.oy = std::floor(top); c.w = c.sw = t.w; c.h = c.sh = t.h;
                         layer.cmds.push_back(c);
                     }
-                    if (t.e->tag == "input" && t.st.visible) input(t.e, t.st, cx, top, t.w, t.h, layer);
+                    if (t.e->field() && t.st.visible) input(t.e, t.st, cx, top, t.w, t.h, layer);
                 } else {
                     Cmd box;
                     box.e = t.e; box.x = cx; box.y = base - t.above; box.w = t.w; box.h = t.above + t.below; box.visible = t.st.visible;
@@ -423,14 +429,34 @@ public:
         }
     }
 
+    // A field: white unless its style says otherwise, with what is in it, a password's characters as
+    // stars. A line stands in the middle of its field; a text area fills from the top.
     void input(Element* e, const Style& s, float x, float y, float w, float h, Layer& layer) {
-        std::string v = e->value("value");
-        if (lower(e->value("type")) == "password") v = std::string(v.size(), '*');
-        std::vector<u32> chars(v.begin(), v.end());
+        if (!s.back) {
+            Cmd c;
+            c.kind = Cmd::kFill; c.e = e; c.x = std::floor(x); c.y = std::floor(y); c.w = w; c.h = h; c.color = 0xFFFFFFFF;
+            layer.cmds.push_back(c);
+        }
+        std::vector<u32> chars = utf8_chars(e->typed());
+        if (lower(e->value("type")) == "password") std::fill(chars.begin(), chars.end(), (u32)'*');
+        const bool area = e->tag == "textarea";
         float a, b;
         metrics(s, a, b);
-        text(e, s, chars, x + 2, y + (h - a - b) / 2 + a, layer);
-        (void)w;
+        float base = area ? y + 3 + a : y + (h - a - b) / 2 + a;
+        for (size_t i = 0; i < chars.size() && base < y + h;) {
+            size_t n = 0;
+            float len = 0;
+            for (; i + n < chars.size() && chars[i + n] != '\n'; n++) {
+                const float next = len + advance(s, chars[i + n]);
+                if (n && next > w - 6) break;
+                len = next;
+            }
+            const std::vector<u32> line(chars.begin() + i, chars.begin() + i + n);
+            text(e, s, line, s.align == 1 ? x + std::floor((w - len) / 2) : x + 3, base, layer);
+            i += n + (i + n < chars.size() && chars[i + n] == '\n' ? 1 : 0);
+            if (!area) break;
+            base += std::floor(a + b);
+        }
     }
 
     // --- blocks --------------------------------------------------------------------------------
@@ -454,7 +480,7 @@ public:
                 cy += block(k, st, x, cy, w, layer, placed);
                 return;
             }
-            if (k->tag == "img" || k->tag == "br" || k->tag == "input") { gather(k, outer, run); return; }
+            if (k->tag == "img" || k->tag == "br" || k->field()) { gather(k, outer, run); return; }
             // A link, a span: its contents flow with the rest; a block inside breaks the line.
             for (Element* g : k->kids) walk(g, st);
         };
@@ -583,7 +609,7 @@ public:
             w = right;
         }
         if (p.e->tag == "table") table(p.e, s, x, y, w, *layer, inside);
-        else if (p.e->tag == "img" || p.e->tag == "input") {
+        else if (p.e->tag == "img" || p.e->field()) {
             const Atom a = picture(p.e, s);
             behind(p.e, s, x, y, a.w, a.h, *layer);
             if (a.image && s.visible) {
@@ -592,7 +618,7 @@ public:
                 c.x = c.ox = std::floor(x); c.y = c.oy = std::floor(y); c.w = c.sw = a.w; c.h = c.sh = a.h;
                 layer->cmds.push_back(c);
             }
-            if (p.e->tag == "input" && s.visible) input(p.e, s, x, y, a.w, a.h, *layer);
+            if (p.e->field() && s.visible) input(p.e, s, x, y, a.w, a.h, *layer);
         } else {
             Layer inner;
             const float used = content(p.e, s, x + s.padding[3], y + s.padding[0], std::max(0.f, w - s.padding[1] - s.padding[3]), inner, inside);

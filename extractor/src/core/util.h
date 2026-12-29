@@ -63,6 +63,7 @@ struct View {
 
 std::string utf16be(View v, size_t off, size_t bytes, bool stop_at_nul = true);
 void put_utf8(std::string& s, u32 cp);
+std::vector<u32> utf8_chars(const std::string& s);   // the other way: its characters
 std::string safe_name(const std::string& s);       // make one path component FAT-safe
 std::string lower(std::string s);
 bool ends_with(const std::string& s, const char* suffix);

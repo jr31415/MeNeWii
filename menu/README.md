@@ -11,13 +11,14 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Health and safety notice (checked in 4:3 only) | Parental controls on discs, and updating the system from one |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
 | Opening a channel, going back, starting it | HOME Menu (HOME only quits) |
-| Going on to the next or previous one with the arrows or - and + | Moving channels, Data Management, Wii Settings, Message Board, SD Card Menu |
+| Going on to the next or previous one with the arrows or - and + | Moving channels, Data Management, Message Board, SD Card Menu |
 | Disc Channel: Wii and GameCube discs, shown and started (in Dolphin only so far) | Noting what was played, for the Message Board |
+| Wii Settings (in part): the pages, the on-screen keyboard and number pad; nickname, sound and some other settings saved | The rest of Wii Settings: date and time, Internet, and saving Parental Controls among them |
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |
 
-The console's internal memory is only read.
+The only thing written to the console's internal memory is its settings file (SYSCONF), when a setting is changed in Wii Settings. That has not been tried on a real Wii: back up the NAND first.
 
 ## Build
 

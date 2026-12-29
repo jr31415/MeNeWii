@@ -1,7 +1,9 @@
 // Wii Settings: the console's own pages in the menu's browser, turned and faded as the console turns
-// and fades them. Behind the pages, this is the console: what they read is its settings.
+// and fades them. Behind the pages, this is the console: what they read is its settings, a press on a field
+// of theirs brings up its keyboard, and some of what they ask for brings up its pop-up window.
 #pragma once
-#include "screen.h"
+#include "dialog.h"
+#include "keyboard.h"
 #include "sysconf.h"
 #include "web/browser.h"
 
@@ -24,6 +26,9 @@ private:
     bool start_page(std::string& archive, std::string& page);
     void read_console();
     std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
+    void save();                                      // writes those to the file
+    void ask();                                       // brings up the keyboard for the field pressed
+    void take(int what);                              // the page has the console keep what was typed
     void sound(int n);
     void apply_sound_mode();
     void input();
@@ -44,8 +49,14 @@ private:
     int turn_ = -1;                                              // frames since a new page was asked for; -1: none coming
     int turning_ = 0;                                            // the way_ of that one
     int hold_ = 0;                                               // frames before the pointer is heeded again
+    int se_ = 0;                                                 // the sound a page asked for this frame
     int pointer_ = 0;                                            // whose it is
     bool leaving_ = false;
+    Keyboard keyboard_;
+    Dialog dialog_;
+    int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
+    std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
+    std::string pin_;                                            // a new PIN, until it has been entered again
 };
 
 }  // namespace mnw
