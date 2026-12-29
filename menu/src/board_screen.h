@@ -14,6 +14,7 @@ public:
     explicit BoardScreen(Shared& s);
     bool open(MainScreen& main);                      // the channels slide away; false without the board's files
     bool step(bool input);                            // true when the channels are back
+    int count_today();                                // the messages the board has for today; not while it is up
     void draw();
     bool holds(int pad) const { return holder_ == pad; }          // that pointer has a note in its hand
     // Is that pointer pulling at the open message? Then where it took hold, as the sheet has it.

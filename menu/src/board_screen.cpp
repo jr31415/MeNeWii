@@ -82,6 +82,13 @@ std::vector<Letter> BoardScreen::letters(long day) {
     return store_.day(d.year, d.month, d.day);
 }
 
+int BoardScreen::count_today() {
+    try {
+        if (!store_.open(s_.nand)) return 0;
+        return (int)store_.day(s_.clock.year, s_.clock.month, s_.clock.day).size();
+    } catch (const Error&) { return 0; }
+}
+
 void BoardScreen::load() {
     if (bar_) return;
     const Arc board = s_.files.layout("board"), buttons = s_.files.layout("cmnBtn"), calendar = s_.files.layout("calendar"), choice = s_.files.layout("mladsel");
@@ -685,7 +692,7 @@ void BoardScreen::draw() {
     // A white envelope cannot be thrown away: no bin comes up for one.
     const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;
     if (Pane* q = btn_->pane("N_Dust")) q->gone = no_bin;
-    if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
+    main_->apply_signal(mail_new_);                    // the envelope button, as the main screen has it
     for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_, &post_b_}) b->p.apply();
     // The button on the right, "Post", is only there for writing: it comes in with the sheet's buttons.
     const bool no_post = (mode_ < kToWrite && mode_ != kBook) || (mode_ == kBook && !book_right_) || (mode_ == kToWrite && t_ < kButtonsIn) || (mode_ == kFromWrite && t_ >= kChooserBack);

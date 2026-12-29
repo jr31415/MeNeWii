@@ -88,6 +88,7 @@ void Menu::reshape() {
     const int page = main->page, chosen = main->chosen;
     const bool card = main->sd_inserted;
     main.reset(new MainScreen(s_, slots));
+    counted_day_ = 0;
     main->page = page; main->chosen = chosen; main->sd_inserted = card;
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
@@ -174,6 +175,11 @@ void Menu::step() {
         if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
+    // The number on the envelope button: counted when the menu comes up, after the board, and at midnight.
+    if (screen_ != kBoard && counted_day_ != s_.clock.day) {
+        main->messages(board_->count_today());
+        counted_day_ = s_.clock.day;
+    }
     watch_disc();
     main->sd_inserted = s_.card;
     const bool clear = !fade_.busy() && !switching_;
@@ -204,7 +210,7 @@ void Menu::step() {
     if (screen_ == kGrid) grid_step(clear);
     else if (screen_ == kBoard) {
         main->step(false);                            // the clock and the channels' pictures go on
-        if (board_->step(clear)) screen_ = kGrid;
+        if (board_->step(clear)) { screen_ = kGrid; counted_day_ = 0; }
     }
     else if (screen_ == kSd) {
         if (sd_->step(clear) && !switching_) go(kGrid, 10);
@@ -242,6 +248,7 @@ void Menu::restart() {
     sounds->clear();
     const bool card = main->sd_inserted;
     main.reset(new MainScreen(s_, slots));
+    counted_day_ = 0;
     main->sd_inserted = card;
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));

@@ -25,6 +25,7 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     arw_loop_ = btn_.anim(kBtn, "G_ArwRoop");
     arw_end_l_ = btn_.anim(kBtn, "G_ArwL_End"); arw_end_r_ = btn_.anim(kBtn, "G_ArwR_End");
     arw_ac_l_ = btn_.anim(kBtn, "G_ArwL_Ac"); arw_ac_r_ = btn_.anim(kBtn, "G_ArwR_Ac");
+    signal_a_ = btn_.anim(kBtn, "G_BbsSignal");
     set_ = {btn_.anim(kBtn, "G_Set"), Play(), 6900, 6906, 6930, 6938, 7000, 7020};
     bbs_ = {btn_.anim(kBtn, "G_Bbs00"), Play(), 900, 906, 930, 938, 1000, 1020};
     arw_l_ = {btn_.anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
@@ -75,6 +76,12 @@ void MainScreen::back() {
 void MainScreen::reword() {
     clock_.set_text("T_WiiMenu", s_.files.text(1));
     disc_ = DiscTile(s_);                             // its pictures have parts in each language
+}
+
+void MainScreen::messages(int count) {
+    btn_.set_text("T_BbsMark1", fmt("%d", std::min(count, 99)));
+    // Frame 0: the envelope alone, in the middle. From 1 to 400: raised, with the number under it.
+    if (count) signal_.start(signal_a_, 1, 401, true); else signal_.start(signal_a_, 0, 0);
 }
 
 void MainScreen::set_up() {
@@ -174,7 +181,7 @@ void MainScreen::come_back_from_board() {
 }
 
 MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
-    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &lift_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
+    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &lift_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &signal_}) p->next();
     for (Play& p : glow_p_) p.next();
     if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
     balloons_.step();
@@ -288,6 +295,7 @@ void MainScreen::draw(const Mtx& view, const Mtx& bar, bool arrows) {
     const Projection& p = s_.proj;
     for (const char* n : {"T_Day_a", "T_Day_b", "T_Day_c"}) bar_.set_text(n, date_text(s_.clock));
     bar_.at("N_TopBack").srt[Pane::X] = 0;
+    signal_.apply();
     for (Play* q : {&loop_p_, &end_l_, &end_r_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &ac_l_, &ac_r_}) q->apply();
 
     // The sheet with the channels casts its shadow on the buttons; only the arrows lie on top.
