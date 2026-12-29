@@ -247,6 +247,8 @@ Chosen run() {
     sh.mac_address = wii_mac_address;
     sh.start_net_test = wii_start_net_test;
     sh.poll_net_test = wii_poll_net_test;
+    sh.start_scan = wii_start_scan;
+    sh.poll_scan = wii_poll_scan;
     sh.set_picture = gfx::gx_set_picture;
     sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;

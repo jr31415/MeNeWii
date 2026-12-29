@@ -19,6 +19,17 @@ struct Connection {
     std::string user, password;
 };
 
+// A wireless network a search has found.
+struct Network {
+    std::string ssid;
+    u8 security = 0;                                  // as a Connection's
+    int level = 0;                                    // of the signal, 0 to 3
+};
+
+// What the wireless driver's scan hands back: a 16-bit count, then for each a record with its beacon's
+// information elements after it. A name is listed once, with its strongest signal; hidden ones are not.
+std::vector<Network> parse_scan(const u8* data, size_t size);
+
 class NetConfig {
 public:
     static constexpr int kSlots = 3;

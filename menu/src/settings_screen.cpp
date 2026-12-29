@@ -103,7 +103,7 @@ u32 grey(float light, float alpha = 1) {
 }
 }  // namespace
 
-SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music), keyboard_(s), dialog_(s), pin_window_(s) {}
+SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music), keyboard_(s), ap_list_(s), dialog_(s), pin_window_(s) {}
 
 // The pages are in an archive of the menu's, one per region, with a folder for each language.
 bool SettingsScreen::start_page(std::string& archive, std::string& page) {
@@ -129,6 +129,8 @@ bool SettingsScreen::open() {
     test_ = kNoTest;
     back_to_.clear();
     draft_.reset();
+    ap_list_.drop();
+    searching_ = false;
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
@@ -543,6 +545,17 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
             wire_ = false;
         }
         if (id == 1) start_test();
+        // Wireless networks: look for them (the page waits: 1 some were found, 2 none), show the list of
+        // them (it waits for one to be picked: 1 it wants a key, 2 it does not), and take the list away.
+        if (id == 2) {
+            found_.clear();
+            searching_ = true;
+            values_["funcResult"] = js::Value(0);
+            if (s_.start_scan) s_.start_scan();
+        }
+        if (id == 3 || id == 7) values_["funcResult"] = js::Value(0);
+        if (id == 3 && !ap_list_.up()) ap_list_.open(found_);
+        if (id >= 4 && id <= 6) ap_list_.close();
         if (id == 9) {
             dialog_.open(s_.files.text(365), s_.files.text(321), s_.files.text(322));
             test_ = dialog_.active() ? kPassed : kNoTest;
@@ -668,7 +681,7 @@ int SettingsScreen::take_network(int what) {
     std::string s, t;
     switch (what) {
     case 3:                                           // the key: it has to suit the kind of security
-        if (typed(2, s)) {
+        if (typed(2, s) || typed(22, s)) {             // by hand, or after a search
             std::string key;
             const bool wep = security_choice(c.security) == 1;
             if (!make_key(s, wep, key)) return 0;
@@ -707,9 +720,8 @@ int SettingsScreen::take_network(int what) {
 bool SettingsScreen::refuses(const std::string& path) {
     // What is not built yet is said so: its pages would claim to have done it.
     static const struct { const char* page; const char* said; } kNotYet[] = {
-        {"ommon0102", "This menu cannot set up\nwireless connections yet."},
-        {"ommon0201", "This menu cannot set up\nwireless connections yet."},
-        {"ommon0209", "This menu cannot set up\nwireless connections yet."}};
+        {"ommon0201", "This menu cannot use the\nNintendo Wi-Fi USB Connector yet."},
+        {"ommon0209", "This menu cannot set up\nAOSS connections yet."}};
     for (const auto& n : kNotYet)
         if (path.find(n.page) != std::string::npos) {
             dialog_.open(n.said, s_.files.text(46));
@@ -791,6 +803,7 @@ void SettingsScreen::write_back() {
         s_.set.language = language;
         s_.files.set_language(language);
         keyboard_.forget();
+        ap_list_.forget();
         dialog_.forget();
         pin_window_.forget();
         keyboard_.load();
@@ -935,6 +948,23 @@ bool SettingsScreen::step(bool input_on) {
     if (input_on && !asking) camera();
     spin_.next();
     step_test();
+    if (searching_) {
+        const int done = s_.poll_scan ? s_.poll_scan(found_) : -1;
+        if (done) {
+            searching_ = false;
+            values_["funcResult"] = js::Value(found_.empty() ? 2 : 1);
+        }
+    }
+    const int picked = ap_list_.step(input_on && !typing && !asking && !guarded && turn_ < 0 && !hold_);
+    if (picked >= 0) {
+        Connection& c = draft();
+        const Network& w = ap_list_.found()[picked];
+        c.wired = false;
+        c.ssid = w.ssid;
+        c.security = w.security;
+        c.key.clear();                                // another network's is of no use
+        values_["funcResult"] = js::Value(w.security ? 1 : 2);
+    }
     if (update_ == kTesting && ++testing_ == kTestTime) {
         dialog_.open(s_.files.text(359), s_.files.text(16));
         update_ = dialog_.active() ? kNothingNew : kNoUpdate;
@@ -979,6 +1009,7 @@ void SettingsScreen::draw(float light) {
         page(now_, 0, grey(1, (float)k / kCross));
     }
     draw_camera(light);
+    ap_list_.draw();
     if (spinner_ && (update_ == kTesting || update_ == kNothingNew || test_ == kRunning || test_ == kThrough || test_ == kFailed)) {
         spin_.apply();
         spinner_->draw(s_.proj);

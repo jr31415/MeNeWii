@@ -2,6 +2,7 @@
 // and fades them. Behind the pages, this is the console: what they read is its settings, a press on a field
 // of theirs brings up its keyboard, and some of what they ask for brings up its pop-up window.
 #pragma once
+#include "ap_list.h"
 #include "dialog.h"
 #include "keyboard.h"
 #include "netconfig.h"
@@ -86,6 +87,9 @@ private:
     int pointer_ = 0;                                            // whose it is
     bool leaving_ = false;
     Keyboard keyboard_;
+    ApList ap_list_;                                             // the networks a search has found
+    std::vector<Network> found_;
+    bool searching_ = false;
     Dialog dialog_;
     PinWindow pin_window_;                                       // in front of what Parental Controls guards
     bool pin_said_ = false, pin_right_ = false;                  // the pop-up up now is about the PIN just given to it

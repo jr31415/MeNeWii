@@ -2,6 +2,7 @@
 // the pointers. Times are frames, as in the console's own animations.
 #pragma once
 #include "files.h"
+#include "netconfig.h"
 #include "sound.h"
 #include "titles.h"
 
@@ -44,6 +45,9 @@ struct Shared {
     std::function<bool(u8 mac[6])> mac_address{};
     std::function<void()> start_net_test{};
     std::function<int()> poll_net_test{};
+    // A search for wireless networks, run and polled the same way: then 1 with what it found.
+    std::function<void()> start_scan{};
+    std::function<int(std::vector<Network>&)> poll_scan{};
     // The picture on the TV: its shape, and how far it is moved sideways (as IPL.DH has it). Empty
     // where there is no TV.
     std::function<void(bool wide, int offset)> set_picture{};

@@ -1,6 +1,6 @@
 // The console's network, as far as the Internet settings need it.
 #pragma once
-#include "../platform.h"
+#include "../netconfig.h"
 
 namespace mnw {
 
@@ -9,5 +9,8 @@ bool wii_mac_address(u8 mac[6]);
 // the Wii Menu does, on a thread of its own.
 void wii_start_net_test();
 int wii_poll_net_test();                              // 0 while it runs, 1 once through, -1 if it failed
+// A search for wireless networks, also on a thread of its own.
+void wii_start_scan();
+int wii_poll_scan(std::vector<Network>& found);       // 0 while it runs, 1 with what it found, -1 if it could not look
 
 }  // namespace mnw

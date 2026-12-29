@@ -97,4 +97,55 @@ void NetConfig::passed(int slot) {
     use(slot);
 }
 
+namespace {
+
+// Which kind of key a network asks for, from its capabilities and information elements.
+u8 security_of(u16 capabilities, const u8* ie, size_t size) {
+    bool rsn = false, rsn_aes = false, wpa = false, wpa_aes = false;
+    for (size_t o = 0; o + 2 <= size && o + 2 + ie[o + 1] <= size; o += 2 + ie[o + 1]) {
+        const u8 id = ie[o], len = ie[o + 1];
+        const u8* d = ie + o + 2;
+        const bool wpa_element = id == 0xDD && len >= 4 && d[0] == 0x00 && d[1] == 0x50 && d[2] == 0xF2 && d[3] == 0x01;
+        if (id != 0x30 && !wpa_element) continue;
+        (id == 0x30 ? rsn : wpa) = true;
+        // Version, the group's cipher, then how many ciphers for one station and which: type 4 is AES.
+        size_t at = (wpa_element ? 4 : 0) + 6;
+        if (at + 2 > len) continue;
+        size_t n = d[at] | d[at + 1] << 8;
+        for (at += 2; n && at + 4 <= len; n--, at += 4)
+            if (d[at + 3] == 4) (id == 0x30 ? rsn_aes : wpa_aes) = true;
+    }
+    if (rsn_aes) return 5;
+    if (wpa_aes) return 6;
+    if (rsn || wpa) return 4;
+    return capabilities & 0x10 ? 1 : 0;              // privacy without either: WEP
+}
+
+}  // namespace
+
+std::vector<Network> parse_scan(const u8* data, size_t size) {
+    constexpr size_t kRecord = 62;                    // before the information elements
+    std::vector<Network> found;
+    if (size < 2) return found;
+    auto be = [data](size_t o) { return (u16)(data[o] << 8 | data[o + 1]); };
+    size_t at = 2;
+    for (int i = 0, n = be(0); i < n && at + kRecord <= size; i++) {
+        const size_t said = be(at), elements = be(at + 60), needed = kRecord + elements;
+        const size_t name = std::min<size_t>(be(at + 10), 32);
+        Network w;
+        w.ssid.assign((const char*)data + at + 12, name);
+        w.security = security_of(be(at + 44), data + at + kRecord, std::min(elements, size - at - kRecord));
+        const u16 strength = be(at + 2);
+        w.level = strength > 195 ? 3 : strength > 180 ? 2 : strength > 170 ? 1 : 0;
+        // The record says how long it is, in bytes or in pairs of them; either way it holds its elements.
+        const size_t step = said >= needed ? said : said * 2;
+        at += std::max(step, needed);
+        if (w.ssid.empty() || !w.ssid[0]) continue;
+        const auto same = std::find_if(found.begin(), found.end(), [&](const Network& o) { return o.ssid == w.ssid && o.security == w.security; });
+        if (same == found.end()) found.push_back(w);
+        else same->level = std::max(same->level, w.level);
+    }
+    return found;
+}
+
 }  // namespace mnw

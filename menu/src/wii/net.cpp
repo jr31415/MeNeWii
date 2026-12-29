@@ -2,6 +2,9 @@
 #include <gccore.h>
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
+extern "C" {
+#include <ogc/wd.h>                               // has no guard of its own for C++
+}
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
@@ -49,6 +52,29 @@ void* test(void*) {
     return nullptr;
 }
 
+lwp_t scanner = LWP_THREAD_NULL;
+volatile int scanned = -1;                            // 0 while the thread is at work
+std::vector<Network> seen;                            // the thread's until scanned says it is done
+
+void* scan(void*) {
+    alignas(32) static u8 records[4096];
+    std::memset(records, 0, sizeof records);
+    // The driver is asked for, used and given back. (libogc's WD_ScanOnce keeps it if it cannot start.)
+    const s32 lock = NCD_LockWirelessDriver();
+    const bool started_up = WD_Init(AOSSAPScan) >= 0;
+    bool good = false;
+    if (started_up) {
+        ScanParameters how;
+        WD_SetDefaultScanParameters(&how);
+        good = WD_Scan(&how, records, sizeof records) >= 0;
+        WD_Deinit();
+    }
+    NCD_UnlockWirelessDriver(lock);
+    if (good) seen = parse_scan(records, sizeof records);
+    scanned = good ? 1 : -1;
+    return nullptr;
+}
+
 }  // namespace
 
 bool wii_mac_address(u8 mac[6]) {
@@ -72,6 +98,22 @@ void wii_start_net_test() {
 int wii_poll_net_test() {
     if (!result && diff_sec(started, gettime()) >= kGiveUp) return -1;
     return result;
+}
+
+void wii_start_scan() {
+    if (scanner != LWP_THREAD_NULL) {
+        if (!scanned) return;                         // the last one is still at it: its answer will do
+        LWP_JoinThread(scanner, nullptr);
+        scanner = LWP_THREAD_NULL;
+    }
+    scanned = 0;
+    seen.clear();
+    if (LWP_CreateThread(&scanner, scan, nullptr, nullptr, 32 * 1024, 40) < 0) { scanner = LWP_THREAD_NULL; scanned = -1; }
+}
+
+int wii_poll_scan(std::vector<Network>& found) {
+    if (scanned > 0) found = seen;
+    return scanned;
 }
 
 }  // namespace mnw
