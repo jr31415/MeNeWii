@@ -56,8 +56,12 @@ void Dialog::open(const std::string& message, const std::string& left, const std
     open(two_, message);
 }
 
-void Dialog::open(const std::string& message, const std::string& button) {
+void Dialog::open(const std::string& message, const std::string& button, bool small) {
     if (!load()) return;
+    if (Pane* p = one_.lyt->pane("T_Dialog")) {       // the file's size, or the one the console fits a long message in
+        p->fw = small ? 22 : 27.2f;
+        p->fh = small ? 26 : 31.45f;
+    }
     one_.lyt->set_text("T_BtnB", button);
     first_ = 1;
     open(one_, message);

@@ -19,6 +19,7 @@ struct Parental {
     static constexpr int kPinDigits = 4, kAnswerLeast = 6, kAnswerMost = 32;
     static int letters(const std::string& s);         // as the console counts them
     void load(const Sysconf& c);
+    bool same_choices(const Parental& other) const;      // all that a person chooses
     bool complete() const;                            // may be kept: off, or with a PIN and an answer
     // The settings that differ from what the console has, with their new bytes.
     std::map<std::string, Bytes> changes(const Sysconf& c) const;

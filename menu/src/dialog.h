@@ -11,7 +11,8 @@ public:
     explicit Dialog(Shared& s);
     bool load();                                      // false: the console's files lack something
     void open(const std::string& message, const std::string& left, const std::string& right);
-    void open(const std::string& message, const std::string& button);     // one button: chosen() is then 1
+    // One button: chosen() is then 1. A long message is written in smaller letters.
+    void open(const std::string& message, const std::string& button, bool small = false);
     // Without a time the notice stays; with one it chimes, and leaves by itself after that many frames.
     void notice(const std::string& message, int frames = 0);
     void drop() { phase_ = kAway; }                   // gone at once

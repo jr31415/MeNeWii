@@ -18,6 +18,7 @@ public:
     bool step(bool input);                            // one frame; true once the player has left
     void draw(float light);                           // light: 0 black to 1 as it is
     bool hides_pointer() const;                       // the remote's camera view is up
+    bool to_menu() const { return to_menu_; }         // it was left for the Wii Menu, not for Wii Options
 
     js::Value get(const std::string& name) override;
     void set(const std::string& name, const js::Value& v) override;
@@ -31,7 +32,11 @@ private:
     void read_parental();
     std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
     void save();                                      // writes those to the file
-    void save_parental();                             // writes Parental Controls, if they may be kept
+    void ask_with(const std::string& message, int left, int right, int if_left, int if_right);    // a pop-up the page waits on
+    void open_wiiconnect();                           // what the page of that name leads to
+    void switch_wiiconnect();                         // on or off, and what goes with it
+    void change_country();                            // with everything that has to be chosen again
+    void save_parental(bool whole = false);                             // writes Parental Controls, if they may be kept
     void set_parental(const std::string& name, const js::Value& v);      // what a page sets of them
     void set_clock();                                 // writes the date or time a page has set
     void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
@@ -71,7 +76,16 @@ private:
     Keyboard keyboard_;
     Dialog dialog_;
     PinWindow pin_window_;                                       // in front of what Parental Controls guards
-    bool pin_right_ = false;                                     // the PIN just given to it was the console's
+    bool pin_said_ = false, pin_right_ = false;                  // the pop-up up now is about the PIN just given to it
+    int guarded_ = 0;                                            // the request that PIN lets through
+    bool country_asked_ = false;                                 // the pop-up up now is about a new country
+    enum Update { kNoUpdate, kWarned, kTesting, kNothingNew };  // how far a look for an update has got
+    Update update_ = kNoUpdate;
+    int testing_ = 0;                                            // frames it has
+    std::unique_ptr<Layout> spinner_;                            // the console's little dots for waiting
+    Play spin_;
+    bool to_menu_ = false;                                       // left for the Wii Menu itself
+    int answers_[2] = {2, 1};                                    // funcResult for the pop-up's left and right buttons
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
     std::string pin_;                                            // a new PIN, until it has been entered again

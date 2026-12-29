@@ -26,6 +26,7 @@ constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDar
 constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kViewStays = 30;
 // The notice that a secret answer is too short leaves by itself.
 constexpr int kShortNotice = 208;
+constexpr int kTestTime = 180;          // the console takes as long as its network does
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
@@ -38,7 +39,7 @@ const Field kFields[] = {
     {17, 345, true, 4},   {18, 346, false, 32}, {19, 346, false, 32}, {20, 347, true, 5},   {22, 339, false, 64}};
 
 // What Back and leaving put back as it was, if it was not confirmed.
-const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos"};
+const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos", "nwc24"};
 
 // The parts of the date and time, as the pages name them.
 bool of_clock(const std::string& name) { return name == "year" || name == "month" || name == "date" || name == "hour" || name == "minute"; }
@@ -78,7 +79,9 @@ bool SettingsScreen::start_page(std::string& archive, std::string& page) {
 
 bool SettingsScreen::open() {
     browser_.reset();
-    leaving_ = false;
+    leaving_ = to_menu_ = false;
+    update_ = kNoUpdate;
+    country_asked_ = pin_said_ = false;
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
@@ -145,6 +148,7 @@ void SettingsScreen::read_console() {
     values_["standby"] = js::Value(idle.n > 0 ? idle.p[0] : 0);
     values_["LED"] = js::Value(idle.n > 1 ? idle.p[1] : 1);
     values_["country"] = js::Value(place.n ? place.p[0] : 0);
+    values_["nwc24"] = js::Value(c.number("NET.WCFG", 0) ? 1 : 0);
     values_["nickname"] = js::Value(c.nickname());
     values_["dis_pos"] = js::Value(16 - (s8)c.number("IPL.DH", 0));       // the pages count the other way
     values_["pal"] = js::Value(s_.set.region == 2 ? 1 : 0);
@@ -164,14 +168,16 @@ void SettingsScreen::read_parental() {
     page_kept_.clear();
 }
 
-void SettingsScreen::save_parental() {
-    if (!parental_.complete()) return;
+// Unless the whole record is asked for, it is left as it is while nothing in it has been changed:
+// the pages' own board of ratings alone is no reason to write it.
+void SettingsScreen::save_parental(bool whole) {
+    if (!parental_.complete() || (!whole && parental_.same_choices(console_parental_))) return;
     const std::map<std::string, Bytes> c = parental_.changes(Sysconf(s_.nand));
     if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) { log("Parental Controls were not saved"); return; }
     // The messages' permission is in the network's file.
     auto held = [](const Parental& p) { return p.on && (p.restrict & 2); };
     Bytes file;
-    if (held(parental_) != held(console_parental_) && s_.nand.read(kNetworkFile, file) && parental_.network(file) &&
+    if (held(parental_) != held(console_parental_) && Sysconf(s_.nand).number("NET.WCFG", 0) && s_.nand.read(kNetworkFile, file) && parental_.network(file) &&
         !(s_.save_file && s_.save_file(kNetworkFile, file)))
         log("the network settings were not saved");
     console_parental_ = parental_;
@@ -196,7 +202,8 @@ std::map<std::string, Bytes> SettingsScreen::changes() {
         {"soundId", "IPL.SND", 0, 0, 2}, {"sensorBar", "BT.BAR", 0, 0, 1}, {"light", "BT.SENS", 3, 1, 5},
         {"dis_wide", "IPL.AR", 0, 0, 1}, {"progressive", "IPL.PGS", 0, 0, 1}, {"screensaver", "IPL.SSV", 0, 0, 1},
         {"language", "IPL.LNG", 0, 0, 9}, {"standby", "IPL.IDL", 0, 0, 1}, {"LED", "IPL.IDL", 1, 0, 2},
-        {"country", "IPL.SADR", 0, 0, 255}, {"dis_pos", "IPL.DH", 0, 0, 32}};
+        {"dis_pos", "IPL.DH", 0, 0, 32},
+        {"nwc24", "NET.WCFG", 3, 0, 1}};        // the country is kept by change_country()
     const Sysconf c(s_.nand);
     std::map<std::string, Bytes> out;
     for (const Kept& k : kItems) {
@@ -406,34 +413,51 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         const int id = (int)v.number();
         Sounds* a = s_.sounds;
         // Parental Controls: keep them, clear them, read them afresh, take back the other restrictions.
-        if (id == 21) save_parental();
+        if (id == 21) save_parental(true);
         if (id == 22) {
             parental_.on = false;
             parental_.pin.clear();
             parental_.answer.clear();
             parental_.rating = 20;
             parental_.question = parental_.restrict = 0;
-            save_parental();
+            save_parental(true);
         }
         if (id == 23) read_parental();
         if (id == 25) parental_.restrict = console_parental_.restrict;
         // What Parental Controls guards (77: the country, 78: WiiConnect24, 29: the rest). The page
         // waits while funcResult is 0; 1 lets it go on and 2 keeps it where it is.
         if (id == 29 || id == 77 || id == 78) {
-            values_["funcResult"] = js::Value(1);
-            if (console_parental_.on && console_parental_.pin.size() == Parental::kPinDigits) {
-                pin_window_.open();
-                if (pin_window_.active()) values_["funcResult"] = js::Value(0);
-            }
+            guarded_ = id;
+            bool held = console_parental_.on && console_parental_.pin.size() == Parental::kPinDigits;
+            if (held) { pin_window_.open(); held = pin_window_.active(); }
+            if (held) values_["funcResult"] = js::Value(0);
+            else if (id == 78) open_wiiconnect();
+            else values_["funcResult"] = js::Value(1);
         }
         if (id == 82 && a && music_) { a->stop(music_, 20); music_ = 0; }
         if (id == 81 && a && !music_) music_ = a->play("WIPL_BGM_MENU");
         if (id == 81) { values_["soundId"] = saved_["soundId"]; apply_sound_mode(); }
         // Before a PIN is chosen: the warning that forgetting it has consequences. The page waits
         // while funcResult is 0, then goes on if it is 1 and back if it is 2.
-        if (id == 26) {
-            dialog_.open(s_.files.text(351), s_.files.text(35), s_.files.text(46));
-            if (dialog_.active()) values_["funcResult"] = js::Value(0);
+        if (id == 26) ask_with(s_.files.text(351), 35, 46, 2, 1);
+        // "Yes" to a system update. Nothing is ever fetched or installed here. 4.3 is the last there
+        // was, so on it the console's own answer is true; an older one is left where it was asked.
+        if (id == 84) {
+            if (get("version").string().find("4.3") == std::string::npos) values_["funcResult"] = js::Value(2);
+            else {
+                dialog_.open(s_.files.text(374), s_.files.text(376), true);
+                update_ = dialog_.active() ? kWarned : kNoUpdate;
+                // The console calls it done at once: the page moves on behind the warning.
+                values_["funcResult"] = js::Value(dialog_.active() ? 1 : 2);
+            }
+        }
+        // A country has been confirmed: another one than the console's takes settings with it.
+        if (id == 83) {
+            const View place = Sysconf(s_.nand).bytes("IPL.SADR");
+            if (place.n && place.p[0] != (int)get("country").number()) {
+                ask_with(s_.files.text(452), 35, 46, 2, 1);
+                country_asked_ = dialog_.active();
+            } else values_["funcResult"] = js::Value(1);
         }
     }
     values_[name] = v;
@@ -441,11 +465,67 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
 }
 
+void SettingsScreen::ask_with(const std::string& message, int left, int right, int if_left, int if_right) {
+    answers_[0] = if_left;
+    answers_[1] = if_right;
+    dialog_.open(message, s_.files.text(left), s_.files.text(right));
+    values_["funcResult"] = js::Value(dialog_.active() ? 0 : if_right);
+}
+
+// WiiConnect24's page asks where to go: 6 to its own pages, 5 to the Internet's (where the user
+// agreement is), 7 back. The console lets nobody in who has not agreed.
+void SettingsScreen::open_wiiconnect() {
+    if (Sysconf(s_.nand).number("IPL.EULA", 0)) values_["funcResult"] = js::Value(6);
+    else ask_with(s_.files.text(370), 37, 46, 7, 5);
+}
+
+// Off puts standby and the disc slot's light out with it, and on brings both back, the light dim. The
+// network's file says it too, in the bits Parental Controls takes from it for messages.
+void SettingsScreen::switch_wiiconnect() {
+    const bool on = get("nwc24").number() != 0;
+    if (on == (Sysconf(s_.nand).number("NET.WCFG", 0) != 0)) return;
+    values_["standby"] = values_["LED"] = saved_["standby"] = saved_["LED"] = js::Value(on ? 1 : 0);
+    Bytes file;
+    if (!s_.nand.read(kNetworkFile, file) || file.size() < 8) return;
+    file[5] = !on ? 0 : console_parental_.on && (console_parental_.restrict & 2) ? 4 : 7;
+    if (!(s_.save_file && s_.save_file(kNetworkFile, file))) log("the network settings were not saved");
+}
+
+// The ratings, the user agreement and WiiConnect24 all belong to the country they were chosen in.
+void SettingsScreen::change_country() {
+    const Sysconf c(s_.nand);
+    const View place = c.bytes("IPL.SADR");
+    if (!place.n) return;
+    Bytes where(place.n, 0);                          // the address belonged to the old country
+    where[0] = (u8)get("country").number();
+    std::map<std::string, Bytes> changes{{"IPL.SADR", where}};
+    auto clear = [&](const char* name) { const View v = c.bytes(name); if (v.n) changes[name] = Bytes(v.n, 0); };
+    clear("IPL.EULA");
+    clear("IPL.IDL");
+    clear("NET.WCFG");
+    if (!(s_.save_settings && s_.save_settings(changes))) { log("the country was not saved"); return; }
+    Bytes file;
+    if (s_.nand.read(kNetworkFile, file) && file.size() >= 8 && file[5]) {
+        file[5] = 0;
+        if (!(s_.save_file && s_.save_file(kNetworkFile, file))) log("the network settings were not saved");
+    }
+    parental_.on = false;
+    parental_.pin.clear();
+    parental_.answer.clear();
+    parental_.rating = 20;
+    parental_.question = parental_.restrict = 0;
+    save_parental(true);
+    read_parental();
+    values_["nwc24"] = values_["standby"] = values_["LED"] = js::Value(0);
+    for (const char* k : {"country", "nwc24", "standby", "LED"}) saved_[k] = values_[k];
+}
+
 void SettingsScreen::write_back() {
     if (get("dis_wide").number() != get("dis_wideSave").number()) reshape_ = 0;
     saved_ = values_;
     page_kept_.clear();
     save_parental();
+    switch_wiiconnect();
     s_.set.mono = get("soundId").number() == 0;
     s_.set.sensor_bar = (int)get("sensorBar").number();
     s_.set.language = (int)get("language").number();
@@ -485,6 +565,13 @@ void SettingsScreen::show() {
 void SettingsScreen::turned() {
     if (browser_->loads() == loads_) return;
     loads_ = browser_->loads();
+    if (update_ != kNoUpdate) {                        // "Testing connection": it is not told of success
+        values_["funcResult"] = js::Value(0);
+        try {
+            if (!spinner_) spinner_.reset(new Layout(s_.files.layout("setting"), "it_waiting_a", s_.files.fonts));
+            spin_.start(spinner_->anim("it_waiting_a_wait"));
+        } catch (const Error&) { spinner_.reset(); }
+    }
     std::swap(now_, before_);
     shown_ = ~0u;
     typed_.clear();
@@ -534,8 +621,24 @@ bool SettingsScreen::step(bool input_on) {
     // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
     if (asking && dialog_.step(input_on)) {
         // What was said about a PIN has gone: then its window goes too, or starts again.
-        if (guarded) { if (pin_right_) pin_window_.leave(); else pin_window_.clear(); }
-        else if (dialog_.chosen() >= 0 && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+        if (pin_said_) {
+            pin_said_ = false;
+            if (!pin_right_) pin_window_.clear();
+            else {
+                pin_window_.leave();
+                if (guarded_ == 78 && !Sysconf(s_.nand).number("IPL.EULA", 0)) open_wiiconnect();
+            }
+        } else if (update_ == kWarned) {             // accepted: on to "Testing connection"
+            update_ = kTesting;
+            testing_ = 0;
+        } else if (update_ == kNothingNew) {
+            update_ = kNoUpdate;
+            leaving_ = to_menu_ = true;               // "Wii Menu"
+        } else if (dialog_.chosen() >= 0 && camera_ < 0) {
+            if (country_asked_ && dialog_.chosen() == 1) change_country();
+            country_asked_ = false;
+            values_["funcResult"] = js::Value(answers_[dialog_.chosen()]);
+        }
     }
     if (guarded) switch (pin_window_.step(input_on && !typing && !asking)) {
         case PinWindow::kField:
@@ -544,14 +647,21 @@ bool SettingsScreen::step(bool input_on) {
         case PinWindow::kQuit: values_["funcResult"] = js::Value(2); break;
         case PinWindow::kOk:
             pin_right_ = pin_window_.pin() == console_parental_.pin;
+            pin_said_ = true;
             if (pin_right_) {                         // the page goes on behind the notice
                 dialog_.notice(s_.files.text(330), kShortNotice);
-                values_["funcResult"] = js::Value(1);
+                if (guarded_ != 78) values_["funcResult"] = js::Value(1);
+                else if (Sysconf(s_.nand).number("IPL.EULA", 0)) values_["funcResult"] = js::Value(6);
             } else dialog_.open(s_.files.text(331), s_.files.text(46));
             break;
         case PinWindow::kNone: break;
     }
     if (input_on && !asking) camera();
+    spin_.next();
+    if (update_ == kTesting && ++testing_ == kTestTime) {
+        dialog_.open(s_.files.text(359), s_.files.text(16));
+        update_ = dialog_.active() ? kNothingNew : kNoUpdate;
+    }
     if (reshape_ >= 0) reshape();
     else if (turn_ >= 0) {
         if (++turn_ > (turning_ ? kBeforeSlide + kSlide : kBeforeCross + kCross)) {
@@ -592,6 +702,10 @@ void SettingsScreen::draw(float light) {
         page(now_, 0, grey(1, (float)k / kCross));
     }
     draw_camera(light);
+    if (spinner_ && (update_ == kTesting || update_ == kNothingNew)) {
+        spin_.apply();
+        spinner_->draw(s_.proj);
+    }
     pin_window_.draw();
     if (keyboard_.active()) keyboard_.draw();
     dialog_.draw();

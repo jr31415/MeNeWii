@@ -35,6 +35,10 @@ void Parental::load(const Sysconf& c) {
     restrict = (net & 4 ? 1 : 0) | (net & 2 ? 2 : 0) | (c.number("WWW.RST", 0) ? 4 : 0) | (net & 1 ? 8 : 0);
 }
 
+bool Parental::same_choices(const Parental& o) const {
+    return on == o.on && rating == o.rating && question == o.question && restrict == o.restrict && pin == o.pin && answer == o.answer;
+}
+
 bool Parental::complete() const {
     return !on || ((int)pin.size() == kPinDigits && letters(answer) >= kAnswerLeast);
 }
