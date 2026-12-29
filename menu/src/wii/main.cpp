@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "aim.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -105,14 +106,17 @@ void read_remotes(Shared& sh) {
         {WPAD_BUTTON_A, kA}, {WPAD_BUTTON_B, kB}, {WPAD_BUTTON_HOME, kHome}, {WPAD_BUTTON_MINUS, kPrev}, {WPAD_BUTTON_PLUS, kNext},
         {WPAD_BUTTON_LEFT, kLeftKey}, {WPAD_BUTTON_RIGHT, kRightKey}, {WPAD_BUTTON_UP, kUpKey}, {WPAD_BUTTON_DOWN, kDownKey}};
     auto keys = [](u32 b) { u32 v = 0; for (const auto& m : kMap) if (b & m.first) v |= m.second; return v; };
+    static Aim aim[4];
+    const bool bar_on_top = CONF_GetSensorBarPosition() == CONF_SENSORBAR_TOP;
     WPAD_ScanPads();
     for (int i = 0; i < 4; i++) {
         Pointer& p = sh.ptr[i];
         ir_t ir;
         std::memset(&ir, 0, sizeof ir);
         WPAD_IR(i, &ir);
-        p.on = WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && ir.valid;
-        p.x = ir.x; p.y = ir.y; p.roll = -ir.angle;
+        // libogc's own pointer is not used: it moves less than the menu's, and after a quick movement stays short of the aim.
+        aim[i].feed(p, WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && ir.smooth_valid, ir.ax, ir.ay, bar_on_top, sh.proj.wide);
+        p.roll = -ir.angle;
         p.held = keys(WPAD_ButtonsHeld(i)); p.down = keys(WPAD_ButtonsDown(i)); p.up = keys(WPAD_ButtonsUp(i));
     }
 }
@@ -175,7 +179,6 @@ Chosen run() {
     bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
     gfx::gx_init(wide);
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
-    WPAD_SetVRes(WPAD_CHAN_ALL, gfx::kW, gfx::kH);
     open_nand();
     IsfsNand nand;
     MenuFiles files(nand, set.language);
