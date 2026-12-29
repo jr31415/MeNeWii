@@ -21,7 +21,7 @@ public:
     std::unique_ptr<MainScreen> main;
     std::unique_ptr<ChannelScreen> channel;
 private:
-    enum Screen { kGrid, kOptions, kSettings };       // the channels (and one opened over them); Wii Options; Wii Settings
+    enum Screen { kGrid, kOptions, kSettings, kAway };  // the channels (and one opened over them); Wii Options; Wii Settings; a title
     struct ReadDisc {                                 // what the menu has made of the disc in the drive
         DiscInfo::State state = DiscInfo::kEmpty;
         std::shared_ptr<Channel> ch;                  // a Wii game's banner

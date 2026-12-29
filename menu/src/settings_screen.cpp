@@ -28,6 +28,7 @@ constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDar
 constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kViewStays = 30;
 // The notice that a secret answer is too short leaves by itself.
 constexpr int kShortNotice = 208;
+constexpr int kBeforeAgreement = 96;    // the page stays this long after "Yes" to the user agreement
 constexpr int kTestTime = 180;          // the console takes as long as its network does
 constexpr int kTestShown = 120;         // ...and a connection test is on the screen at least this long
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
@@ -124,6 +125,9 @@ bool SettingsScreen::start_page(std::string& archive, std::string& page) {
 bool SettingsScreen::open() {
     browser_.reset();
     leaving_ = to_menu_ = false;
+    title_ = 0;
+    title_wait_ = 0;
+    withdraw_ = kNotAsked;
     update_ = kNoUpdate;
     country_asked_ = pin_said_ = told_ = wire_ = false;
     test_ = kNoTest;
@@ -530,6 +534,11 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
             }
         }
         if (id == 100) values_["funcResult"] = js::Value(2);      // the erase itself: not done
+        if (id == 87) read_agreement();
+        if (id == 88) {
+            dialog_.open(s_.files.text(367), s_.files.text(321), s_.files.text(322));
+            withdraw_ = dialog_.active() ? kAsked : kNotAsked;
+        }
         // The Internet's pages: clear the connection, keep the wired one just chosen, test it, and
         // what is said once it is through.
         if (id == 24 && draft_) {                          // saved by hand
@@ -761,6 +770,35 @@ void SettingsScreen::switch_wiiconnect() {
     if (!(s_.save_file && s_.save_file(kNetworkFile, file))) log("the network settings were not saved");
 }
 
+// "Yes" at the user agreement: the console's own title for it (HAKx) shows the text and takes the answer.
+// The page stays a moment before the menu goes dark for it.
+void SettingsScreen::read_agreement() {
+    for (const std::string& n : s_.nand.list("/title/00010008")) {
+        Bytes tmd;
+        if (n.size() != 8 || n.compare(0, 6, "48414b") || !s_.nand.read("/title/00010008/" + n + "/content/title.tmd", tmd)) continue;
+        title_ = 0x0001000800000000ull | std::strtoul(n.c_str(), nullptr, 16);
+        title_wait_ = kBeforeAgreement;
+        return;
+    }
+    dialog_.open("This console has no user agreement\nto show.", s_.files.text(46));
+    told_ = dialog_.active();
+}
+
+// What the console takes back with the agreement: WiiConnect24 goes with it, and so do standby and the
+// disc slot's light.
+void SettingsScreen::withdraw_agreement() {
+    const Sysconf c(s_.nand);
+    std::map<std::string, Bytes> changes;
+    for (const char* name : {"IPL.EULA", "NET.WCFG", "IPL.IDL"}) { const View v = c.bytes(name); if (v.n) changes[name] = Bytes(v.n, 0); }
+    if (!(s_.save_settings && s_.save_settings(changes))) { log("the agreement was not withdrawn"); return; }
+    Bytes file;
+    if (s_.nand.read(kNetworkFile, file) && file.size() >= 8 && file[5]) {
+        file[5] = 0;
+        if (!(s_.save_file && s_.save_file(kNetworkFile, file))) log("the network settings were not saved");
+    }
+    for (const char* k : {"nwc24", "standby", "LED"}) values_[k] = saved_[k] = js::Value(0);
+}
+
 // The ratings, the user agreement and WiiConnect24 all belong to the country they were chosen in.
 void SettingsScreen::change_country() {
     const Sysconf c(s_.nand);
@@ -852,6 +890,10 @@ void SettingsScreen::turned() {
     std::swap(now_, before_);
     shown_ = ~0u;
     typed_.clear();
+    // The user agreement's page looks for this once a second and leaves unless it finds 0: it waits for a button.
+    std::string at = browser_->path();
+    for (char& ch : at) ch = (char)std::tolower((unsigned char)ch);
+    if (at.find("eula_index") != std::string::npos) values_["funcResult"] = js::Value(0);
     holding_ = -1;
     turn_ = 0;
     turning_ = way_;
@@ -907,6 +949,16 @@ bool SettingsScreen::step(bool input_on) {
             }
         } else if (told_) {
             told_ = false;
+        } else if (withdraw_ == kAsked) {
+            withdraw_ = kNotAsked;
+            if (dialog_.chosen() == 0) {
+                withdraw_agreement();
+                dialog_.open(s_.files.text(368), s_.files.text(46));
+                withdraw_ = dialog_.active() ? kWithdrawn : kNotAsked;
+            }
+        } else if (withdraw_ == kWithdrawn) {
+            withdraw_ = kNotAsked;
+            values_["funcResult"] = js::Value(1);     // the page goes back to the Internet's
         } else if (test_ == kPassed && dialog_.chosen() == 0 && get("version").string().find("4.3") != std::string::npos) {
             test_ = kNothingToFetch;                  // "Yes" to an update: 4.3 has none
             dialog_.open(s_.files.text(359), s_.files.text(46));
@@ -976,7 +1028,8 @@ bool SettingsScreen::step(bool input_on) {
             hold_ = turning_ ? kAfterSlide : kAfterCross;
         }
     } else if (hold_) hold_--;
-    else if (input_on && !leaving_ && !typing && !asking && !guarded) input();
+    else if (input_on && !leaving_ && !title_ && !typing && !asking && !guarded) input();
+    if (title_wait_ && !--title_wait_) leaving_ = true;
     sound(se_);
     se_ = 0;
     show();

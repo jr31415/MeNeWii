@@ -153,6 +153,7 @@ void Menu::step() {
         if (wait_-- <= 0 && ready_) {
             switching_ = false;
             screen_ = next_;
+            if (screen_ == kAway) { leave = Leave::kTitle; title = settings_->title(); return; }
             if (screen_ == kOptions) options_->open();
             else if (screen_ == kGrid) main->back();
             fade_.in(20);
@@ -161,7 +162,10 @@ void Menu::step() {
     }
     if (screen_ == kGrid) grid_step(clear);
     else if (screen_ == kSettings) {
-        if (!switching_ && settings_->step(clear)) go(settings_->to_menu() ? kGrid : kOptions, settings_->to_menu() ? 19 : 10);
+        if (!switching_ && settings_->step(clear)) {
+            if (settings_->title()) go(kAway, 6);
+            else go(settings_->to_menu() ? kGrid : kOptions, settings_->to_menu() ? 19 : 10);
+        }
     } else {
         const OptionsScreen::Choice c = options_->step();
         // Data Management has no screen of its own yet: it leads back here.

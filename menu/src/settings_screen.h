@@ -21,6 +21,7 @@ public:
     void draw(float light);                           // light: 0 black to 1 as it is
     bool hides_pointer() const;                       // the remote's camera view is up
     bool to_menu() const { return to_menu_; }         // it was left for the Wii Menu, not for Wii Options
+    u64 title() const { return title_; }             // ... or for this title of the console's, to be started
 
     js::Value get(const std::string& name) override;
     void set(const std::string& name, const js::Value& v) override;
@@ -37,6 +38,8 @@ private:
     void save();                                      // writes those to the file
     void ask_with(const std::string& message, int left, int right, int if_left, int if_right);    // a pop-up the page waits on
     void open_wiiconnect();                           // what the page of that name leads to
+    void read_agreement();                            // starts the console's title that shows the user agreement
+    void withdraw_agreement();
     void switch_wiiconnect();                         // on or off, and what goes with it
     void change_country();                            // with everything that has to be chosen again
     NetConfig network() const;                        // the console's connections, as its file has them now
@@ -86,6 +89,10 @@ private:
     int se_ = 0;                                                 // the sound a page asked for this frame
     int pointer_ = 0;                                            // whose it is
     bool leaving_ = false;
+    u64 title_ = 0;                                  // the user agreement's, once "Yes" has asked for it
+    int title_wait_ = 0;                             // frames the page stays on before it is left for it
+    enum Withdraw { kNotAsked, kAsked, kWithdrawn }; // "No" to the user agreement, asked again
+    Withdraw withdraw_ = kNotAsked;
     Keyboard keyboard_;
     ApList ap_list_;                                             // the networks a search has found
     std::vector<Network> found_;
