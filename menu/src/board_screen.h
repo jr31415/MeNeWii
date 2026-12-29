@@ -1,0 +1,55 @@
+// The Wii Message Board: a day's page, the calendar and the choice of what to write.
+#pragma once
+#include "main_screen.h"
+
+namespace mnw {
+
+class BoardScreen {
+public:
+    explicit BoardScreen(Shared& s);
+    bool open(MainScreen& main);                      // the channels slide away; false without the board's files
+    bool step(bool input);                            // true when the channels are back
+    void draw();
+    void forget() { bar_.reset(); }                   // the language or the shape of the screen has changed
+private:
+    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser };
+    // What a pointer can be on; the calendar's 42 places follow.
+    enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
+    struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
+
+    void load();
+    void enter(Mode mode);
+    bool under(int target, const Pointer& p);
+    void focus(int target, bool on);
+    void press(int target);
+    void turn_day(int dir);
+    void turn_month(int dir);
+    void arrows(bool shown);                          // slides them in or out
+    void set_dates();
+    void set_months();
+    void sheet(int which, const Mtx& m, float alpha); // the calendar's places, on one of its three sheets
+    Btn* button(int target);
+    bool monday_first() const { return s_.set.region == 2; }
+    int first_column(long first_day) const;           // where the month's first day falls in the week
+
+    Shared& s_;
+    MainScreen* main_ = nullptr;
+    std::unique_ptr<Layout> bar_, btn_, back_, cal_, place_, mail_;
+    std::unique_ptr<Balloons> balloons_;
+    const Anim *scroll_ = nullptr, *change_ = nullptr, *mail_new_ = nullptr, *back_in_ = nullptr, *back_out_ = nullptr;
+    const Anim *loop_ = nullptr, *end_l_ = nullptr, *end_r_ = nullptr, *ac_l_ = nullptr, *ac_r_ = nullptr;
+    const Anim *sheet_ = nullptr, *week_ = nullptr;
+    const Anim *ink_ = nullptr, *paper_ = nullptr, *mark_ = nullptr, *swell_ = nullptr, *flash_ = nullptr;
+    const Anim *mail_in_ = nullptr, *mail_out_ = nullptr, *grow_[3] = {}, *shrink_[3] = {};
+    Btn cal_b_, add_b_, wii_b_, calback_, addback_, arw_l_, arw_r_;
+    Play scroll_p_, change_p_, back_p_, loop_p_, endl_p_, endr_p_, acl_p_, acr_p_, sheet_p_, mail_p_, grow_p_[3], place_p_[42], flash_p_;
+    Mtx sheet_at_;                                    // where the current sheet's places were last drawn
+    Mode mode_ = kDay;
+    int t_ = 0;                                       // frames since the mode began
+    int day_ = 0;                                     // the day shown, counted from today
+    int month_ = 0;                                   // the calendar's month, counted from January of year 0
+    int turning_ = 0, turning_month_ = 0, pressed_place_ = -1;
+    bool arrows_shown_ = false, over_[kTargets] = {};
+};
+
+}  // namespace mnw

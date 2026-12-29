@@ -1,0 +1,416 @@
+#include "board_screen.h"
+
+#include <algorithm>
+
+namespace mnw {
+
+namespace {
+const char* const kBtn = "my_IplTop_e";
+// The button's own animation and the board's way to the next screen start on the same frame.
+constexpr int kOpened = 38;                           // frames until the board answers
+constexpr int kArrowsIn = 20;                         // the arrows start in while the bar is still turning
+constexpr int kArrowsBack = 26;                       // the channels' arrows return
+constexpr int kSheetLater = 6;                        // coming back, the channels start this much after the button
+constexpr int kClosed = 40;
+// Coming back to the day, the parts do not all move at once; measured in the real one.
+constexpr int kBackdropOut = 20, kCardsBackdropOut = 22;  // the striped sheet lifts
+constexpr int kCardsLeave = 2, kBarBack = 8;              // after "Back" below the three cards
+constexpr int kCardsArrows = 22, kCardsDone = 48;
+constexpr int kCalendarLater = 1;
+constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
+
+// Days since 1 March of year 0, and back again.
+long day_number(int y, int m, int d) {
+    y -= m <= 2;
+    const long era = y / 400, yoe = y - era * 400;
+    const long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy;
+}
+Clock date_of(long n) {
+    const long era = n / 146097, doe = n - era * 146097;
+    const long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    Clock c;
+    c.day = (int)(doy - (153 * mp + 2) / 5 + 1);
+    c.month = (int)(mp < 10 ? mp + 3 : mp - 9);
+    c.year = (int)(yoe + era * 400) + (c.month <= 2);
+    c.weekday = (int)((n + 3) % 7);                   // 0 is Sunday
+    return c;
+}
+long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
+}  // namespace
+
+BoardScreen::BoardScreen(Shared& s) : s_(s) {}
+
+void BoardScreen::load() {
+    if (bar_) return;
+    const Arc board = s_.files.layout("board"), buttons = s_.files.layout("cmnBtn"), calendar = s_.files.layout("calendar"), choice = s_.files.layout("mladsel");
+    auto make = [&](const Arc& a, const char* name) { return std::unique_ptr<Layout>(new Layout(a, name, s_.files.fonts)); };
+    std::unique_ptr<Layout> bar = make(board, "my_IplTop_c");
+    btn_ = make(buttons, kBtn);
+    back_ = make(board, "my_BbsMask_a");
+    cal_ = make(calendar, "my_IplTop_g");
+    place_ = make(calendar, "my_IplTop_f");
+    mail_ = make(choice, "my_Mail_a");
+    balloons_.reset(new Balloons(s_));
+
+    scroll_ = bar->anim_only("my_IplTop_c", {"N_TopBack"});
+    change_ = btn_->anim(kBtn, "G_SeenChange");
+    mail_new_ = btn_->anim(kBtn, "G_BbsSignal");
+    back_in_ = back_->anim("my_BbsMask_a_MaskIn");
+    back_out_ = back_->anim("my_BbsMask_a_MaskOut");
+    loop_ = btn_->anim(kBtn, "G_ArwRoop");
+    end_l_ = btn_->anim(kBtn, "G_ArwL_End"); end_r_ = btn_->anim(kBtn, "G_ArwR_End");
+    ac_l_ = btn_->anim(kBtn, "G_ArwL_Ac"); ac_r_ = btn_->anim(kBtn, "G_ArwR_Ac");
+    cal_b_ = {btn_->anim(kBtn, "G_Cal"), Play(), 1900, 1906, 1930, 1938, 2000, 2020};
+    add_b_ = {btn_->anim(kBtn, "G_Add"), Play(), 3900, 3906, 3930, 3938, 4000, 4020};
+    wii_b_ = {btn_->anim(kBtn, "G_Ch"), Play(), 5900, 5906, 5930, 5938, 6000, 6020};
+    calback_ = {btn_->anim(kBtn, "G_CalExit"), Play(), 2900, 2906, 2930, 2938, 3000, 3020};
+    addback_ = {btn_->anim(kBtn, "G_AddExit"), Play(), 4900, 4906, 4930, 4938, 5000, 5020};
+    arw_l_ = {btn_->anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
+    arw_r_ = {btn_->anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
+
+    sheet_ = cal_->anim("my_IplTop_g", "G_All");
+    week_ = cal_->anim("my_IplTop_g", "G_Yobi");
+    ink_ = place_->anim_only("my_IplTop_f", {"T_Cal"});
+    paper_ = place_->anim_only("my_IplTop_f", {"W_Cal"});
+    mark_ = place_->anim_only("my_IplTop_f", {"Info_a"});
+    swell_ = place_->anim_only("my_IplTop_f", {"N_CalDay_r"});
+    flash_ = place_->anim_only("my_IplTop_f", {"Cal_Ac"});
+
+    mail_in_ = mail_->anim("my_Mail_a_SelectIn");
+    mail_out_ = mail_->anim("my_Mail_a_SelectOut");
+    static const char* const kPart[3] = {"Mail", "Letter", "Adress"};
+    for (int i = 0; i < 3; i++) {
+        grow_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "FoucusIn", std::string("G_") + kPart[i] + "Foucus");
+        shrink_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "FoucusOut", std::string("G_") + kPart[i] + "Foucus");
+    }
+    if (!scroll_ || !change_ || !sheet_ || !week_ || !ink_ || !paper_ || !swell_ || !mail_in_ || !mail_out_) return;
+
+    btn_->anim(kBtn)->apply(0);
+    change_->apply(1000);
+    for (const auto& g : {std::make_pair("G_Set", 6900), std::make_pair("G_Bbs00", 900)}) if (const Anim* a = btn_->anim(kBtn, g.first)) a->apply((float)g.second);
+    back_in_->apply(0);
+    sheet_->apply(1000);
+    mail_in_->apply(0);
+    btn_->set_text("T_CalExit", s_.files.text(35));
+    for (const char* n : {"N_BtnL_a7", "N_BtnL_a8"}) if (Pane* q = btn_->pane(n)) q->gone = true;      // the address book's button on the right
+    btn_->set_text("T_Add", s_.files.text(35));
+    mail_->set_text("T_Mail", s_.files.text(133));
+    mail_->set_text("T_Adress", s_.files.text(134));
+    for (int d = 0; d < 3; d++) if (Pane* q = cal_->pane(std::string("N_CalPos_") + char('a' + d))) q->hook = [this, d](const Mtx& m, float a) { sheet(d, m, a); };
+    // The week's names, by where they stand on each sheet.
+    static const char* const kNames[3][7] = {
+        {"TextBox_00", "TextBox_01", "TextBox_02", "TextBox_03", "TextBox_04", "TextBox_05", "TextBox_06"},
+        {"TextBox_08", "TextBox_09", "TextBox_10", "TextBox_11", "TextBox_12", "TextBox_13", "TextBox_07"},
+        {"TextBox_16", "TextBox_17", "TextBox_18", "TextBox_19", "TextBox_20", "TextBox_14", "TextBox_15"}};
+    for (int d = 0; d < 3; d++) for (int c = 0; c < 7; c++) cal_->set_text(kNames[d][c], s_.files.text(110 + (monday_first() ? c : (c + 6) % 7)));
+    week_->apply(monday_first() ? 1.0f : 0.0f);
+    bar_ = std::move(bar);
+}
+
+bool BoardScreen::open(MainScreen& main) {
+    try { load(); } catch (const Error&) { bar_.reset(); }
+    if (!bar_) return false;
+    main_ = &main;
+    day_ = 0;
+    turning_ = turning_month_ = 0;
+    pressed_place_ = -1;
+    arrows_shown_ = false;
+    std::fill_n(over_, (int)kTargets, false);
+    balloons_->clear();
+    scroll_p_ = back_p_ = acl_p_ = acr_p_ = sheet_p_ = mail_p_ = flash_p_ = Play();
+    for (Play& p : grow_p_) p = Play();
+    for (Play& p : place_p_) p = Play();
+    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &arw_l_, &arw_r_}) b->p.start(b->a, b->on0, b->on0);
+    loop_p_.start(loop_, 10000, 10055, true);
+    endl_p_.start(end_l_, 10110, 10110); endr_p_.start(end_r_, 10160, 10160);
+    bar_->at("N_TopBack").srt[Pane::X] = 0;
+    set_dates();
+    enter(kOpening);
+    change_p_.start(change_, 1000, 1028);
+    main_->leave_for_board();
+    return true;
+}
+
+void BoardScreen::enter(Mode mode) { mode_ = mode; t_ = 0; }
+
+void BoardScreen::set_dates() {
+    const long today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
+    static const char* const kPanes[3] = {"T_Day_a", "T_Day_b", "T_Day_c"};
+    for (int i = 0; i < 3; i++) bar_->set_text(kPanes[i], main_->date_text(date_of(today + day_ + i - 1)));
+}
+
+int BoardScreen::first_column(long first) const { return (date_of(first).weekday + (monday_first() ? 6 : 0)) % 7; }
+
+void BoardScreen::set_months() {
+    static const char* const kPanes[3] = {"T_CalMonth_a", "T_CalMonth_b", "T_CalMonth_c"};
+    for (int d = 0; d < 3; d++) {
+        const int m = month_ + d - 1, year = m / 12;
+        const std::string name = s_.files.text(118 + m % 12);
+        cal_->set_text(kPanes[d], s_.set.region == 0 ? fmt("%d年%s", year, name.c_str()) : s_.set.region == 4 ? fmt("%d년 %s", year, name.c_str()) : fmt("%s %d", name.c_str(), year));
+    }
+}
+
+void BoardScreen::arrows(bool shown) {
+    if (shown == arrows_shown_) return;
+    arrows_shown_ = shown;
+    endl_p_.start(end_l_, shown ? 10150 : 10100, shown ? 10160 : 10110);
+    endr_p_.start(end_r_, shown ? 10150 : 10100, shown ? 10160 : 10110);
+}
+
+BoardScreen::Btn* BoardScreen::button(int t) {
+    return t == kCal ? &cal_b_ : t == kAdd ? &add_b_ : t == kWii ? &wii_b_ : t == kCalBack ? &calback_ : t == kAddBack ? &addback_ : t == kArwL ? &arw_l_ : t == kArwR ? &arw_r_ : nullptr;
+}
+
+bool BoardScreen::under(int t, const Pointer& p) {
+    const bool day = mode_ == kDay, cal = mode_ == kCalendar, choice = mode_ == kChooser;
+    const char* pane = nullptr;
+    switch (t) {
+    case kCal: if (day) pane = "B_Cal"; break;
+    case kAdd: if (day) pane = "B_Add"; break;
+    case kWii: if (day) pane = "B_Ch"; break;
+    case kArwL: if (day || cal) pane = "B_ArwL"; break;
+    case kArwR: if (day || cal) pane = "B_ArwR"; break;
+    case kCalBack: if (cal) pane = "B_CalExit"; break;
+    case kAddBack: if (choice) pane = "B_AddExit"; break;
+    case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
+    case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
+    case kAddress: return choice && mail_->hit("B_AdressIn", p.x, p.y, s_.proj);
+    default: {
+        if (!cal) return false;
+        const int i = t - kPlace0;
+        const long first = month_start(month_);
+        const int at = i - first_column(first);
+        if (at < 0 || at >= (int)(month_start(month_ + 1) - first)) return false;      // another month's day
+        if (under(kArwL, p) || under(kArwR, p) || under(kCalBack, p)) return false;    // those lie over the sheet
+        return place_->hit("B_Cal", p.x, p.y, s_.proj, sheet_at_ * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)));
+    }
+    }
+    return pane && btn_->hit(pane, p.x, p.y, s_.proj);
+}
+
+void BoardScreen::focus(int t, bool on) {
+    over_[t] = on;
+    if (on) s_.play(t >= kPlace0 ? "WIPL_SE_DATE_FOCUS" : "WIPL_SE_BT_TARGETTING");
+    if (t >= kPlace0) { place_p_[t - kPlace0].start(swell_, on ? 0 : 10, on ? 6 : 18); return; }
+    if (t >= kMemo) { grow_p_[t - kMemo].once(on ? grow_[t - kMemo] : shrink_[t - kMemo]); return; }
+    Btn& b = *button(t);
+    b.p.start(b.a, on ? b.on0 : b.off0, on ? b.on1 : b.off1);
+}
+
+void BoardScreen::turn_day(int dir) {
+    if (turning_) return;
+    turning_ = dir;
+    s_.play("WIPL_SE_BT_PUSH");
+    if (dir < 0) scroll_p_.start(scroll_, 0, 20); else scroll_p_.start(scroll_, 30, 50);
+}
+
+void BoardScreen::turn_month(int dir) {
+    if (turning_month_) return;
+    turning_month_ = dir;
+    s_.play("WIPL_SE_CALENDAR_SCROLL");
+    if (dir > 0) sheet_p_.start(sheet_, 2000, 2030); else sheet_p_.start(sheet_, 3000, 3030);
+}
+
+void BoardScreen::press(int t) {
+    balloons_->drop();
+    if (t >= kPlace0) {                               // a day: the board turns to it
+        const long first = month_start(month_), today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
+        day_ = (int)(first + t - kPlace0 - first_column(first) - today);
+        set_dates();
+        pressed_place_ = t - kPlace0;
+        s_.play("WIPL_SE_DATE_SELECT");
+        flash_p_.start(flash_, 50, 77);
+        enter(kFromCalendar);
+        return;
+    }
+    if (t >= kMemo) return;                           // writing and the address book are not there yet
+    Btn& b = *button(t);
+    b.p.start(b.a, b.press0, b.press1);
+    over_[t] = false;                                 // leaving it must not undo the press
+    s_.play(t == kCalBack || t == kAddBack ? "WIPL_SE_CANCEL" : "WIPL_SE_DECIDE");
+    if (t == kCal) {
+        enter(kToCalendar);
+        change_p_.start(change_, 2000, 2039);
+        back_p_.once(back_in_);                       // the striped sheet fades in behind
+        const long n = day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_;
+        month_ = date_of(n).year * 12 + date_of(n).month - 1;
+        set_months();
+    } else if (t == kAdd) {
+        enter(kToChooser);
+        change_p_.start(change_, 4000, 4039);
+        mail_in_->apply(0);                           // the three start a frame behind the bar, above the screen
+    } else if (t == kWii) {
+        enter(kClosing);
+        change_p_.start(change_, 6000, 6028);
+        if (day_) {                                   // and the date goes back to today
+            bar_->set_text(day_ > 0 ? "T_Day_a" : "T_Day_c", main_->date_text(s_.clock));
+            turning_ = -day_;
+            if (day_ > 0) scroll_p_.start(scroll_, 0, 20); else scroll_p_.start(scroll_, 30, 50);
+        }
+    } else if (t == kCalBack) {
+        enter(kFromCalendar);
+        change_p_.start(change_, 3000, 3039);
+        sheet_p_.start(sheet_, 4000, 4020);
+    } else if (t == kAddBack) {
+        enter(kFromChooser);
+    }
+}
+
+bool BoardScreen::step(bool input) {
+    for (Play* p : {&scroll_p_, &change_p_, &back_p_, &loop_p_, &endl_p_, &endr_p_, &acl_p_, &acr_p_, &sheet_p_, &mail_p_, &flash_p_,
+                    &cal_b_.p, &add_b_.p, &wii_b_.p, &calback_.p, &addback_.p, &arw_l_.p, &arw_r_.p}) p->next();
+    for (Play& p : grow_p_) p.next();
+    for (Play& p : place_p_) p.next();
+    balloons_->step();
+    t_++;
+
+    if (turning_ && scroll_p_.done()) {
+        day_ += turning_;
+        turning_ = 0;
+        scroll_p_ = Play();
+        bar_->at("N_TopBack").srt[Pane::X] = 0;
+        set_dates();
+    }
+    if (turning_month_ && sheet_p_.done()) {
+        month_ += turning_month_;
+        turning_month_ = 0;
+        sheet_p_.start(sheet_, 1040, 1040);
+        set_months();
+    }
+
+    switch (mode_) {
+    case kOpening:
+        if (t_ == kArrowsIn) arrows(true);
+        if (t_ == kOpened) enter(kDay);
+        break;
+    case kClosing:
+        if (t_ == 1) arrows(false);
+        if (t_ == kSheetLater) {
+            main_->come_back_from_board();
+        }
+        if (t_ == kArrowsBack) main_->come_back();
+        if (t_ >= kClosed) return true;
+        break;
+    case kToCalendar:
+        if (t_ == 1) arrows(false);
+        if (t_ == kCalendarLater) sheet_p_.start(sheet_, 1000, 1040);
+        if (t_ == kCalendarUp) { enter(kCalendar); arrows(true); }
+        break;
+    case kFromCalendar:
+        if (t_ == 1) arrows(false);
+        if (pressed_place_ >= 0 && t_ == 20) {        // the day has flashed: now as if "Back" had been pressed
+            change_p_.start(change_, 3000, 3039);
+            sheet_p_.start(sheet_, 4000, 4020);
+            pressed_place_ = -1;
+            t_ = 0;
+        }
+        if (pressed_place_ >= 0) break;
+        if (t_ == kBackdropOut) back_p_.once(back_out_);
+        if (t_ == kArrowsIn) arrows(true);
+        if (t_ == kCalendarUp) enter(kDay);
+        break;
+    case kToChooser:
+        if (t_ == 1) { arrows(false); back_p_.once(back_in_); mail_p_.once(mail_in_); }
+        if (t_ == kChooserUp) enter(kChooser);
+        break;
+    case kFromChooser:
+        if (t_ == kCardsLeave) mail_p_.once(mail_out_);
+        if (t_ == kBarBack) change_p_.start(change_, 5000, 5041);
+        if (t_ == kCardsBackdropOut) back_p_.once(back_out_);
+        if (t_ == kCardsArrows) arrows(true);
+        if (t_ == kCardsDone) enter(kDay);
+        break;
+    default: break;
+    }
+
+    bool now[kTargets] = {};
+    if (input && !turning_ && !turning_month_) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
+    for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
+    if (now[kCal]) balloons_->point(s_.files.text(17), {-232, -105});
+    else if (now[kAdd]) balloons_->point(s_.files.text(18), {-159, -105});
+    else if (now[kWii]) balloons_->point(s_.files.text(16), {233, -106});
+    else balloons_->drop();
+
+    if (!input || turning_ || turning_month_) return false;
+    const bool day = mode_ == kDay, cal = mode_ == kCalendar;
+    if (day || cal) {
+        const bool left = s_.pressed(kA, [&](const Pointer& p) { return under(kArwL, p); });
+        const bool right = s_.pressed(kA, [&](const Pointer& p) { return under(kArwR, p); });
+        const int d = left ? -1 : right ? 1 : (s_.down() & kPrev) ? -1 : (s_.down() & kNext) ? 1 : 0;
+        if (d) {
+            if (left) acl_p_.start(ac_l_, 10700, 10726);
+            if (right) acr_p_.start(ac_r_, 10700, 10726);
+            if (day) turn_day(d); else turn_month(d);
+            return false;
+        }
+    }
+    for (int t = 0; t < kTargets; t++)
+        if (t != kArwL && t != kArwR && s_.pressed(kA, [&](const Pointer& p) { return under(t, p); })) { press(t); break; }
+    return false;
+}
+
+void BoardScreen::sheet(int which, const Mtx& m, float alpha) {
+    const int month = month_ + which - 1;
+    const long first = month_start(month), today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
+    const int col = first_column(first);
+    if (which == 1) sheet_at_ = m;
+    int up = -1;                                      // the place pointed at goes on top
+    // Five weeks, or the sixth a long month runs into.
+    const int places = 7 * std::max(5, (col + (int)(month_start(month + 1) - first) + 6) / 7);
+    for (int k = 0; k <= places; k++) {
+        const int i = k < places ? k : up;
+        if (i < 0) break;
+        const bool pointed = which == 1 && (over_[kPlace0 + i] || pressed_place_ == i);
+        if (pointed && k < places) { up = i; continue; }
+        const long n = first + i - col;
+        const Clock d = date_of(n);
+        const bool mine = d.month == month % 12 + 1;
+        ink_->apply(!mine ? 3.0f : d.weekday == 6 ? 1.0f : d.weekday == 0 ? 2.0f : 0.0f);
+        paper_->apply(!mine ? 3.0f : n == today ? 1.0f : 0.0f);
+        if (mark_) mark_->apply(0);
+        if (which == 1 && place_p_[i].a) place_p_[i].apply(); else swell_->apply(0);
+        if (flash_) { if (which == 1 && pressed_place_ == i) flash_p_.apply(); else flash_->apply(50); }
+        place_->set_text("T_Cal", fmt("%d", d.day));
+        place_->draw(s_.proj, m * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)), alpha);
+        if (k == places) break;
+    }
+}
+
+void BoardScreen::draw() {
+    const Projection& p = s_.proj;
+    scroll_p_.apply();
+    bar_->draw(p);
+    if (back_p_.a) { back_p_.apply(); back_->draw(p); }
+
+    const bool calendar = mode_ == kCalendar || (mode_ == kToCalendar && t_ >= kCalendarLater) || mode_ == kFromCalendar;
+    if (calendar) { sheet_p_.apply(); cal_->draw(p); }
+    if (mode_ == kChooser || mode_ == kToChooser || (mode_ == kFromChooser && !mail_p_.done())) {
+        mail_p_.apply();
+        for (const Play& g : grow_p_) g.apply();
+        mail_->draw(p);
+    }
+
+    change_p_.apply();
+    if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
+    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_}) b->p.apply();
+    for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(false);
+    for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(true);
+    btn_->draw(p);
+
+    // The channels, while they slide away or back, and their arrows leaving or coming.
+    if (mode_ == kOpening || (mode_ == kClosing && t_ >= kSheetLater)) { main_->draw_sheet(); main_->draw_arrows(); }
+
+    for (Play* q : {&loop_p_, &endl_p_, &endr_p_, &arw_l_.p, &arw_r_.p, &acl_p_, &acr_p_}) q->apply();
+    for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(arrows_shown_ || !endl_p_.done());
+    for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(false);
+    std::vector<std::pair<Pane*, float>> rest;        // the rest of the bar is not drawn twice
+    for (int i = 3; i <= 8; i++) if (Pane* q = btn_->pane(fmt("N_BtnL_a%d", i))) { rest.push_back({q, q->vis}); q->vis = 0; }
+    btn_->draw(p);
+    for (auto& r : rest) r.first->vis = r.second;
+    balloons_->draw();
+    if (mode_ == kOpening) main_->draw_balloons();     // the Message Board button's name, fading
+}
+
+}  // namespace mnw

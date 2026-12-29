@@ -30,6 +30,8 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     arw_l_ = {btn_.anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
     arw_r_ = {btn_.anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
     sd_in_ = sd_.anim("mn_Sdcard_Btn_BtnL_In"); sd_over_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOver"); sd_out_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOut"); sd_on_ = sd_.anim("mn_Sdcard_Btn_BtnL_On");
+    sd_hide_ = sd_.anim("mn_Sdcard_Btn_BtnL_Out");
+    lift_a_ = grid_.anim_only("my_IplTop_a", {"N_Ch"});
 
     grid_.anim("my_IplTop_a")->apply(0);
     btn_.anim(kBtn)->apply(0);
@@ -156,8 +158,22 @@ void MainScreen::leave() {
 
 void MainScreen::come_back() { arrows(); }
 
+void MainScreen::leave_for_board() {
+    show_arrows(false, false);
+    lift_.start(lift_a_, 70, 87);
+    sd_p_.once(sd_hide_);
+}
+
+void MainScreen::come_back_from_board() {
+    lift_.start(lift_a_, 100, 117);
+    sd_p_.start(sd_in_, -2, 45);                       // its picture comes a moment after the sheet
+    for (Btn* b : {&set_, &bbs_}) b->p.start(b->a, b->on0, b->on0);
+    for (Play& p : glow_p_) p = Play();
+    std::fill_n(over_, (int)kTargets, false);
+}
+
 MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
-    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
+    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &lift_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p}) p->next();
     for (Play& p : glow_p_) p.next();
     if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
     balloons_.step();
@@ -218,8 +234,7 @@ Mtx MainScreen::tile_at(int slot) const {
 // --- picture ----------------------------------------------------------------------------
 // Today as the console writes it: each kind of console, and each of its languages, has its own way.
 // Read off recordings of the Wii Menu.
-std::string MainScreen::date_text() const {
-    const Clock& c = s_.clock;
+std::string MainScreen::date_text(const Clock& c) const {
     const std::string day = s_.files.text(110 + (c.weekday + 6) % 7);
     const char* const w = day.c_str();
     const int m = c.month, d = c.day, language = s_.set.language;
@@ -270,30 +285,36 @@ void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
 
 void MainScreen::draw(const Mtx& view, const Mtx& bar, bool arrows) {
     const Projection& p = s_.proj;
-    view_ = view;
-    for (const char* n : {"T_Day_a", "T_Day_b", "T_Day_c"}) bar_.set_text(n, date_text());
+    for (const char* n : {"T_Day_a", "T_Day_b", "T_Day_c"}) bar_.set_text(n, date_text(s_.clock));
     bar_.at("N_TopBack").srt[Pane::X] = 0;
+    for (Play* q : {&loop_p_, &end_l_, &end_r_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &ac_l_, &ac_r_}) q->apply();
+
+    // The sheet with the channels casts its shadow on the buttons; only the arrows lie on top.
+    bar_.draw(p, bar);
+    buttons_part(false, bar);
+    draw_sheet(view, bar);
+    if (arrows) buttons_part(true, view);
+}
+
+void MainScreen::draw_sheet(const Mtx& view, const Mtx& bar) {
+    const Projection& p = s_.proj;
+    view_ = view;
     clock_digits();
     clk_p_.apply();
     scroll_.apply();
+    lift_.apply();
     static const char* const kMask[] = {"Picture_04", "Picture_02", "Picture_00", "Picture_01", "Picture_03"};
     for (int d = 0; d < 5; d++) {                     // no holes and edges where there is no page
         bool there = page + d - 2 >= 0 && page + d - 2 < kPages;
         grid_.at(kMask[d]).show(there); grid_.at(fmt("Edge%d", d)).show(there);
     }
-    for (Play* q : {&loop_p_, &end_l_, &end_r_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &ac_l_, &ac_r_}) q->apply();
     sd_.at("N_Btn_On").show(sd_inserted); sd_.at("N_Btn_Off").show(!sd_inserted);
     sd_p_.apply();
-
-    // The sheet with the channels casts its shadow on the buttons; only the arrows lie on top.
-    bar_.draw(p, bar);
-    buttons_part(false, bar);
     sd_.draw(p, bar);
     disc_alpha_ = 0;
     grid_.draw(p, view);
     for (int i = 0; i < kPerPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_.draw(p, view * tile_at(page * kPerPage + i)); }
     if (disc_alpha_ > 0) disc_.draw_beside(p, disc_at_, disc_alpha_);
-    if (arrows) buttons_part(true, view);
 }
 
 // The layout with the two round buttons also holds the arrows: draws the one or the other.

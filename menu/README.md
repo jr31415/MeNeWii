@@ -10,7 +10,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 |---|---|
 | Health and safety notice (checked in 4:3 only) | Updating the system from a disc |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
-| Opening a channel, going back, starting it | Moving channels, Data Management, Message Board |
+| Opening a channel, going back, starting it | Moving channels, Data Management |
 | Going on to the next or previous one with the arrows or - and + | What "Wii Menu" in the HOME Menu shows on the way back (the menu starts over without the console's loading screen) |
 | HOME Menu: over every screen, with Close, "Wii Menu" and Wii Remote Settings (speaker volume and rumble, saved where the console keeps them; Reconnect); compared with the real one in Dolphin (reconnecting remotes, and the battery bars, have not been tried on a real console; a remote's speaker is not used) | |
 | SD Card Menu: its button, the empty pages and the arrows, the welcome and help pages, "Nothing is inserted" and the loading box; compared with the real one in Dolphin (finding a card in the slot has not been tried on a real console) | Showing and starting the channels saved on the card |
@@ -19,6 +19,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |
+| Message Board: the way there and back, going from day to day, the calendar and the three Create Message cards; compared with the real one in Dolphin (picking a day in the calendar has not been compared) | Messages and Today's Play History on a day, writing a memo or a letter, the Address Book |
 
 With Screen Burn-in Reduction on, the picture is dimmed after five minutes in which nothing is pressed or moved, by the message to IOS that the Wii Menu sends (its program was read for this; it has not been seen on a real console, and Dolphin does not show it).
 

@@ -32,6 +32,10 @@ public:
     void draw_balloons() { balloons_.draw(); }
     void leave();                                     // a channel was chosen: name tag and glow go, the arrows slide out
     void come_back();                                 // the camera is back: the arrows slide in
+    void leave_for_board();                           // the sheet slides up and off, the arrows slide out
+    void come_back_from_board();                      // ... and it slides down again
+    void draw_sheet(const Mtx& view = Mtx(), const Mtx& bar = Mtx());   // the channels and the SD Card button, without what lies under
+    std::string date_text(const Clock& day) const;    // a day as this console writes it
     void show_arrows(bool left, bool right);          // slides the ones that change in or out
     int neighbour(int slot, int dir) const;           // the next place that way with something in it, round all the pages
     void choose(int slot) { chosen = slot; page = slot / kPerPage; }   // the menu will be there when it comes back
@@ -51,7 +55,6 @@ private:
     int arrow_pressed();                              // -1 left, 1 right, 0 neither
     void arrows();                                    // those the page has
     void buttons_part(bool arrows, const Mtx& view);
-    std::string date_text() const;
     void clock_digits();
 
     Shared& s_;
@@ -62,9 +65,9 @@ private:
     Mtx disc_at_;                                     // where the disc's tile was drawn
     float disc_alpha_ = 0;                            // 0: it was not
     const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_;
-    const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_;
+    const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_, *sd_hide_, *lift_a_;
     Btn set_, bbs_, arw_l_, arw_r_;
-    Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_;
+    Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_, lift_;
     Play glow_p_[kPerPage];
     Mtx view_;                                        // of the draw() under way
     bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true, left_ = false;

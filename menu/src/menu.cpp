@@ -52,6 +52,7 @@ void Menu::load() {
     options_.reset(new OptionsScreen(s_));
     settings_.reset(new SettingsScreen(s_, music_));
     sd_.reset(new SdScreen(s_));
+    board_.reset(new BoardScreen(s_));
     loaded_ = true;
 }
 
@@ -62,6 +63,7 @@ void Menu::reword() {
     s_.files.set_language(language_);
     home_->forget();
     sd_->forget();
+    board_->forget();
     std::vector<Slot> fresh = load_slots(s_);
     for (int k = 0; k < kSlots; k++) {
         fresh[k].noise = slots[k].noise;
@@ -87,6 +89,7 @@ void Menu::reshape() {
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
     sd_->forget();
+    board_->forget();
 }
 
 // A disc's banner is read beside the picture; then it shows in the Disc Channel's place.
@@ -195,6 +198,10 @@ void Menu::step() {
         return;                                       // as at the start: the screen moves from the next frame
     }
     if (screen_ == kGrid) grid_step(clear);
+    else if (screen_ == kBoard) {
+        main->step(false);                            // the clock and the channels' pictures go on
+        if (board_->step(clear)) screen_ = kGrid;
+    }
     else if (screen_ == kSd) {
         if (sd_->step(clear) && !switching_) go(kGrid, 10);
     } else if (screen_ == kSettings) {
@@ -270,6 +277,7 @@ void Menu::grid_step(bool input) {
         channel->open(s, main->chosen);
     } else if (choice == MainScreen::kOptions) go(kOptions, 6);
     else if (choice == MainScreen::kSdMenu) go(kSd, 10);
+    else if (choice == MainScreen::kBoard && board_->open(*main)) screen_ = kBoard;
 }
 
 void Menu::draw() {
@@ -278,6 +286,7 @@ void Menu::draw() {
     if (!loaded_ || !fade_.len) return;
     if (screen_ == kOptions) options_->draw();
     else if (screen_ == kSd) sd_->draw();
+    else if (screen_ == kBoard) board_->draw();
     // The pages come out of the dark as the square of what everything else does.
     else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();
