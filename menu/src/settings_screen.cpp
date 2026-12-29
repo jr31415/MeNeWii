@@ -58,7 +58,7 @@ u32 grey(float light, float alpha = 1) {
 }
 }  // namespace
 
-SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music), keyboard_(s), dialog_(s) {}
+SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music), keyboard_(s), dialog_(s), pin_window_(s) {}
 
 // The pages are in an archive of the menu's, one per region, with a folder for each language.
 bool SettingsScreen::start_page(std::string& archive, std::string& page) {
@@ -417,6 +417,15 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         }
         if (id == 23) read_parental();
         if (id == 25) parental_.restrict = console_parental_.restrict;
+        // What Parental Controls guards (77: the country, 78: WiiConnect24, 29: the rest). The page
+        // waits while funcResult is 0; 1 lets it go on and 2 keeps it where it is.
+        if (id == 29 || id == 77 || id == 78) {
+            values_["funcResult"] = js::Value(1);
+            if (console_parental_.on && console_parental_.pin.size() == Parental::kPinDigits) {
+                pin_window_.open();
+                if (pin_window_.active()) values_["funcResult"] = js::Value(0);
+            }
+        }
         if (id == 82 && a && music_) { a->stop(music_, 20); music_ = 0; }
         if (id == 81 && a && !music_) music_ = a->play("WIPL_BGM_MENU");
         if (id == 81) { values_["soundId"] = saved_["soundId"]; apply_sound_mode(); }
@@ -492,7 +501,7 @@ void SettingsScreen::input() {
     browser_->pointer(p.on && !hides_pointer(), page_x(p.x), p.y);
     turned();
     if (holding_ >= 0 && !(s_.ptr[holding_].held & kA)) { browser_->release(); holding_ = -1; }
-    for (int i = 0; i < kPads && turn_ < 0 && !leaving_ && !keyboard_.active() && !dialog_.active(); i++) {
+    for (int i = 0; i < kPads && turn_ < 0 && !leaving_ && !keyboard_.active() && !dialog_.active() && !pin_window_.active(); i++) {
         const Pointer& q = s_.ptr[i];
         if ((q.down & kA) && q.on && camera_ < 0) {
             pointer_ = i;
@@ -512,13 +521,36 @@ bool SettingsScreen::step(bool input_on) {
     browser_->step(s_.frame_ms);
     turned();
     // The keyboard and the pop-up take over from the page, from the frame after they are asked for.
-    const bool typing = keyboard_.active(), asking = dialog_.active();
-    if (typing && keyboard_.step(input_on) && keyboard_.confirmed()) {
-        typed_[editing_] = keyboard_.text();
-        browser_->set_field(typed_[editing_]);
+    const bool typing = keyboard_.active(), asking = dialog_.active(), guarded = pin_window_.active();
+    if (typing) {
+        const bool gone = keyboard_.step(input_on);
+        if (guarded) {                                // the PIN is in its window as the keypad leaves
+            if (keyboard_.confirmed()) pin_window_.set_pin(keyboard_.text());
+        } else if (gone && keyboard_.confirmed()) {
+            typed_[editing_] = keyboard_.text();
+            browser_->set_field(typed_[editing_]);
+        }
     }
     // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
-    if (asking && dialog_.step(input_on) && dialog_.chosen() >= 0 && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+    if (asking && dialog_.step(input_on)) {
+        // What was said about a PIN has gone: then its window goes too, or starts again.
+        if (guarded) { if (pin_right_) pin_window_.leave(); else pin_window_.clear(); }
+        else if (dialog_.chosen() >= 0 && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+    }
+    if (guarded) switch (pin_window_.step(input_on && !typing && !asking)) {
+        case PinWindow::kField:
+            keyboard_.open({"", s_.files.text(345), Parental::kPinDigits, true, false, true});             // always empty
+            break;
+        case PinWindow::kQuit: values_["funcResult"] = js::Value(2); break;
+        case PinWindow::kOk:
+            pin_right_ = pin_window_.pin() == console_parental_.pin;
+            if (pin_right_) {                         // the page goes on behind the notice
+                dialog_.notice(s_.files.text(330), kShortNotice);
+                values_["funcResult"] = js::Value(1);
+            } else dialog_.open(s_.files.text(331), s_.files.text(46));
+            break;
+        case PinWindow::kNone: break;
+    }
     if (input_on && !asking) camera();
     if (reshape_ >= 0) reshape();
     else if (turn_ >= 0) {
@@ -527,7 +559,7 @@ bool SettingsScreen::step(bool input_on) {
             hold_ = turning_ ? kAfterSlide : kAfterCross;
         }
     } else if (hold_) hold_--;
-    else if (input_on && !leaving_ && !typing && !asking) input();
+    else if (input_on && !leaving_ && !typing && !asking && !guarded) input();
     sound(se_);
     se_ = 0;
     show();
@@ -560,6 +592,7 @@ void SettingsScreen::draw(float light) {
         page(now_, 0, grey(1, (float)k / kCross));
     }
     draw_camera(light);
+    pin_window_.draw();
     if (keyboard_.active()) keyboard_.draw();
     dialog_.draw();
     if (reshape_ > kDarken) {

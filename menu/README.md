@@ -8,12 +8,12 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 
 | Works | Missing |
 |---|---|
-| Health and safety notice (checked in 4:3 only) | Enforcing Parental Controls (nothing is locked yet: channels, discs, or the settings that ask for the PIN on the Wii Menu), and updating the system from a disc |
+| Health and safety notice (checked in 4:3 only) | Enforcing Parental Controls on channels and discs (neither is locked yet), and updating the system from a disc |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
 | Opening a channel, going back, starting it | HOME Menu (HOME only quits) |
 | Going on to the next or previous one with the arrows or - and + | Moving channels, Data Management, Message Board, SD Card Menu |
 | Disc Channel: Wii and GameCube discs, shown and started (in Dolphin only so far) | Noting what was played, for the Message Board |
-| Wii Settings (in part): the pages, the on-screen keyboard and number pad (a USB keyboard types into them too, not yet tried with one); nickname, date and time, sound, screen position, 4:3 or 16:9, the sensor bar's sensitivity (with the camera view; on the console a new level takes hold once the remote reconnects) Parental Controls set, changed and cleared, and saved where the Wii Menu keeps them; some other settings saved | The rest of Wii Settings, Internet among them; the forgotten-PIN master key; the keyboard's word suggestions |
+| Wii Settings (in part): the pages, the on-screen keyboard and number pad (a USB keyboard types into them too, not yet tried with one); nickname, date and time, sound, screen position, 4:3 or 16:9, the sensor bar's sensitivity (with the camera view; on the console a new level takes hold once the remote reconnects) Parental Controls set, changed and cleared, and saved where the Wii Menu keeps them, with the PIN then asked for before Internet, WiiConnect24, Country and the other settings it guards; some other settings saved | The rest of Wii Settings, Internet among them; the forgotten-PIN master key; the keyboard's word suggestions |
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |

@@ -109,6 +109,7 @@ void Keyboard::light(Button& b, bool on) {
 void Keyboard::open(const Field& f) {
     if (!load()) return;
     two_lines_ = f.two_lines;
+    masked_ = f.masked;
     box_ = (two_lines_ ? two_line_ : one_line_).get();
     line_ = utf8_chars(f.text);
     max_ = f.max;
@@ -184,16 +185,17 @@ void Keyboard::show_text() {
     line_width_ = 0;
     for (size_t i = 0; i < line_.size(); i++) {
         if (tap_key_ >= 0 && i + 1 == line_.size()) break;          // the letter under way is drawn in its own colour
+        const u32 letter = masked_ ? (u32)'*' : line_[i];
         std::string longer = line;
-        put_utf8(longer, line_[i]);
+        put_utf8(longer, letter);
         box_->set_text("T_2l_TextBox", longer);
         if (two_lines_ && !line.empty() && box_->text_width("T_2l_TextBox") > box_->at("T_2l_TextBox").srt[Pane::W]) {
             s += '\n';
             row_++;
             longer.clear();
-            put_utf8(longer, line_[i]);
+            put_utf8(longer, letter);
         }
-        put_utf8(s, line_[i]);
+        put_utf8(s, letter);
         line = longer;
     }
     box_->set_text("T_2l_TextBox", line);

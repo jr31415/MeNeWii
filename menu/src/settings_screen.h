@@ -5,6 +5,7 @@
 #include "dialog.h"
 #include "keyboard.h"
 #include "parental.h"
+#include "pin_window.h"
 #include "sysconf.h"
 #include "web/browser.h"
 
@@ -69,6 +70,8 @@ private:
     bool leaving_ = false;
     Keyboard keyboard_;
     Dialog dialog_;
+    PinWindow pin_window_;                                       // in front of what Parental Controls guards
+    bool pin_right_ = false;                                     // the PIN just given to it was the console's
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
     std::string pin_;                                            // a new PIN, until it has been entered again
