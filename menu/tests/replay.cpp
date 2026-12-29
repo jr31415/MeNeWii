@@ -5,7 +5,8 @@
 // (frame, button) with the frames in which the real menu reacted. A line "frame loaded" there says
 // when the console had read a channel it was opening; without one it takes no time. Lines
 // "frame disc wii <opening.bnr>", "frame disc gc", "frame disc bad" and "frame disc none" say what the
-// drive holds from then on. Lists the sounds that start,
+// drive holds from then on. "frame second" names a frame in which an even second of the clock
+// began (the clock's colon blinks by it). Lists the sounds that start,
 // with their frames; the out folder also gets the sound, sound.raw (16 bits, stereo, 32000 Hz),
 // from the first frame of the main screen on.
 #include <cmath>
@@ -27,11 +28,12 @@ int main(int argc, char** argv) {
     std::map<int, u32> press;
     std::set<int> loaded;                             // frames in which the console had finished reading
     std::map<int, DiscInfo> discs;
-    int start = 404;
+    int start = 404, second = 0;
     { std::ifstream f(rec + "/track.txt"); int n; float x, y, e; while (f >> n >> x >> y >> e) track[n] = {x, y}; }
     { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) {
         std::istringstream s(l); int n; std::string b; s >> n >> b;
         if (b == "start") start = n;
+        else if (b == "second") second = n;
         else if (b == "loaded") loaded.insert(n);
         else if (b == "disc") {
             std::string what, file; s >> what >> file;
@@ -66,6 +68,7 @@ int main(int argc, char** argv) {
         if (p.on) { p.x = t->second.first + 24; p.y = t->second.second + 18; }
         p.down = press.count(n) ? press[n] : 0;
         if (discs.count(n)) sh.disc = discs[n];
+        if (second) sh.clock.second = ((int)std::floor((n - second + 0.5) * 1001 / 60000.0) % 60 + 60) % 60;
         if (reading && loaded.count(n)) { reading(); reading = nullptr; }
         menu.step();
         for (updates += 1001 / 60.0 / 3; updates >= 1; updates--) { sound.resize(sound.size() + kMixFrame * 2); menu.sounds->render(&sound[sound.size() - kMixFrame * 2]); }

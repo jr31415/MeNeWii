@@ -13,13 +13,19 @@ constexpr int kSlideIn = 0, kSlideOut = 0;            // frames from there until
 DiscTile::DiscTile(Shared& s)
     : turning_(std::make_shared<Picture>(s.files.layout("diskThum"), "my_DiskCh_b", s.set.language, s.files.fonts)),
       gc_(s.files.layout("diskThum"), "my_GCIcon_a", s.files.fonts), side_(s.files.layout("diskThum"), "my_DiskCh_In", s.files.fonts) {
-    turning_->seek(5);                                // it has been turning since the screen was set up
-    gc_t_ = 3;                                        // and the GameCube's background has been moving
+    restart();
     gc_loop_ = gc_.anim("my_GCIcon_a");
     in_ = side_.anim("my_DiskCh_In_DiskIn");
     out_ = side_.anim("my_DiskCh_In_DiskOut");
     gc_.at("N_DiscUpdateIcon").show(false);
     if (s.proj.wide) side_.set_texture("DiskIn", 0, "IplTopMask16x9.tpl");
+}
+
+void DiscTile::restart() {
+    turning_->seek(5);                                // it has been turning since the screen was set up
+    gc_t_ = 3;                                        // and the GameCube's background has been moving
+    if (game_) game_->seek(0);
+    t_ = 1000;
 }
 
 void DiscTile::show(std::shared_ptr<Picture> game) {

@@ -203,7 +203,6 @@ Chosen run() {
         menu.step();
         gfx::frame_begin();
         menu.draw();
-        menu.draw_pointers();
         gfx::frame_end();
     }
     gfx::gx_black(true);

@@ -3,6 +3,7 @@
 #include "channel_screen.h"
 #include "health.h"
 #include "main_screen.h"
+#include "options_screen.h"
 
 namespace mnw {
 
@@ -11,8 +12,7 @@ public:
     explicit Menu(Shared& s, bool health = true);     // health: begin with the health and safety notice
     void load();                                      // the channels and screens; may run beside step() and draw()
     void step();                                      // one frame: acts on the inputs and moves everything on
-    void draw();                                      // the picture, without the pointers
-    void draw_pointers() { if (main && !health_ && !(channel && channel->pointer_hidden())) cursors_->draw(); }
+    void draw();                                      // the picture, pointers and all
     Leave leave = Leave::kNone;                       // set when the menu is done
     u64 title = 0;                                    // the channel to start, when leaving for one
     std::unique_ptr<Sounds> sounds;
@@ -20,6 +20,7 @@ public:
     std::unique_ptr<MainScreen> main;
     std::unique_ptr<ChannelScreen> channel;
 private:
+    enum Screen { kGrid, kOptions };                  // the channels (and one opened over them); Wii Options
     struct ReadDisc {                                 // what the menu has made of the disc in the drive
         DiscInfo::State state = DiscInfo::kEmpty;
         std::shared_ptr<Channel> ch;                  // a Wii game's banner
@@ -27,6 +28,8 @@ private:
         std::atomic<bool> done{false};
     };
     void watch_disc();
+    void go(Screen to, int black);                    // fades out, stays black that long, then fades in
+    void grid_step(bool input);
 
     Shared& s_;
     std::shared_ptr<ReadDisc> read_;
@@ -34,6 +37,10 @@ private:
     std::string disc_id_;
     std::unique_ptr<HealthScreen> health_;
     std::unique_ptr<Cursors> cursors_;
+    std::unique_ptr<OptionsScreen> options_;
+    Screen screen_ = kGrid, next_ = kGrid;
+    bool switching_ = false;                          // on the way from screen_ to next_
+    int wait_ = 0;                                    // frames of black still to come
     Fade fade_;
     int black_ = 0, before_ = 0;                      // frames since the notice went away; since the music began
     int music_ = 0;

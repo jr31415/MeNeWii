@@ -43,6 +43,7 @@ void Menu::load() {
     slots = load_slots(s_);
     main.reset(new MainScreen(s_, slots));
     channel.reset(new ChannelScreen(s_, *main, music_));
+    options_.reset(new OptionsScreen(s_));
     loaded_ = true;
 }
 
@@ -101,10 +102,36 @@ void Menu::step() {
     }
     if (!fade_.len) { fade_.in(20); return; }
     watch_disc();
-    const bool clear = !fade_.busy();
+    const bool clear = !fade_.busy() && !switching_;
     fade_.step();
+    if (switching_ && !fade_.busy() && !fade_.at && wait_-- <= 0) {
+        switching_ = false;
+        screen_ = next_;
+        if (screen_ == kOptions) options_->open();
+        else main->back();
+        fade_.in(20);
+        return;                                       // as at the start: the screen moves from the next frame
+    }
+    if (screen_ == kGrid) grid_step(clear);
+    else {
+        const OptionsScreen::Choice c = options_->step();
+        // Data Management and Wii Settings have no screens of their own yet: they lead back here.
+        if (c == OptionsScreen::kBack) go(kGrid, 19);
+        else if (c != OptionsScreen::kNothing) go(kOptions, 6);
+    }
+}
+
+void Menu::go(Screen to, int black) {
+    next_ = to;
+    wait_ = black;
+    switching_ = true;
+    fade_.out(20);
+}
+
+void Menu::grid_step(bool input) {
+    if (switching_) { main->step(false, false, true); return; }       // as it was, while it fades
     const bool away = channel->active(), shown = channel->shown();
-    const MainScreen::Choice choice = main->step(clear && !away, shown, shown && channel->changing());
+    const MainScreen::Choice choice = main->step(input && !away, shown, shown && channel->changing());
     if (away) {
         const ChannelScreen::Event e = channel->step();
         if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
@@ -117,16 +144,18 @@ void Menu::step() {
     } else if (choice == MainScreen::kOpen) {
         const Slot& s = slots[main->chosen];
         channel->open(s, main->chosen);
-    }
+    } else if (choice == MainScreen::kOptions) go(kOptions, 6);
 }
 
 void Menu::draw() {
     gfx::scene_begin(0xFF);
     if (health_) { if (!black_) health_->draw(); return; }
     if (!loaded_ || !fade_.len) return;
-    if (channel->active()) channel->draw();
+    if (screen_ == kOptions) options_->draw();
+    else if (channel->active()) channel->draw();
     else { main->draw(); main->draw_balloons(); }
-    fade_.draw();
+    if (screen_ != kGrid || !channel->pointer_hidden()) cursors_->draw();
+    fade_.draw();                                     // over the pointers too
 }
 
 }  // namespace mnw

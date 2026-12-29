@@ -12,6 +12,7 @@ public:
     void show(std::shared_ptr<Picture> game);         // a Wii game's picture
     void show_gamecube();
     void clear();                                     // the disc is gone, or cannot be read
+    void restart();                                   // as when the screen is set up
     void step();
     void draw(const Projection& p, const Mtx& m, float alpha);          // inside the tile
     void draw_beside(const Projection& p, const Mtx& m, float alpha);   // the disc that sticks out, over the sheet

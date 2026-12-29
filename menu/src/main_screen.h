@@ -21,6 +21,7 @@ public:
     MainScreen(Shared& s, std::vector<Slot>& slots);
 
     void start();                                     // from the top: the clock says "Wii Menu" first
+    void back();                                      // set up again after another screen; the clock goes on
     // One frame. input: the pointers act on this screen. arrows_only: on the arrows alone, for an opened
     // channel; frozen: not even on those, which stay as they are while the channel changes.
     Choice step(bool input, bool arrows_only = false, bool frozen = false);
@@ -42,6 +43,7 @@ private:
     enum Target { kTile0 = 0, kArwL = 20, kArwR, kSet, kBbs, kSd, kTargets };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
     std::vector<int> under(const Pointer& p);         // what a pointer is on (at most one thing)
+    void set_up();                                    // everything but the clock as at the start
     void tile(int page, int i, const Mtx& m, float alpha);
     void focus(int t, bool on);
     void turn(int dir);
@@ -65,7 +67,7 @@ private:
     Play glow_p_[kPerPage];
     Mtx view_;                                        // of the draw() under way
     bool over_[kTargets] = {}, left_shown_ = false, right_shown_ = true, left_ = false;
-    int turning_ = 0, since_ = 0;
+    int turning_ = 0, since_ = 0, second_ = 0;
     float noise_t_ = 0;
 };
 

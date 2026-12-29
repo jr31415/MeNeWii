@@ -8,7 +8,7 @@ namespace mnw {
 namespace {
 const char* const kBar = "my_IplTop_c";
 const char* const kBtn = "my_IplTop_e";
-constexpr int kClockWait = 200, kBlink = 120;         // frames until the clock replaces "Wii Menu"; from one blink to the next
+constexpr int kClockWait = 200;                       // frames until the clock replaces "Wii Menu"
 constexpr float kTileW = 128, kTileH = 96;
 }  // namespace
 
@@ -59,8 +59,19 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
 
 void MainScreen::start() {
     since_ = 0;
-    noise_t_ = 0;
     clk_p_.start(clk_change_, 0, 0);
+    set_up();
+}
+
+void MainScreen::back() {
+    balloons_.clear();
+    disc_.restart();
+    for (Slot& t : slots_) if (t.icon) { t.icon->seek(0); if (t.kind == Slot::kChannel) t.icon->shuffle(); }
+    set_up();
+}
+
+void MainScreen::set_up() {
+    noise_t_ = 0;
     loop_p_.start(arw_loop_, 10000, 10055, true);
     loop_p_.at = 10011;                               // the arrows have been moving since the screen was set up
     end_l_.start(arw_end_l_, 10110, 10110); end_r_.start(arw_end_r_, 10160, 10160);
@@ -147,8 +158,10 @@ MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
     balloons_.step();
     disc_.step();
     noise_t_++;
+    const bool even = s_.clock.second != second_ && s_.clock.second % 2 == 0;            // an even second begins
+    second_ = s_.clock.second;
     if (++since_ == kClockWait) clk_p_.start(clk_change_);
-    else if (since_ > kClockWait && (since_ - kClockWait) % kBlink == kBlink / 2) clk_p_.start(clk_min_);
+    else if (even && since_ > kClockWait + clk_change_->frames) { clk_p_.start(clk_min_); clk_p_.next(); }   // the colon blinks
     for (Slot& s : slots_) if (s.icon) s.icon->advance();
     if (turning_ && scroll_.done()) { page += turning_; turning_ = 0; scroll_.start(scroll_a_, 0, 0); arrows(); }
 
