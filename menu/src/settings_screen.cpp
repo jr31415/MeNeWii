@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "compress.h"
 #include "titles.h"
@@ -32,7 +33,6 @@ constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kV
 // The notice that a secret answer is too short leaves by itself.
 constexpr int kShortNotice = 208;
 constexpr int kBeforeAgreement = 96;    // the page stays this long after "Yes" to the user agreement
-constexpr int kTestTime = 180;          // the console takes as long as its network does
 constexpr int kTestShown = 120;         // ...and a connection test is on the screen at least this long
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
@@ -101,6 +101,55 @@ std::int64_t seconds(int year, int month, int day, int hour, int minute, int sec
     return (std::int64_t)days * 86400 + hour * 3600 + minute * 60 + second;
 }
 
+// This menu offers no system update and no formatting of the memory: their buttons are taken off the
+// third page of settings. A Japanese or Korean console has nothing else there, so its pages are two.
+void drop_between(std::string& s, size_t at, const char* first, const char* last) {
+    const size_t a = s.rfind(first, at), b = s.find(last, at);
+    if (a != std::string::npos && b != std::string::npos) s.erase(a, b + std::strlen(last) - a);
+}
+
+void trim_page(const std::string& path, bool two_pages, Bytes& out) {
+    const bool third = ends_with(path, "/index03.html");
+    if (!third && !(two_pages && (ends_with(path, "/index01.html") || ends_with(path, "/index02.html")))) return;
+    std::string s(out.begin(), out.end());
+    if (third) {
+        // The buttons are links, one for each row of the table below them, in the same order.
+        std::vector<int> gone;
+        int k = 0;
+        for (size_t at = s.find("<a id=\"List0"); at != std::string::npos; at = s.find("<a id=\"List0", at), k++) {
+            const std::string link = s.substr(at, s.find("</a>", at) + 4 - at);
+            if (link.find("setParentalDialogUpdate_index03") == std::string::npos && link.find("setParentalDialog_index03") == std::string::npos) {
+                at += link.size();
+                continue;
+            }
+            s.erase(at, link.size());
+            gone.push_back(k);
+        }
+        for (const int b : gone) {                       // and the mark laid over a button
+            const size_t mark = s.find("<div id=\"List0" + std::to_string(b + 1) + "Check\"");
+            if (mark != std::string::npos) drop_between(s, mark, "<div", "</div>");
+        }
+        // Their rows stay, empty, so that what is below does not move up.
+        const std::string picture = "background=\"../../COMMON/BTN/Btn_List03.gif\"";
+        size_t at = 0;
+        for (int row = 0; (at = s.find(picture, at)) != std::string::npos; row++) {
+            if (std::find(gone.begin(), gone.end(), row) == gone.end()) { at += picture.size(); continue; }
+            s.erase(at, picture.size());
+            const size_t text = s.find('>', at) + 1, end = s.find("</th>", at);
+            if (end != std::string::npos && text <= end) s.erase(text, end - text);
+        }
+    } else {
+        const size_t arrow = s.find("<a id=\"Rbtn\" href=\"index03.html\"");
+        if (arrow != std::string::npos) drop_between(s, arrow, "<a id=", "</a>");
+        const size_t mark = s.find("id=\"Page01Icon\"");      // the "3" of the pages' numbers, in two <div>s
+        if (mark != std::string::npos) {
+            const size_t a = s.rfind("<div", mark), b = s.find("</div>", s.find("</div>", mark) + 6);
+            if (a != std::string::npos && b != std::string::npos) s.erase(a, b + 6 - a);
+        }
+    }
+    out.assign(s.begin(), s.end());
+}
+
 u32 grey(float light, float alpha = 1) {
     const u32 v = (u32)(255 * clamp01(light) + 0.5f);
     return v << 24 | v << 16 | v << 8 | (u32)(255 * clamp01(alpha) + 0.5f);
@@ -131,10 +180,8 @@ bool SettingsScreen::open() {
     title_ = 0;
     title_wait_ = 0;
     withdraw_ = kNotAsked;
-    update_ = kNoUpdate;
     country_asked_ = pin_said_ = told_ = wire_ = false;
     test_ = kNoTest;
-    back_to_.clear();
     draft_.reset();
     ap_list_.drop();
     searching_ = false;
@@ -165,11 +212,14 @@ bool SettingsScreen::open() {
         board_ = archive.compare(0, 8, "html/us2") == 0 ? 1 : archive.compare(0, 8, "html/jp2") == 0 ? 0 : -1;
         read_console();
         const Arc pages = pages_;
+        two_pages_ = archive.compare(0, 8, "html/jp2") == 0 || archive.compare(0, 8, "html/kr2") == 0;
+        const bool two = two_pages_;
         browser_.reset(new web::Browser(
-            [pages](const std::string& path, Bytes& out) {
+            [pages, two](const std::string& path, Bytes& out) {
                 const View* v = pages->find(path);
                 if (!v) return false;
                 if (decompress(*v, out).empty()) out.assign(v->p, v->p + v->n);
+                trim_page(path, two, out);
                 return true;
             },
             {gothic_.get(), pgothic_.get()}, *this));
@@ -558,18 +608,6 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         // Before a PIN is chosen: the warning that forgetting it has consequences. The page waits
         // while funcResult is 0, then goes on if it is 1 and back if it is 2.
         if (id == 26) ask_with(s_.files.text(351), 35, 46, 2, 1);
-        // "Yes" to a system update. Nothing is ever fetched or installed here. 4.3 is the last there
-        // was, so on it the console's own answer is true; an older one is left where it was asked.
-        if (id == 84) {
-            if (get("version").string().find("4.3") == std::string::npos) values_["funcResult"] = js::Value(2);
-            else {
-                dialog_.open(s_.files.text(374), s_.files.text(376), true);
-                update_ = dialog_.active() ? kWarned : kNoUpdate;
-                // The console calls it done at once: the page moves on behind the warning.
-                values_["funcResult"] = js::Value(dialog_.active() ? 1 : 2);
-            }
-        }
-        if (id == 100) values_["funcResult"] = js::Value(2);      // the erase itself: not done
         if (id == 87) read_agreement();
         if (id == 88) {
             dialog_.open(s_.files.text(367), s_.files.text(321), s_.files.text(322));
@@ -602,7 +640,12 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         if (id == 3 && !ap_list_.up()) ap_list_.open(found_);
         if (id >= 4 && id <= 6) ap_list_.close();
         if (id == 9) {
-            dialog_.open(s_.files.text(365), s_.files.text(321), s_.files.text(322));
+            // The console says it got through and asks about an update at once: only the first is said.
+            std::string said = s_.files.text(365);
+            const size_t latin = said.find('.'), wide = said.find("\xE3\x80\x82");
+            if (latin != std::string::npos) said.erase(latin + 1);
+            else if (wide != std::string::npos) said.erase(wide + 3);
+            dialog_.open(said, s_.files.text(46));
             test_ = dialog_.active() ? kPassed : kNoTest;
             values_["funcResult"] = js::Value(dialog_.active() ? 0 : 2);
         }
@@ -620,8 +663,6 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
 }
 
-// Nothing here erases the console's memory, so the page that says it is being done is never shown,
-// nor the one after it that says it has been.
 NetConfig SettingsScreen::network() const {
     Bytes file;
     s_.nand.read(kNetworkFile, file);
@@ -773,11 +814,7 @@ bool SettingsScreen::refuses(const std::string& path) {
             told_ = dialog_.active();
             return true;
         }
-    if (path.find("ormat_index03") == std::string::npos) return false;
-    const size_t folder = path.rfind('/', path.rfind('/') - 1);
-    dialog_.open("This menu cannot format the\nWii System Memory yet.\nNothing has been erased.", s_.files.text(46));
-    back_to_ = path.substr(0, folder) + "/index03.html";
-    return true;
+    return false;
 }
 
 void SettingsScreen::ask_with(const std::string& message, int left, int right, int if_left, int if_right) {
@@ -923,10 +960,6 @@ void SettingsScreen::show() {
 void SettingsScreen::turned() {
     if (browser_->loads() == loads_) return;
     loads_ = browser_->loads();
-    if (update_ != kNoUpdate) {                        // "Testing connection": it is not told of success
-        values_["funcResult"] = js::Value(0);
-        load_spinner();
-    }
     std::swap(now_, before_);
     shown_ = ~0u;
     typed_.clear();
@@ -957,7 +990,7 @@ void SettingsScreen::input() {
             holding_ = i;
             if (asked_) ask();
         } else if (q.down & kPrev) browser_->key(37);     // only - and + turn the pages, not the D-pad
-        else if (q.down & kNext) browser_->key(39);
+        else if ((q.down & kNext) && !(two_pages_ && ends_with(browser_->path(), "/index02.html"))) browser_->key(39);
         turned();
     }
 }
@@ -999,22 +1032,9 @@ bool SettingsScreen::step(bool input_on) {
         } else if (withdraw_ == kWithdrawn) {
             withdraw_ = kNotAsked;
             values_["funcResult"] = js::Value(1);     // the page goes back to the Internet's
-        } else if (test_ == kPassed && dialog_.chosen() == 0 && get("version").string().find("4.3") != std::string::npos) {
-            test_ = kNothingToFetch;                  // "Yes" to an update: 4.3 has none
-            dialog_.open(s_.files.text(359), s_.files.text(46));
         } else if (test_ != kNoTest) {                // back to the connection's page
             test_ = kNoTest;
             values_["funcResult"] = js::Value(2);
-        } else if (!back_to_.empty()) {              // told that nothing was formatted
-            browser_->open(back_to_);
-            back_to_.clear();
-            turned();
-        } else if (update_ == kWarned) {             // accepted: on to "Testing connection"
-            update_ = kTesting;
-            testing_ = 0;
-        } else if (update_ == kNothingNew) {
-            update_ = kNoUpdate;
-            leaving_ = to_menu_ = true;               // "Wii Menu"
         } else if (dialog_.chosen() >= 0 && camera_ < 0) {
             if (country_asked_ && dialog_.chosen() == 1) change_country();
             country_asked_ = false;
@@ -1056,10 +1076,6 @@ bool SettingsScreen::step(bool input_on) {
         c.security = w.security;
         c.key.clear();                                // another network's is of no use
         values_["funcResult"] = js::Value(w.security ? 1 : 2);
-    }
-    if (update_ == kTesting && ++testing_ == kTestTime) {
-        dialog_.open(s_.files.text(359), s_.files.text(16));
-        update_ = dialog_.active() ? kNothingNew : kNoUpdate;
     }
     if (reshape_ >= 0) reshape();
     else if (turn_ >= 0) {
@@ -1103,7 +1119,7 @@ void SettingsScreen::draw(float light) {
     }
     draw_camera(light);
     ap_list_.draw();
-    if (spinner_ && (update_ == kTesting || update_ == kNothingNew || test_ == kRunning || test_ == kThrough || test_ == kFailed)) {
+    if (spinner_ && (test_ == kRunning || test_ == kThrough || test_ == kFailed)) {
         spin_.apply();
         spinner_->draw(s_.proj);
     }

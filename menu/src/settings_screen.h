@@ -104,13 +104,10 @@ private:
     bool pin_said_ = false, pin_right_ = false;                  // the pop-up up now is about the PIN just given to it
     int guarded_ = 0;                                            // the request that PIN lets through
     bool country_asked_ = false;                                 // the pop-up up now is about a new country
-    enum Update { kNoUpdate, kWarned, kTesting, kNothingNew };  // how far a look for an update has got
-    Update update_ = kNoUpdate;
-    int testing_ = 0;                                            // frames it has
     std::unique_ptr<Layout> spinner_;                            // the console's little dots for waiting
     Play spin_;
     bool to_menu_ = false;                                       // left for the Wii Menu itself
-    enum Test { kNoTest, kRunning, kThrough, kFailed, kPassed, kNothingToFetch };      // how far a connection test has got
+    enum Test { kNoTest, kRunning, kThrough, kFailed, kPassed };      // how far a connection test has got
     Test test_ = kNoTest;
     int test_frames_ = 0;
     Bytes before_test_;                                          // the file, to go back to if it fails
@@ -119,10 +116,10 @@ private:
     int profile_ = 0;                                            // the connection picked, of three
     bool wire_ = false;                                          // ...which is to be set up as a wired one
     bool told_ = false;                                          // the pop-up up now only says something
-    std::string back_to_;                                        // the page to go to once a refusal has been read
     int answers_[2] = {2, 1};                                    // funcResult for the pop-up's left and right buttons
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
+    bool two_pages_ = false;                                     // the settings have no third page
     std::string pin_;                                            // a new PIN, until it has been entered again
     u8 tries_[3] = {};                                           // wrong PINs, secret answers and master keys
     Parental parental_, console_parental_;                       // as the pages have them, and as the console does
