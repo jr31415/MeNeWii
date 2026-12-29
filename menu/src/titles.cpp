@@ -37,7 +37,12 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
     c.path = content_path(n, dir, 0);
     Bytes b;
     if (c.path.empty() || !n.read(c.path, b, 0, 0x1000)) return false;
-    View d(b);
+    return parse_banner(View(b), language, c);
+}
+
+}  // namespace
+
+bool parse_banner(View d, int language, Channel& c) {
     size_t o = 0;
     for (size_t at : {0x40, 0x80}) if (d.tag(at, "IMET") && d.n > at + 0x5C4 && d.r32(at + 0x5C0) == 0x55AA382D) o = at;
     if (!o) return false;                             // system title without a picture
@@ -54,8 +59,6 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
     }
     return c.icon.len || c.banner.len || !c.name.empty();
 }
-
-}  // namespace
 
 std::vector<Channel> find_channels(Nand& n, int language) {
     std::vector<Channel> v;
@@ -113,7 +116,8 @@ std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places) {
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p) {
     Bytes b;
-    if (!p.len || p.len > (24u << 20) || !n.read(c.path, b, p.off, p.len) || b.size() != p.len) throw Error("cannot read " + c.path);
+    if (c.data && p.len && p.off <= c.data->size() && p.len <= c.data->size() - p.off) b.assign(c.data->begin() + p.off, c.data->begin() + p.off + p.len);
+    else if (c.data || !p.len || p.len > (24u << 20) || !n.read(c.path, b, p.off, p.len) || b.size() != p.len) throw Error("cannot read " + c.path);
     if (View(b).tag(0, "IMD5")) b.erase(b.begin(), b.begin() + 0x20);
     Bytes out;
     return decompress(View(b), out).empty() ? b : out;

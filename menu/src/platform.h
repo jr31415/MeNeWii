@@ -27,9 +27,11 @@ struct Pad {
 
 struct Clock { int year = 2006, month = 11, day = 19, weekday = 0, hour = 12, minute = 0, second = 0; };
 
+// What is in the disc drive. Reading a disc takes a while: kReading until there is something to show.
 struct DiscInfo {
     enum State { kNoDrive, kEmpty, kReading, kWii, kGameCube, kUnreadable } state = kEmpty;
-    std::string id, name;
+    std::string id;                                   // "RMGE01"
+    std::shared_ptr<const Bytes> banner;              // a Wii disc's opening.bnr
     bool playable() const { return state == kWii || state == kGameCube; }
 };
 

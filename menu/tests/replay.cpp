@@ -3,7 +3,9 @@
 //   replay <Wii folder> <recording> <first> <last> [every] [out folder]
 // The recording's folder also holds track.txt (frame, x, y of the pointer) and inputs.txt
 // (frame, button) with the frames in which the real menu reacted. A line "frame loaded" there says
-// when the console had read a channel it was opening; without one it takes no time. Lists the sounds that start,
+// when the console had read a channel it was opening; without one it takes no time. Lines
+// "frame disc wii <opening.bnr>", "frame disc gc", "frame disc bad" and "frame disc none" say what the
+// drive holds from then on. Lists the sounds that start,
 // with their frames; the out folder also gets the sound, sound.raw (16 bits, stereo, 32000 Hz),
 // from the first frame of the main screen on.
 #include <cmath>
@@ -24,9 +26,22 @@ int main(int argc, char** argv) {
     std::map<int, std::pair<float, float>> track;
     std::map<int, u32> press;
     std::set<int> loaded;                             // frames in which the console had finished reading
+    std::map<int, DiscInfo> discs;
     int start = 404;
     { std::ifstream f(rec + "/track.txt"); int n; float x, y, e; while (f >> n >> x >> y >> e) track[n] = {x, y}; }
-    { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) { std::istringstream s(l); int n; std::string b; s >> n >> b; if (b == "start") start = n; else if (b == "loaded") loaded.insert(n); else press[n] |= b == "a" ? kA : b == "b" ? kB : b == "+" ? kNext : b == "-" ? kPrev : b == "home" ? kHome : 0; } }
+    { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) {
+        std::istringstream s(l); int n; std::string b; s >> n >> b;
+        if (b == "start") start = n;
+        else if (b == "loaded") loaded.insert(n);
+        else if (b == "disc") {
+            std::string what, file; s >> what >> file;
+            DiscInfo d;
+            d.state = what == "wii" ? DiscInfo::kWii : what == "gc" ? DiscInfo::kGameCube : what == "bad" ? DiscInfo::kUnreadable : DiscInfo::kEmpty;
+            if (!file.empty()) { std::ifstream b2(file, std::ios::binary); d.banner = std::make_shared<const Bytes>(std::istreambuf_iterator<char>(b2), std::istreambuf_iterator<char>()); d.id = "TEST01"; }
+            discs[n] = d;
+        }
+        else press[n] |= b == "a" ? kA : b == "b" ? kB : b == "+" ? kNext : b == "-" ? kPrev : b == "home" ? kHome : 0;
+    } }
 
     DirNand nand(argv[1]);
     Settings set;
@@ -50,6 +65,7 @@ int main(int argc, char** argv) {
         p.on = t != track.end() && t->second.first > -900;
         if (p.on) { p.x = t->second.first + 24; p.y = t->second.second + 18; }
         p.down = press.count(n) ? press[n] : 0;
+        if (discs.count(n)) sh.disc = discs[n];
         if (reading && loaded.count(n)) { reading(); reading = nullptr; }
         menu.step();
         for (updates += 1001 / 60.0 / 3; updates >= 1; updates--) { sound.resize(sound.size() + kMixFrame * 2); menu.sounds->render(&sound[sound.size() - kMixFrame * 2]); }

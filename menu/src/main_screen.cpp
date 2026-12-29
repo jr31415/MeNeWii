@@ -17,7 +17,7 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
       bar_(s.files.layout("board"), kBar, s.files.fonts), grid_(s.files.layout("chanSel"), "my_IplTop_a", s.files.fonts),
       noise_(s.files.layout("chanSel"), "my_IplTop_b", s.files.fonts), glow_(s.files.layout("chanSel"), "my_IplTop_d", s.files.fonts),
       clock_(s.files.layout("chanSel"), "my_Clock_a", s.files.fonts), btn_(s.files.layout("cmnBtn"), kBtn, s.files.fonts),
-      sd_(s.files.layout("cmnBtn"), "mn_Sdcard_Btn", s.files.fonts), balloons_(s) {
+      sd_(s.files.layout("cmnBtn"), "mn_Sdcard_Btn", s.files.fonts), balloons_(s), disc_(s) {
     scroll_a_ = grid_.anim_only("my_IplTop_a", {"N_ChAll"});
     noise_a_ = noise_.anim("my_IplTop_b");
     glow_on_ = glow_.anim("my_IplTop_d_FocusOn"); glow_off_ = glow_.anim("my_IplTop_d_FocusOff");
@@ -145,6 +145,7 @@ MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
     for (Play& p : glow_p_) p.next();
     if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
     balloons_.step();
+    disc_.step();
     noise_t_++;
     if (++since_ == kClockWait) clk_p_.start(clk_change_);
     else if (since_ > kClockWait && (since_ - kClockWait) % kBlink == kBlink / 2) clk_p_.start(clk_min_);
@@ -165,7 +166,7 @@ MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
         if (!now[t]) continue;
         if (t < kPerPage) {
             const Slot& s = slots_[page * kPerPage + t];
-            name = s.kind == Slot::kDisc ? s_.files.text(0) : s.ch ? s.ch->name : "";
+            name = s.ch ? s.ch->name : s.kind == Slot::kDisc ? s_.files.text(0) : "";
             Mtx m = tile_at(page * kPerPage + t);
             at = {m.m[0][3], m.m[1][3] - 70, -244, 244, 19, 20, true};
         } else if (t == kSet) { name = s_.files.text(14); at.x = -232; at.y = -105; }
@@ -221,10 +222,12 @@ void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
     // The same pixels the tile's rectangle would cover: the GPU tests each one at 7/12 of it.
     auto edge = [](float v) { return (int)std::ceil(v - 7.0f / 12); };
     int x0 = edge(cx - hw), x1 = edge(cx + hw), y0 = edge(cy - hh), y1 = edge(cy + hh);
+    const Slot& s = slots_[pg * kPerPage + i];
+    if (s.kind == Slot::kDisc) { disc_at_ = m; disc_alpha_ = alpha; }        // the disc beside it may show when the tile does not
     if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
     gfx::scissor(x0, y0, x1 - x0, y1 - y0);
-    const Slot& s = slots_[pg * kPerPage + i];
-    if (s.kind == Slot::kEmpty || !s.icon) { noise_a_->apply(std::fmod(noise_t_ + s.noise, (float)noise_a_->frames)); noise_.draw(p, m, alpha); }
+    if (s.kind == Slot::kDisc) disc_.draw(p, m, alpha);
+    else if (s.kind == Slot::kEmpty || !s.icon) { noise_a_->apply(std::fmod(noise_t_ + s.noise, (float)noise_a_->frames)); noise_.draw(p, m, alpha); }
     else s.icon->draw(p, m, alpha);
     gfx::scissor_off();
 }
@@ -250,8 +253,10 @@ void MainScreen::draw(const Mtx& view, const Mtx& bar, bool arrows) {
     bar_.draw(p, bar);
     buttons_part(false, bar);
     sd_.draw(p, bar);
+    disc_alpha_ = 0;
     grid_.draw(p, view);
     for (int i = 0; i < kPerPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_.draw(p, view * tile_at(page * kPerPage + i)); }
+    if (disc_alpha_ > 0) disc_.draw_beside(p, disc_at_, disc_alpha_);
     if (arrows) buttons_part(true, view);
 }
 

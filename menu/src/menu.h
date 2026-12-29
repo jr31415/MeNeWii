@@ -20,7 +20,18 @@ public:
     std::unique_ptr<MainScreen> main;
     std::unique_ptr<ChannelScreen> channel;
 private:
+    struct ReadDisc {                                 // what the menu has made of the disc in the drive
+        DiscInfo::State state = DiscInfo::kEmpty;
+        std::shared_ptr<Channel> ch;                  // a Wii game's banner
+        std::shared_ptr<Picture> icon;
+        std::atomic<bool> done{false};
+    };
+    void watch_disc();
+
     Shared& s_;
+    std::shared_ptr<ReadDisc> read_;
+    DiscInfo::State disc_ = DiscInfo::kEmpty;         // as last seen
+    std::string disc_id_;
     std::unique_ptr<HealthScreen> health_;
     std::unique_ptr<Cursors> cursors_;
     Fade fade_;

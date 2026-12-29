@@ -9,9 +9,7 @@ std::vector<Slot> load_slots(Shared& s) {
     const std::vector<int> at = arrange(s.nand, all, kSlots);
     for (int k = 0; k < kSlots; k++) {
         if (at[k] == kDiscDrive) {
-            v[k].kind = Slot::kDisc;
-            v[k].icon = std::make_shared<Picture>(s.files.layout("diskThum"), "my_DiskCh_b", s.set.language, s.files.fonts);
-            v[k].icon->seek(5);                       // it has been turning since the screen was set up
+            v[k].kind = Slot::kDisc;                  // the main screen draws this one itself
         }
         if (at[k] < 0) continue;
         const Channel& c = all[at[k]];
@@ -48,6 +46,47 @@ void Menu::load() {
     loaded_ = true;
 }
 
+// A disc's banner is read beside the picture; then it shows in the Disc Channel's place.
+void Menu::watch_disc() {
+    const DiscInfo& d = s_.disc;
+    if (d.state != disc_ || d.id != disc_id_) {
+        disc_ = d.state;
+        disc_id_ = d.id;
+        if (d.state == DiscInfo::kReading) {          // the menu stays as it is, but an open Disc Channel shows the reading
+            if (channel->active() && slots[channel->slot()].kind == Slot::kDisc) channel->disc_reading();
+        } else {
+            std::shared_ptr<ReadDisc> r = std::make_shared<ReadDisc>();
+            r->state = d.state;
+            read_ = r;
+            if (d.state != DiscInfo::kWii) r->done = true;
+            else {
+                Shared* s = &s_;
+                const std::shared_ptr<const Bytes> banner = d.banner;
+                s_.background([s, r, banner] {
+                    try {
+                        std::shared_ptr<Channel> c = std::make_shared<Channel>();
+                        c->data = banner;
+                        if (!banner || !parse_banner(View(*banner), s->set.language, *c)) throw Error("no banner");
+                        r->icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, *c, c->icon)), "icon", s->set.language, s->files.fonts);
+                        r->ch = c;
+                    } catch (const std::exception&) { r->state = DiscInfo::kUnreadable; }
+                    r->done = true;
+                });
+            }
+        }
+    }
+    if (!read_ || !read_->done) return;
+    for (int k = 0; k < kSlots; k++) if (slots[k].kind == Slot::kDisc) {
+        slots[k].disc = read_->state;
+        slots[k].ch = read_->ch;
+        if (read_->state == DiscInfo::kWii) main->disc().show(read_->icon);
+        else if (read_->state == DiscInfo::kGameCube) main->disc().show_gamecube();
+        else main->disc().clear();
+        if (channel->active() && channel->slot() == k) channel->disc_changed(slots[k]);
+    }
+    read_.reset();
+}
+
 void Menu::step() {
     if (s_.down() & kHome) leave = Leave::kHomebrew;
     if (health_) {
@@ -61,12 +100,15 @@ void Menu::step() {
         return;
     }
     if (!fade_.len) { fade_.in(20); return; }
+    watch_disc();
     const bool clear = !fade_.busy();
     fade_.step();
     const bool away = channel->active(), shown = channel->shown();
     const MainScreen::Choice choice = main->step(clear && !away, shown, shown && channel->changing());
     if (away) {
-        if (channel->step() == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
+        const ChannelScreen::Event e = channel->step();
+        if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
+        else if (e == ChannelScreen::kStartDisc) leave = Leave::kDisc;
         if (choice == MainScreen::kEarlier || choice == MainScreen::kLater) {
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
             main->choose(at);

@@ -15,12 +15,15 @@ public:
     static constexpr int kSwitchSoundAge = 10;        // frames after a change until the channel is heard
     ChannelScreen(Shared& s, MainScreen& main, int& music);          // music: the menu's, stopped and started again here
     void open(const Slot& what, int slot);            // what: a channel or the disc drive
-    enum Event { kNone, kClosed, kStart };
+    enum Event { kNone, kClosed, kStart, kStartDisc };
     Event step();                                     // one frame, after main.step()
     bool shown() const { return state_ == kShown; }
     bool changing() const { return next_ || (changed_ && age_ < kSwitchSoundAge); }   // the arrows do not answer
     void change(const Slot& what, int slot);          // one was: the screen goes over to that one
+    void disc_changed(const Slot& what);              // the drive's contents changed with the Disc Channel open
+    void disc_reading();                              // ... or it has begun to read what was put in
     bool active() const { return state_ != kOff; }
+    int slot() const { return slot_; }                // of the channel on show
     bool pointer_hidden() const { return state_ == kStarting && t_ >= 3; }
     u64 title() const { return title_; }
     void draw();
@@ -29,8 +32,11 @@ private:
     struct Parts {                                    // what the channel supplies, read beside the menu
         std::shared_ptr<Picture> banner;              // null: none, or it could not be read
         std::shared_ptr<Wave> sound;
-        bool disc = false;                            // the Disc Channel: the menu's own screen and tune
+        int disc = -1;                                // -1: a channel; else what the drive holds (DiscInfo::State)
         std::atomic<bool> done{false};
+        bool own() const { return disc >= 0 && disc != DiscInfo::kWii; }            // the menu's own screen and tune
+        bool greyed() const { return own() && disc != DiscInfo::kGameCube; }        // there is nothing to start
+        DiscInfo::State state() const { return (DiscInfo::State)disc; }
     };
     struct Button { const char* hit; const Anim *on, *off, *select; Play focus, press; bool over; };
     std::shared_ptr<Parts> read(const Slot& what);
@@ -54,12 +60,18 @@ private:
     int t_ = 0;                                       // frames since the press that led here
     int from_ = -1, age_ = -1;                        // the frame the camera set off in; frames since it arrived
     bool changed_ = false;                            // an arrow has led here: the age counts from the cut
+    int turn_ = -1;                                   // frames since the drive's contents changed under the screen, or -1
+    int how_ = -1;                                    // ... the animation that shows it (DiscScreen::Turn), if one does
+    bool watched_ = false;                            // a disc it cannot read was put in with the screen up
+    bool waiting_ = false;                            // the drive changed while the screen was on its way in
+    const Anim* button_turn_ = nullptr;               // "Start" greying, or coming back
     int wait_ = 0;                                    // frames since an arrow was chosen
     int slot_ = 0;                                    // where the channel lives
     int voice_ = 0;                                   // the channel's sound
     u64 title_ = 0;                                   // of the channel on show
     Slot to_;                                         // what an arrow leads to
-    std::shared_ptr<Parts> parts_, next_;
+    Slot drive_;                                      // what the drive holds now, if the screen has yet to show it
+    std::shared_ptr<Parts> parts_, next_, coming_;    // coming: what a disc's removal is leading to
     Fade fade_;
 };
 

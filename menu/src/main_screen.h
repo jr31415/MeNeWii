@@ -1,6 +1,6 @@
 // The first screen: four pages of channels, the clock, the date and the buttons along the bottom.
 #pragma once
-#include "screen.h"
+#include "disc_tile.h"
 
 namespace mnw {
 
@@ -9,9 +9,10 @@ constexpr int kPages = 4, kPerPage = 12, kSlots = kPages * kPerPage;
 // What sits in one of the 48 places.
 struct Slot {
     enum Kind { kEmpty, kDisc, kChannel } kind = kEmpty;
-    std::shared_ptr<Channel> ch;
+    std::shared_ptr<Channel> ch;                      // the channel; in the disc's place, a Wii game's banner
     std::shared_ptr<Picture> icon;                    // null: still loading, or the channel has none
     float noise = 0;                                  // where the picture of an empty place starts
+    DiscInfo::State disc = DiscInfo::kEmpty;          // of the disc's place
 };
 
 class MainScreen {
@@ -36,6 +37,7 @@ public:
     int page = 0, chosen = 0;                         // chosen: slot number for kOpen
     Mtx tile_at(int slot) const;                      // where a slot is on the current page
     bool sd_inserted = false;
+    DiscTile& disc() { return disc_; }                // the Disc Channel's picture
 private:
     enum Target { kTile0 = 0, kArwL = 20, kArwR, kSet, kBbs, kSd, kTargets };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -53,6 +55,9 @@ private:
     std::vector<Slot>& slots_;
     Layout bar_, grid_, noise_, glow_, clock_, btn_, sd_;
     Balloons balloons_;
+    DiscTile disc_;
+    Mtx disc_at_;                                     // where the disc's tile was drawn
+    float disc_alpha_ = 0;                            // 0: it was not
     const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_;
     const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_;
     Btn set_, bbs_, arw_l_, arw_r_;

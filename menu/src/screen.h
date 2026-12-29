@@ -25,6 +25,7 @@ struct Shared {
     int play(const char* name) { Sounds* s = sounds; return s ? s->play(name) : 0; }          // starts a sound of the menu
     // Runs work beside the picture, if the machine can; otherwise at once.
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
+    DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
     u32 down() const { u32 b = 0; for (const Pointer& p : ptr) b |= p.down; return b; }
     // Button b was pressed by a pointer for which the test holds.
     template <class F> bool pressed(u32 b, F&& over) const { for (const Pointer& p : ptr) if (p.on && (p.down & b) && over(p)) return true; return false; }

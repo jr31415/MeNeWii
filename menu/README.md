@@ -32,4 +32,5 @@ The console's internal memory is only read.
 
 - `./play.sh [us|eu|jp|kr] [wide] [real]` runs it in Dolphin; `wide` sets the console to 16:9, `real` runs the Wii Menu instead, to compare. It expects Dolphin and console folders in `../dolphin.nosync`, which are not part of the repository.
 - `tests/capture.py` records the real menu or this one in Dolphin with scripted input. `tests/replay.cpp` draws and plays this one with the inputs of such a recording and compares the two. Recordings stay out of the repository.
+- `tests/disc/make.py` builds a Wii and a GameCube test disc with nothing of Nintendo's on them, for recording what the menu does with a disc in the drive.
 - Dolphin has no Priiloader, so quitting a channel started there leads to the real Wii Menu.

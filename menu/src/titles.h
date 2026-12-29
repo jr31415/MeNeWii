@@ -10,8 +10,12 @@ struct Channel {
     std::string code;                                 // "HAGE"
     std::string name, line2;                          // in the console's language when the channel has it
     std::string path;                                 // file with icon, banner and sound
+    std::shared_ptr<const Bytes> data;                // that file, when it is not in internal memory (a disc's)
     struct Part { u32 off = 0, len = 0; } icon, banner, sound;
 };
+
+// The names and the places of the parts, from the start of a channel's file or of a disc's opening.bnr.
+bool parse_banner(View d, int language, Channel& c);
 
 // Content `index` of an installed title, following contents shared between titles. "" if absent.
 std::string content_path(Nand& n, const std::string& title_dir, u32 index);

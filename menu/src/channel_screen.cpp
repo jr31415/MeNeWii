@@ -9,7 +9,8 @@ const char* const kScreen = "my_ChTop_a";
 constexpr int kZoom = 28;                             // frames the camera is on its way
 constexpr float kNear = 1 - 1 / 4.75f;                // how far in it goes: there a 128 x 96 tile is the whole picture
 constexpr int kZoomFrom = 7, kSelectAt = 10;          // frames after pressing a tile
-constexpr int kDiscFrom = 4;                          // the Disc Channel reads nothing, and sets off and is chosen sooner
+constexpr int kDiscFrom = 4, kGameCubeFrom = 6;       // the Disc Channel reads nothing, and sets off and is chosen sooner
+constexpr int kGameSelect = 6;                        // ... chosen a little later when there is a disc
 constexpr int kSoundAge = 2;                          // frames after arriving until the channel is heard
 constexpr int kSwitchAfter = 10;                      // frames after choosing an arrow until the other channel shows
 constexpr float kVoice = 0.9f;                        // the volume of a channel's sound
@@ -41,10 +42,13 @@ ChannelScreen::ChannelScreen(Shared& s, MainScreen& main, int& music)
     usable_ = lyt_.anim(std::string(kScreen) + "_OnBtn", "G_OnOffBtnB");
 }
 
-// Reading a channel's banner and sound takes the console a moment. The disc drive's screen is at hand.
+// Reading a channel's banner and sound takes the console a moment; so does a disc's. The drive's own screens are at hand.
 std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     std::shared_ptr<Parts> p = std::make_shared<Parts>();
-    if (what.kind == Slot::kDisc) { p->disc = true; p->done = true; return p; }
+    if (what.kind == Slot::kDisc) {
+        p->disc = what.disc == DiscInfo::kWii && !what.ch ? DiscInfo::kEmpty : what.disc;
+        if (p->own()) { p->done = true; return p; }
+    }
     Shared* s = &s_;
     const Channel c = *what.ch;
     s_.background([s, c, p] {
@@ -59,8 +63,12 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
 
 void ChannelScreen::show(std::shared_ptr<Parts> parts, const Slot& what) {
     parts_ = std::move(parts);
+    coming_.reset();
+    turn_ = how_ = -1;
+    watched_ = false;
+    button_turn_ = nullptr;
     title_ = what.ch ? what.ch->id : 0;
-    (parts_->disc ? grey_ : usable_)->apply(10);      // there is nothing to start without a disc
+    (parts_->greyed() ? grey_ : usable_)->apply(10);
 }
 
 void ChannelScreen::open(const Slot& what, int slot) {
@@ -68,6 +76,7 @@ void ChannelScreen::open(const Slot& what, int slot) {
     state_ = kOpening;
     t_ = 0; from_ = age_ = -1; voice_ = 0;
     changed_ = false;
+    waiting_ = false;
     fade_ = Fade();
     for (Button& b : btn_) { b.over = false; b.focus = Play(); b.press = Play(); b.select->apply(20); b.off->apply(8); }
     show(read(what), what);                           // the camera waits for it
@@ -83,6 +92,59 @@ void ChannelScreen::change(const Slot& what, int slot) {
     slot_ = slot;
     next_ = read(what);
     wait_ = 0;
+}
+
+// A disc is put in or taken out with the Disc Channel open. A game's screen washes out to the empty
+// drive's, and the question mark gives way to the discs, as on the console. No recording of a disc
+// being put in could be made: the layout's animations for that are used as they join up, the discs
+// spinning up, looping while the drive reads, then showing what it found.
+void ChannelScreen::disc_reading() {
+    if (state_ != kShown || turn_ >= 0 || !parts_ || parts_->disc != DiscInfo::kEmpty) return;
+    how_ = DiscScreen::kSpinning;
+    turn_ = 0;
+    if (Sounds* a = s_.sounds) a->stop(voice_, 20);
+    voice_ = 0;
+}
+
+void ChannelScreen::disc_changed(const Slot& what) {
+    if (state_ == kOpening) { drive_ = what; waiting_ = true; return; }
+    if (state_ != kShown) return;
+    const bool spinning = how_ == DiscScreen::kSpinning;
+    if (spinning && what.disc == DiscInfo::kEmpty) {      // taken out again while being read
+        how_ = turn_ = -1;
+        waiting_ = false;
+        age_ = 0;
+        return;
+    }
+    if (parts_->disc == DiscInfo::kEmpty && !coming_ && what.disc != DiscInfo::kEmpty && !(spinning && DiscScreen::turn_round(turn_ - 1))) {
+        disc_reading();                                   // what it is is shown once the discs have come round
+        drive_ = what;
+        waiting_ = true;
+        return;
+    }
+    std::shared_ptr<Parts> to = read(what);
+    const std::shared_ptr<Parts>& was = coming_ ? coming_ : parts_;
+    const int from = was->own() ? was->disc : DiscInfo::kWii, now = to->own() ? to->disc : DiscInfo::kWii;
+    if (from == now && now != DiscInfo::kWii) return;
+    if (Sounds* a = s_.sounds) a->stop(voice_, 20);
+    voice_ = 0;
+    const bool greyed = was->greyed();
+    button_turn_ = greyed == to->greyed() ? nullptr : to->greyed() ? grey_ : usable_;
+    changed_ = watched_ = false;
+    turn_ = 0;
+    how_ = -1;
+    title_ = what.ch ? what.ch->id : 0;
+    if (now == DiscInfo::kEmpty && from != DiscInfo::kUnreadable) {          // the old screen stays under the new one
+        how_ = DiscScreen::kEmptied;
+        coming_ = std::move(to);
+        return;
+    }
+    coming_.reset();
+    parts_ = std::move(to);
+    age_ = -1;
+    if (now == DiscInfo::kEmpty) how_ = DiscScreen::kFromUnknown;
+    else if (now != DiscInfo::kUnreadable) how_ = DiscScreen::kInserted;
+    else { watched_ = true; age_ = DiscScreen::lost_age(); }              // the spinning discs run down
 }
 
 void ChannelScreen::close() {
@@ -114,7 +176,7 @@ Mtx ChannelScreen::camera(float e) const {
 void ChannelScreen::buttons() {
     if (next_ || (changed_ && age_ <= kSwitchSoundAge)) return;   // nothing answers until a frame after the new channel is heard
     for (Button& b : btn_) {
-        const bool greyed = &b == &btn_[1] && parts_->disc;                // does not answer the pointer
+        const bool greyed = &b == &btn_[1] && (coming_ ? coming_ : parts_)->greyed();   // does not answer the pointer
         const bool over = !greyed && s_.any([&](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); });
         if (over == b.over) continue;
         b.over = over;
@@ -124,7 +186,7 @@ void ChannelScreen::buttons() {
     auto on = [&](const Button& b) { return [this, &b](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); }; };
     if (s_.pressed(kA, on(btn_[0]))) close();
     else if (s_.pressed(kA, on(btn_[1]))) {
-        if (parts_->disc) s_.play("WIPL_SE_GRAY_BUTTON");      // greyed out: it only says so
+        if ((coming_ ? coming_ : parts_)->greyed()) s_.play("WIPL_SE_GRAY_BUTTON");  // greyed out: it only says so
         else start_channel();
     }
 }
@@ -137,12 +199,30 @@ ChannelScreen::Event ChannelScreen::step() {
     Sounds* a = s_.sounds;
 
     if (state_ == kOpening) {
-        if (t_ == (parts_->disc ? kDiscFrom : kSelectAt)) s_.play("WIPL_SE_CH_SELECT");
-        if (from_ < 0 && t_ >= (parts_->disc ? kDiscFrom : kZoomFrom) && parts_->done) from_ = t_;
+        const bool disc = parts_->disc >= 0;
+        if (t_ == (!disc ? kSelectAt : parts_->greyed() ? kDiscFrom : kGameSelect)) s_.play("WIPL_SE_CH_SELECT");
+        const int away = !disc ? kZoomFrom : parts_->disc == DiscInfo::kGameCube ? kGameCubeFrom : kDiscFrom;
+        if (from_ < 0 && t_ >= away && parts_->done) from_ = t_;
         if (from_ >= 0 && t_ - from_ == kZoom + 1) {  // arrived: the banner begins and the arrows come in
             state_ = kShown;
             age_ = 0;
             main_.show_arrows(true, true);
+            if (waiting_) { waiting_ = false; disc_changed(drive_); }
+        }
+    }
+    if (turn_ >= 0) {
+        turn_++;
+        if (waiting_ && how_ == DiscScreen::kSpinning && DiscScreen::turn_round(turn_ - 1)) {
+            waiting_ = false;
+            disc_changed(drive_);
+            turn_ = 1;                                                    // this frame is the new animation's first
+        }
+        const int len = how_ < 0 ? 16 : DiscScreen::turn_length((DiscScreen::Turn)how_);
+        if (how_ == DiscScreen::kInserted && turn_ == 20) age_ = 0;       // the game's banner begins as it shows through
+        if (turn_ > len) {
+            if (how_ == DiscScreen::kEmptied) { parts_ = std::move(coming_); coming_.reset(); age_ = 0; }
+            else if (how_ == DiscScreen::kFromUnknown) age_ = 1000;       // the empty drive's screen, long settled
+            turn_ = how_ = -1;
         }
     }
     if (next_ && ++wait_ >= kSwitchAfter && next_->done) {      // a straight cut: the new banner begins, the old sound ends
@@ -153,8 +233,9 @@ ChannelScreen::Event ChannelScreen::step() {
         if (a) a->stop(voice_, 1);
         voice_ = 0;
     }
-    if (age_ == (changed_ ? kSwitchSoundAge : parts_->disc ? 0 : kSoundAge)) {
-        if (parts_->disc) voice_ = s_.play("WIPL_ME_NO_DISC_BANNER");
+    const int heard = parts_->own() ? DiscScreen::tune_age(parts_->state()) : kSoundAge;
+    if (age_ == (changed_ && heard < kSwitchSoundAge ? kSwitchSoundAge : heard)) {
+        if (parts_->own()) voice_ = s_.play(DiscScreen::tune(parts_->state()));
         else if (a && parts_->sound) voice_ = a->play(parts_->sound, kVoice);
     }
 
@@ -178,17 +259,20 @@ ChannelScreen::Event ChannelScreen::step() {
         if (t_ == 21) { btn_[1].focus.start(btn_[1].off, 0, 8); }
         if (t_ == 104) { fade_.out(20); if (a) a->stop(voice_, 20); }
         else fade_.step();
-        if (t_ == 127) return kStart;
+        if (t_ == 127) return parts_->disc >= 0 ? kStartDisc : kStart;
     }
     return kNone;
 }
 
 void ChannelScreen::screen() {
-    if (parts_ && parts_->disc) disc_.draw(s_.proj, age_);
+    if (how_ == DiscScreen::kFromUnknown) {}          // the animation below is the whole screen
+    else if (parts_ && parts_->own()) disc_.draw(s_.proj, parts_->state(), age_, watched_);
     else if (parts_ && parts_->done && parts_->banner) {
         parts_->banner->seek((float)std::max(age_, 0));
         parts_->banner->draw(s_.proj, Mtx(), 1);
     }
+    if (how_ >= 0) disc_.draw_turn(s_.proj, (DiscScreen::Turn)how_, turn_ - 1);
+    if (turn_ >= 0 && button_turn_) button_turn_->apply((float)std::min(std::max(turn_ - 2, 0), button_turn_->frames - 1));
     for (Button& b : btn_) { b.focus.apply(); if (!b.press.done()) b.press.apply(); }      // a press outranks hovering
     lyt_.draw(s_.proj, Mtx(), 1);
 }
