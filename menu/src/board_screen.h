@@ -14,6 +14,12 @@ public:
     bool step(bool input);                            // true when the channels are back
     void draw();
     bool holds(int pad) const { return holder_ == pad; }          // that pointer has a note in its hand
+    // Is that pointer pulling at the open message? Then where it took hold, as the sheet has it.
+    bool pulls(int pad, float& x, float& y, float& dy, bool& moving) const {
+        if (mode_ != kNote || read_->puller() != pad) return false;
+        read_->pull_at(x, y, dy, moving);
+        return true;
+    }
     void forget() { bar_.reset(); holder_ = -1; }                   // the language or the shape of the screen has changed
 private:
     enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase };

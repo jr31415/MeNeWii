@@ -13,12 +13,19 @@ public:
     void open(const Letter& letter);                  // starts growing out of its place on the board
     void close();                                     // ... and goes back into it
     bool shown() const { return shown_; }
+    // B held: the pointer takes hold of the page, and pulls it on faster the further it goes.
+    bool pulling() const { return puller_ >= 0; }
+    int puller() const { return puller_; }
+    void pull_at(float& x, float& y, float& dy, bool& moving) const { x = pull_x_; y = pull_y_; dy = pull_dy_; moving = pull_speed() != 0; }
     // One frame. Pointing: the arrows answer the pointers and the direction keys.
     void step(bool input);
     void draw();
 
 private:
     void scroll(int dir);
+    bool pull(bool input);                            // true while a pointer has hold of the page
+    float pull_speed() const;                         // layout units a frame, onwards
+    float most() const;                               // how far the message can be scrolled
     bool on_arrow(int which, const Pointer& p);       // 0 up, 1 down
     bool arrow_there(int which) const;
 
@@ -34,6 +41,9 @@ private:
     float body_y_ = 0, foot_y_ = 0;
     float at_ = 0, from_ = 0, to_ = 0;                // how far it is scrolled, layout units
     int moving_ = 0;                                  // frames of the scroll under way
+    int puller_ = -1;                                 // the pointer pulling at the page
+    float pull_x_ = 0, pull_y_ = 0, pull_dy_ = 0;     // where it took hold and how far down it is, pixels
+    float pulled_ = 0;                                // units pulled since the last sound of it
 };
 
 }  // namespace mnw

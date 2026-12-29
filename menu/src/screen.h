@@ -99,9 +99,13 @@ public:
     explicit Cursors(Shared& s);
     void draw();
     bool grab[kPads] = {};
+    // A pointer pulling at a page shows no hand: in its place a mark where it took hold, or while the
+    // page moves an arrow from there, up or down. (x, y) pixels; dy how far down it has pulled.
+    struct Pull { bool on = false, moving = false; float x = 0, y = 0, dy = 0; } pull[kPads];
 private:
     Shared& s_;
     std::vector<std::unique_ptr<Layout>> open_, shut_;
+    std::unique_ptr<Layout> arrow_;
 };
 
 // Fades between screens: brightness goes from black to full in equal steps.

@@ -449,6 +449,7 @@ bool BoardScreen::step(bool input) {
 
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
+    if (mode_ == kNote && read_->pulling()) std::fill_n(now, (int)kTargets, false);     // no hand to point with
     // While a page turns only the arrows answer the pointer; what else it was on stays as it was.
     if (turning_ || turning_month_) for (int t = 0; t < kTargets; t++) if (t != kArwL && t != kArwR) now[t] = over_[t];
     for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
@@ -481,7 +482,7 @@ bool BoardScreen::step(bool input) {
         notes_.point(on);
     }
 
-    if (!input || turning_ || turning_month_) return false;
+    if (!input || turning_ || turning_month_ || (mode_ == kNote && read_->pulling())) return false;
     const bool day = mode_ == kDay, cal = mode_ == kCalendar;
     if (day || cal) {
         const bool left = s_.pressed(kA, [&](const Pointer& p) { return under(kArwL, p); });

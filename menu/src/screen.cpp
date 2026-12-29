@@ -49,10 +49,21 @@ Cursors::Cursors(Shared& s) : s_(s) {
         open_.emplace_back(new Layout(a, fmt("P%d_Def", i), s.files.fonts));
         shut_.emplace_back(new Layout(a, fmt("P%d_Cat", i), s.files.fonts));
     }
+    try { arrow_.reset(new Layout(a, "my_BScroll_a", s.files.fonts)); } catch (const Error&) {}
 }
 void Cursors::draw() {
     for (int i = kPads - 1; i >= 0; i--) {
         const Pointer& p = s_.ptr[i];
+        const Pull& q = pull[i];
+        if (q.on && arrow_) {
+            arrow_->at("BArwBase").show(!q.moving);
+            arrow_->at("N_BArw").show(q.moving);
+            // As long as the menu draws it: a little past the pull, within limits.
+            arrow_->at("W_BArw").srt[Pane::H] = std::min(128.0f, std::max(32.0f, 1.6f * std::fabs(q.dy) / s_.proj.ky));
+            arrow_->at("N_BArw").srt[Pane::SY] = q.dy < 0 ? 1.0f : -1.0f;
+            arrow_->draw(s_.proj, Mtx::translate((q.x - s_.proj.cx) / s_.proj.kx, (s_.proj.cy - q.y) / s_.proj.ky));
+            continue;
+        }
         if (!p.on) continue;
         Layout& l = *(grab[i] ? shut_ : open_)[std::min(i, 3)];
         for (const char* n : {"N_Rot", "N_SRot"}) l.at(n).srt[Pane::RZ] = p.roll;
