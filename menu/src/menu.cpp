@@ -207,7 +207,7 @@ void Menu::draw() {
     else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();
     else { main->draw(); main->draw_balloons(); }
-    if (screen_ != kGrid || !channel->pointer_hidden()) cursors_->draw();
+    if ((screen_ != kGrid || !channel->pointer_hidden()) && !(screen_ == kSettings && settings_->hides_pointer())) cursors_->draw();
     fade_.draw();                                     // over the pointers too
 }
 

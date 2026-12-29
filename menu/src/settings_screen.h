@@ -15,6 +15,7 @@ public:
     bool open();                                      // the first page; false: the console's files lack something
     bool step(bool input);                            // one frame; true once the player has left
     void draw(float light);                           // light: 0 black to 1 as it is
+    bool hides_pointer() const;                       // the remote's camera view is up
 
     js::Value get(const std::string& name) override;
     void set(const std::string& name, const js::Value& v) override;
@@ -30,6 +31,8 @@ private:
     void set_clock();                                 // writes the date or time a page has set
     void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
     void reshape();                                   // one frame of changing the TV's shape
+    void camera();                                    // one frame of the sensitivity page's camera view
+    void draw_camera(float light);
     void ask();                                       // brings up the keyboard for the field pressed
     void take(int what);                              // the page has the console keep what was typed
     void sound(int n);
@@ -46,6 +49,8 @@ private:
     std::map<std::string, int> clock_set_;                       // parts of the date or time a page set, until written
     int holding_ = -1;                                           // whose A is still down on what it pressed
     int reshape_ = -1;                                           // frames since 4:3 or 16:9 was confirmed; -1: neither
+    int camera_ = -1;                                            // frames since the camera view's pop-up went; -1: no view
+    int done_ = -1;                                              // frames since A ended the view; -1: it has not
     Arc pages_;
     std::unique_ptr<Font> gothic_, pgothic_;
     std::unique_ptr<web::Browser> browser_;

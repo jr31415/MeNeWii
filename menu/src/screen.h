@@ -11,6 +11,10 @@ struct Pointer {                                      // one Wii Remote, or the 
     bool on = false;                                  // aimed at the screen
     float x = 0, y = 0, roll = 0;                     // pixels; degrees, anticlockwise
     u32 held = 0, down = 0, up = 0;
+    // What the remote's camera sees: up to four lights, as parts of its view from the left and from the
+    // top, as someone behind the remote would see it.
+    int lights = 0;
+    float light_x[4] = {}, light_y[4] = {};
 };
 
 struct Shared {

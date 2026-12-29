@@ -130,6 +130,12 @@ void read_remotes(Shared& sh) {
         // libogc's own pointer is not used: it moves less than the menu's, and after a quick movement stays short of the aim.
         aim[i].feed(p, WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && ir.smooth_valid, ir.ax, ir.ay, bar_on_top, sh.proj.wide);
         p.roll = -ir.angle;
+        p.lights = 0;                                 // the camera counts from the right and from the bottom
+        for (const ir_dot_t& d : ir.dot)
+            if (WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && d.visible) {
+                p.light_x[p.lights] = (1023 - d.rx) / 1024.0f;
+                p.light_y[p.lights++] = (767 - d.ry) / 768.0f;
+            }
         p.held = keys(WPAD_ButtonsHeld(i)); p.down = keys(WPAD_ButtonsDown(i)); p.up = keys(WPAD_ButtonsUp(i));
     }
 }

@@ -1,6 +1,7 @@
 #include "settings_screen.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "compress.h"
@@ -20,6 +21,10 @@ const float kShown[kSlide] = {.006f, .021f, .037f, .067f, .107f, .145f, .192f, .
 constexpr int kAfterSlide = 15, kAfterCross = 1;
 // Confirming the other shape of TV: a notice, then black while the picture changes. Frames from the press.
 constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDark + 25, kBright = kBrighten + 20;
+// The sensitivity page: what the remote's camera sees, in a box, once its pop-up has gone. The lights
+// blink, and after A the box stays a moment. Frames; the box in pixels of a 4:3 picture.
+constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kViewStays = 30;
+constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
 // menu's), whether it takes a number, and how much it takes where the page does not say.
@@ -77,6 +82,7 @@ bool SettingsScreen::open() {
     asked_ = se_ = 0;
     holding_ = -1;
     reshape_ = -1;
+    camera_ = done_ = -1;
     typed_.clear();
     clock_set_.clear();
     keyboard_.load();                                 // now, so that neither has the player waiting later
@@ -210,6 +216,40 @@ void SettingsScreen::set_picture(bool kept) {
     if (s_.set_picture) s_.set_picture(s_.proj.wide, 16 - (int)get(kept ? "dis_posSave" : "dis_pos").number());
 }
 
+void SettingsScreen::camera() {
+    if (camera_ < 0 || dialog_.active()) return;
+    camera_++;
+    if (done_ >= 0) {
+        if (++done_ < kViewStays) return;
+        camera_ = done_ = -1;
+        values_["funcResult"] = js::Value(1);         // the page looks for this once a second, and leaves
+    } else if (camera_ > kBeforeView && (s_.down() & kA)) {     // from anywhere: there is no pointer to aim
+        s_.play("WIPL_SE_BT_PUSH");
+        done_ = 0;
+    }
+}
+
+bool SettingsScreen::hides_pointer() const { return camera_ >= kBeforeView; }
+
+void SettingsScreen::draw_camera(float light) {
+    const int t = camera_ - kBeforeView - 1;          // frames the box has been up
+    if (camera_ < 0 || t < 0) return;
+    const float narrow = s_.proj.wide ? 608.0f / 832 : 1;
+    auto across = [narrow](float x) { return gfx::kW / 2 + (x - gfx::kW / 2) * narrow; };
+    gfx::fill(across(kViewX), kViewY, kViewW * narrow, kViewH, fade(rgba(102, 102, 102, 180), light));
+    if (t >= kFirstBlink && (t - kFirstBlink) % kBlink < kBlinkDark) return;
+    const Pointer* p = &s_.ptr[pointer_];             // the remote in use, or else the first that sees anything
+    for (int i = 0; i < kPads && !p->lights; i++) p = &s_.ptr[i];
+    for (int i = 0; i < p->lights; i++) {
+        const float x = kViewX + p->light_x[i] * kViewW, y = kViewY + p->light_y[i] * kViewH;
+        for (int row = (int)(y - kLightHigh); row <= (int)(y + kLightHigh); row++) {  // a disc, a row at a time
+            const float dy = (row + 0.5f - y) / kLightHigh, half = kLight * std::sqrt(std::max(0.0f, 1 - dy * dy));
+            if (half > 0 && row >= kViewY && row < kViewY + kViewH)
+                gfx::fill(across(x - half), row, 2 * half * narrow, 1, grey(light));
+        }
+    }
+}
+
 // The page the press leads to waits, unseen, until the screen is black: only then does the
 // picture change its shape.
 void SettingsScreen::reshape() {
@@ -286,6 +326,13 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (of_clock(name)) { clock_set_[name] = (int)v.number(); return; }
     if (name == "formID") { asked_ = (int)v.number(); return; }
     if (name == "setstring") { take((int)v.number()); return; }
+    // The Sensitivity page: its message, then the camera view, while the page waits for funcResult.
+    if (name == "pageID" && v.number() == 30) {
+        values_["funcResult"] = js::Value(0);
+        dialog_.open(s_.files.text(447), s_.files.text(46));
+        camera_ = 0;
+        done_ = -1;
+    }
     if (name == "funcID") {
         // The Sound page does without the music, so that its test sounds are heard.
         const int id = (int)v.number();
@@ -360,12 +407,12 @@ void SettingsScreen::input() {
     if (!s_.ptr[pointer_].on)
         for (int i = 0; i < kPads; i++) if (s_.ptr[i].on) { pointer_ = i; break; }
     const Pointer& p = s_.ptr[pointer_];
-    browser_->pointer(p.on, page_x(p.x), p.y);
+    browser_->pointer(p.on && !hides_pointer(), page_x(p.x), p.y);
     turned();
     if (holding_ >= 0 && !(s_.ptr[holding_].held & kA)) { browser_->release(); holding_ = -1; }
     for (int i = 0; i < kPads && turn_ < 0 && !leaving_ && !keyboard_.active() && !dialog_.active(); i++) {
         const Pointer& q = s_.ptr[i];
-        if ((q.down & kA) && q.on) {
+        if ((q.down & kA) && q.on && camera_ < 0) {
             pointer_ = i;
             browser_->pointer(true, page_x(q.x), q.y);
             show();                                   // as it looks when it is left
@@ -388,7 +435,9 @@ bool SettingsScreen::step(bool input_on) {
         typed_[editing_] = keyboard_.text();
         browser_->set_field(typed_[editing_]);
     }
-    if (asking && dialog_.step(input_on)) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+    // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
+    if (asking && dialog_.step(input_on) && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+    if (input_on && !asking) camera();
     if (reshape_ >= 0) reshape();
     else if (turn_ >= 0) {
         if (++turn_ > (turning_ ? kBeforeSlide + kSlide : kBeforeCross + kCross)) {
@@ -428,6 +477,7 @@ void SettingsScreen::draw(float light) {
         page(before_, 0, grey(1));
         page(now_, 0, grey(1, (float)k / kCross));
     }
+    draw_camera(light);
     if (keyboard_.active()) keyboard_.draw();
     dialog_.draw();
     if (reshape_ > kDarken) {
