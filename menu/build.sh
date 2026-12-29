@@ -18,6 +18,16 @@ for f in src/*.cpp src/wii/*.cpp "$CORE"/{util,compress,image,audio,synth,brsar,
   o="build/$(basename "$(dirname "$f")")_$(basename "${f%.cpp}").o"; objs+=("$o")
   for h in "$f" src/*.h src/wii/*.h "$CORE"/*.h build.sh; do [[ ! -e $h || $o -nt $h ]] || { todo+=("$f" "$o"); break; }; done
 done
+# The program that starts a Wii game. It is linked where the Wii Menu itself runs, so that a game
+# can load over the rest of memory, and is carried inside the menu.
+if [[ ! -e build/booter_dol.o || -n $(find src/boot src/wii/di.h build.sh -newer build/booter_dol.o) ]]; then
+    powerpc-eabi-g++ "${flags[@]}" -Isrc/wii -fno-exceptions -fno-rtti src/boot/booter.cpp "${mach[@]}" -Wl,--section-start,.init=0x81330000 \
+        -L"$DEVKITPRO/libogc/lib/wii" -logc -lm -o build/booter.elf
+    elf2dol build/booter.elf build/booter.dol
+    (cd build && { bin2s -a 32 booter.dol; echo; } > booter_dol.S)
+    powerpc-eabi-gcc "${mach[@]}" -c build/booter_dol.S -o build/booter_dol.o
+fi
+objs+=(build/booter_dol.o)
 (( ${#todo[@]} )) && printf '%s\0' "${todo[@]}" | xargs -0 -n 2 -P "$jobs" bash -c 'src="${@: -2:1}"; obj="${@: -1}"; "${@:1:$#-2}" -c "$src" -o "$obj"' _ powerpc-eabi-g++ "${flags[@]}"
 powerpc-eabi-g++ "${objs[@]}" "${mach[@]}" -L"$DEVKITPRO/libogc/lib/wii" -L"$DEVKITPRO/portlibs/ppc/lib" -lwiiuse -lbte -lz -logc -lm -o build/boot.elf
 elf2dol build/boot.elf build/boot.dol

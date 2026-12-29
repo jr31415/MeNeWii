@@ -7,6 +7,7 @@
 #include <string.h>
 #ifdef HW_RVL
 #include <ogc/isfs.h>
+#include <ogc/wiilaunch.h>
 #endif
 
 int main(void) {
@@ -37,6 +38,11 @@ int main(void) {
     ISFS_CreateFile(path, 0, 3, 3, 3);
     const s32 fd = ISFS_Open(path, ISFS_OPEN_WRITE);
     if (fd >= 0) { ISFS_Write(fd, text, n); ISFS_Close(fd); }
+#endif
+#ifdef BACK_TO_MENU
+    for (int i = 0; i < 300; i++) VIDEO_WaitVSync();
+    WII_Initialize();
+    WII_ReturnToMenu();                               // what a game's HOME Menu does
 #endif
     for (;;) VIDEO_WaitVSync();
 }

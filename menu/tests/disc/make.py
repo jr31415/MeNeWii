@@ -2,6 +2,7 @@
 """Builds two discs of our own for Dolphin, to see what the Wii Menu and MeNeWii do with them.
 
   make.py <out folder> [--banner opening.bnr]     a GameCube image (gc.iso) and a Wii one (wii.iso)
+With --back the Wii program returns to the menu after five seconds, as a game does.
 
 The Wii disc needs a banner for the Disc Channel to show. Any file in that format does, such as the
 first content of an installed channel in a test Wii folder; it is copied into the disc and must
@@ -34,9 +35,9 @@ def apploader(work):
     return head.ljust(0x20, b"\0") + code
 
 
-def game(work, machine):                              # "rvl": a Wii program, "ogc": a GameCube one
+def game(work, machine, *extra):                      # "rvl": a Wii program, "ogc": a GameCube one
     elf, dol = os.path.join(work, machine + ".elf"), os.path.join(work, machine + ".dol")
-    run(GCC, "-DGEKKO", "-DHW_RVL" if machine == "rvl" else "-DHW_DOL", "-m" + machine, "-mcpu=750", "-meabi", "-mhard-float", "-O2", "-I" + os.path.join(DKP, "libogc/include"),
+    run(GCC, "-DGEKKO", "-DHW_RVL" if machine == "rvl" else "-DHW_DOL", "-m" + machine, "-mcpu=750", "-meabi", "-mhard-float", "-O2", "-I" + os.path.join(DKP, "libogc/include"), *extra,
         os.path.join(HERE, "testgame.c"), "-o", elf, "-L" + os.path.join(DKP, "libogc/lib", "wii" if machine == "rvl" else "cube"), "-logc", "-lm")
     run(ELF2DOL, elf, dol)
     return open(dol, "rb").read()
@@ -56,10 +57,14 @@ def bi2(region):
     return bytes(b)
 
 
+def game_id(prefix, region):                           # the fourth letter says which consoles the disc is for
+    return prefix + {0: "J", 1: "E", 2: "P", 4: "K"}[region] + "01"
+
+
 def gamecube(path, loader, dol, region):
     DOL, FST = 0x10000, 0x200000
     fst = struct.pack(">III", 0x01000000, 0, 1) + bytes(20)          # the root and nothing in it
-    h = header("GMNE01", False, "MeNeWii GameCube test disc")
+    h = header(game_id("GMN", region), False, "MeNeWii GameCube test disc")
     struct.pack_into(">IIII", h, 0x420, DOL, FST, len(fst), len(fst))
     image = bytearray(0x400000)
     image[0:0x440] = h
@@ -91,8 +96,9 @@ def ticket_and_tmd(title, region):
 def wii(path, loader, dol, banner, region):
     """One game partition, neither encrypted nor hashed (header bytes 0x60 and 0x61, which Dolphin follows)."""
     PART, DATA, DOL, FST, BNR = 0x50000, 0x20000, 0x10000, 0x80000, 0x100000
-    title = 0x0001000000000000 | int.from_bytes(b"RMNE", "big")
-    h = header("RMNE01", True, "MeNeWii Wii test disc")
+    name = game_id("RMN", region)
+    title = 0x0001000000000000 | int.from_bytes(name[:4].encode(), "big")
+    h = header(name, True, "MeNeWii Wii test disc")
     h[0x60] = h[0x61] = 1
 
     names, files = b"opening.bnr\0", []
@@ -131,13 +137,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out")
     ap.add_argument("--banner")
+    ap.add_argument("--back", action="store_true")
     ap.add_argument("--region", type=int, default=1)              # 0 Japan, 1 America, 2 Europe, 4 Korea
     a = ap.parse_args()
     work = os.path.join(a.out, "work")
     os.makedirs(work, exist_ok=True)
     loader = apploader(work)
     gamecube(os.path.join(a.out, "gc.iso"), loader, game(work, "ogc"), a.region)
-    wii(os.path.join(a.out, "wii.iso"), loader, game(work, "rvl"), a.banner, a.region)
+    wii(os.path.join(a.out, "wii.iso"), loader, game(work, "rvl", *(["-DBACK_TO_MENU"] if a.back else [])), a.banner, a.region)
     print("built", a.out)
 
 

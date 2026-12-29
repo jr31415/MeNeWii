@@ -4,6 +4,7 @@
 #include <malloc.h>
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/machine/processor.h>
 #include <ogc/wiilaunch.h>
 #include <unistd.h>
 #include <wiiuse/wpad.h>
@@ -11,11 +12,14 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
 #include "sound_out.h"
 
 using namespace mnw;
+
+extern "C" const u8 booter_dol[];                     // src/boot, built into this program
 
 namespace {
 
@@ -119,8 +123,50 @@ void read_clock(Clock& c) {
     c = {d->tm_year + 1900, d->tm_mon + 1, d->tm_mday, d->tm_wday, d->tm_hour, d->tm_min, d->tm_sec};
 }
 
-// Returns the channel to start, or 0.
-u64 run() {
+// A Wii game is started by a program of its own that sits high in memory, out of the game's way.
+[[noreturn]] void start_wii_disc() {
+    struct Dol { u32 from[18], to[18], len[18], bss, bss_len, entry; };
+    const Dol& d = *(const Dol*)booter_dol;
+    VIDEO_WaitVSync();                                // the black picture is up
+    SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    u32 level;
+    _CPU_ISR_Disable(level);
+    (void)level;
+    for (int i = 0; i < 18; i++) {
+        if (!d.len[i]) continue;
+        std::memcpy((void*)d.to[i], booter_dol + d.from[i], d.len[i]);
+        DCFlushRange((void*)d.to[i], d.len[i]);
+        ICInvalidateRange((void*)d.to[i], d.len[i]);
+    }
+    ((void (*)())d.entry)();
+    for (;;) {}
+}
+
+// A GameCube game: the console's GameCube half takes over, with the picture set for the disc.
+// Returns only when that failed.
+std::string start_gamecube(int region) {
+    const bool pal = region == 2;
+    const bool progressive = CONF_GetProgressiveScan() > 0 && VIDEO_HaveComponentCable();
+    VIDEO_Configure(pal ? &TVPal528IntDf : progressive ? &TVNtsc480Prog : &TVNtsc480IntDf);
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    VIDEO_WaitVSync();
+    *(volatile u32*)0x800000CC = pal ? VI_PAL : VI_NTSC;
+    DCFlushRange((void*)0x800000CC, 4);
+    WII_Initialize();
+    const s32 r = WII_LaunchTitle(0x0000000100000100ULL);       // "BC", which starts MIOS
+    return fmt("The GameCube game could not be started (error %d).", (int)r);
+}
+
+// How the menu was left.
+struct Chosen {
+    Leave leave = Leave::kNone;
+    u64 title = 0;                                    // for kTitle
+    DiscInfo disc;                                    // for kDisc
+};
+
+Chosen run() {
     Settings set;
     set.language = CONF_GetLanguage();
     int r = CONF_GetRegion();
@@ -139,6 +185,7 @@ u64 run() {
     read_clock(sh.clock);
     Menu menu(sh);
     SoundOut out;
+    DiscDrive drive(set.region);
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
@@ -151,6 +198,7 @@ u64 run() {
     while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && loader.problem.empty()) {
         read_remotes(sh);
         read_clock(sh.clock);
+        drive.poll(sh.disc);
         out.play(sh.sounds);
         menu.step();
         gfx::frame_begin();
@@ -162,7 +210,7 @@ u64 run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     if (!loader.problem.empty()) throw Error(loader.problem);
-    return menu.leave == Leave::kTitle && !power_pressed ? menu.title : 0;
+    return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc};
 }
 
 }  // namespace
@@ -175,16 +223,22 @@ int main(int, char**) {
     WPAD_SetPowerButtonCallback([](s32) { power_pressed = true; });
     srand((unsigned)gettime());
     std::string problem;
-    u64 title = 0;
-    try { title = run(); }
+    Chosen chosen;
+    try { chosen = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
-    if (title) {                                      // everything of the menu is shut down by now
+    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc) {   // everything of the menu is shut down by now
         WPAD_Shutdown();
         ISFS_Deinitialize();
-        WII_Initialize();
-        const s32 r = WII_LaunchTitle(title);         // does not come back if it works
-        problem = fmt("The channel could not be started (error %d).", (int)r);
+        if (chosen.leave == Leave::kTitle) {
+            WII_Initialize();
+            const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
+            problem = fmt("The channel could not be started (error %d).", (int)r);
+        } else if (chosen.disc.state == DiscInfo::kGameCube) {
+            problem = start_gamecube(chosen.disc.region);
+        } else {
+            start_wii_disc();
+        }
         ISFS_Initialize();
         WPAD_Init();
     }

@@ -8,11 +8,11 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 
 | Works | Missing |
 |---|---|
-| Health and safety notice (checked in 4:3 only) | Reading and starting discs |
+| Health and safety notice (checked in 4:3 only) | Parental controls on discs, and updating the system from one |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
 | Opening a channel, going back, starting it | HOME Menu (HOME only quits) |
 | Going on to the next or previous one with the arrows or - and + | Moving channels, Wii Options, Message Board, SD Card Menu |
-| Disc Channel with an empty drive | Noting what was played, for the Message Board |
+| Disc Channel: Wii and GameCube discs, shown and started (in Dolphin only so far) | Noting what was played, for the Message Board |
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 
