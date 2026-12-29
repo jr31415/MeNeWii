@@ -216,21 +216,39 @@ Mtx MainScreen::tile_at(int slot) const {
 }
 
 // --- picture ----------------------------------------------------------------------------
+// Today as the console writes it: each kind of console, and each of its languages, has its own way.
+// Read off recordings of the Wii Menu.
 std::string MainScreen::date_text() const {
     const Clock& c = s_.clock;
-    std::string day = s_.files.text(110 + (c.weekday + 6) % 7);
-    return s_.set.region == 1 ? fmt("%s %d/%d", day.c_str(), c.month, c.day) : fmt("%s %d/%d", day.c_str(), c.day, c.month);
+    const std::string day = s_.files.text(110 + (c.weekday + 6) % 7);
+    const char* const w = day.c_str();
+    const int m = c.month, d = c.day, language = s_.set.language;
+    switch (s_.set.region) {
+    case 0: return fmt("%d月%d日(%s)", m, d, w);                            // Japan
+    case 4: return fmt("%d월 %d일(%s)", m, d, w);                           // Korea
+    case 2:                                                                // Europe, with two digits each
+        if (language == 2) return fmt("%02d.%02d. (%s)", d, m, w);         // German
+        return fmt(language == 4 || language == 6 ? "%s %02d-%02d" : "%s %02d/%02d", w, d, m);      // Spanish, Dutch
+    default:                                                               // America
+        if (language == 4) return fmt("%s %02d-%02d", w, d, m);            // Spanish
+        if (language == 3) return fmt("%s %02d-%02d", w, m, d);            // French
+        return fmt("%s %d/%d", w, m, d);                                   // English alone has no leading noughts
+    }
 }
 
 void MainScreen::clock_digits() {
     const Clock& c = s_.clock;
-    bool half = s_.set.region == 1;                   // 12-hour clock
-    int h = half ? (c.hour + 11) % 12 + 1 : c.hour;
+    // Europe counts to 24; America writes AM and PM after the time, Japan and Korea before it.
+    // Noon is 12 o'clock, but in Japan 0 o'clock.
+    const int region = s_.set.region;
+    const bool half = region != 2;
+    const int h = region == 2 ? c.hour : region == 0 ? c.hour % 12 : (c.hour + 11) % 12 + 1;
     auto num = [&](const char* pane, int d) { clock_.set_texture(pane, 0, d < 0 ? std::string("my_Clock_aa.tpl") : fmt("my_Clock_a%d.tpl", d)); };
     num("Clock3", h >= 10 ? h / 10 : -1); num("Clock2", h % 10); num("Clock1", c.minute / 10); num("Clock0", c.minute % 10);
-    clock_.at("AM_PM").show(false);
-    clock_.at("AM_PM_R").show(half);
-    clock_.set_texture("AM_PM_R", 0, c.hour < 12 ? "my_Clock_b0.tpl" : "my_Clock_b1.tpl");
+    const bool before = region == 0 || region == 4;
+    clock_.at("AM_PM").show(before);
+    clock_.at("AM_PM_R").show(half && !before);
+    for (const char* n : {"AM_PM", "AM_PM_R"}) clock_.set_texture(n, 0, c.hour < 12 ? "my_Clock_b0.tpl" : "my_Clock_b1.tpl");
 }
 
 void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
