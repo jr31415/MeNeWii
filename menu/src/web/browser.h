@@ -23,7 +23,8 @@ public:
     void open(const std::string& path);                                     // at once
     void step(float ms);                                                    // one frame of time: timers, and pages asked for
     void pointer(bool on, float x, float y);                                // in page coordinates, 608 x 456
-    void click();                                                           // A, where the pointer is
+    void click();                                                           // A pressed, where the pointer is
+    void release();                                                         // ... and let go again
     void key(int code);                                                     // the D-pad: 37 left, 39 right
     // The field that was pressed last, which the console's keyboard fills: what is in it and how many
     // characters it takes (0: it does not say). False: the last press was not on one.

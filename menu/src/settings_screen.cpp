@@ -31,6 +31,18 @@ const Field kFields[] = {
 // What Back and leaving put back as it was, if it was not confirmed.
 const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos"};
 
+// The parts of the date and time, as the pages name them.
+bool of_clock(const std::string& name) { return name == "year" || name == "month" || name == "date" || name == "hour" || name == "minute"; }
+
+// Seconds since the start of 1970. (Days: H. Hinnant's count for the civil calendar.)
+std::int64_t seconds(int year, int month, int day, int hour, int minute, int second) {
+    year -= month <= 2;
+    const int era = year / 400, of_era = year - era * 400;
+    const int of_year = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+    const int days = era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468;
+    return (std::int64_t)days * 86400 + hour * 3600 + minute * 60 + second;
+}
+
 u32 grey(float light, float alpha = 1) {
     const u32 v = (u32)(255 * clamp01(light) + 0.5f);
     return v << 24 | v << 16 | v << 8 | (u32)(255 * clamp01(alpha) + 0.5f);
@@ -61,7 +73,9 @@ bool SettingsScreen::open() {
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
+    holding_ = -1;
     typed_.clear();
+    clock_set_.clear();
     keyboard_.load();                                 // now, so that neither has the player waiting later
     dialog_.load();
     try {
@@ -122,11 +136,6 @@ void SettingsScreen::read_console() {
     values_["pal"] = js::Value(s_.set.region == 2 ? 1 : 0);
     values_["directUrl"] = js::Value(0);
     values_["funcResult"] = js::Value(1);             // whatever a page asks the console to do has worked
-    values_["year"] = js::Value(s_.clock.year - 2000);
-    values_["month"] = js::Value(s_.clock.month);
-    values_["date"] = js::Value(s_.clock.day);
-    values_["hour"] = js::Value(s_.clock.hour);
-    values_["minute"] = js::Value(s_.clock.minute);
     values_["language"] = js::Value(s_.set.language);                    // as the menu runs, saved or not
     if (s_.set.sensor_bar >= 0) values_["sensorBar"] = js::Value(s_.set.sensor_bar);
     saved_ = values_;
@@ -172,6 +181,27 @@ void SettingsScreen::save() {
     if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) log("the console's settings were not saved");
 }
 
+// The console keeps the time as its clock chip's count plus a number in the settings file,
+// IPL.CB, so setting the date or time moves that number. A new time starts at its minute's first
+// second; a new date keeps the time of day.
+void SettingsScreen::set_clock() {
+    const Clock& c = s_.clock;
+    auto part = [this](const char* name, int now) { const auto f = clock_set_.find(name); return f == clock_set_.end() ? now : f->second; };
+    const bool time = clock_set_.count("hour") || clock_set_.count("minute");
+    const int year = part("year", c.year - 2000) + 2000, month = part("month", c.month), day = part("date", c.day),
+              hour = part("hour", c.hour), minute = part("minute", c.minute);
+    clock_set_.clear();
+    if (year < 2000 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
+    const std::int64_t by = seconds(year, month, day, hour, minute, time ? 0 : c.second) - seconds(c.year, c.month, c.day, c.hour, c.minute, c.second);
+    const Sysconf file(s_.nand);
+    const View now = file.bytes("IPL.CB");
+    if (!by || now.n != 4) return;
+    const u32 bias = file.number("IPL.CB", 0) + (u32)by;
+    const std::map<std::string, Bytes> change{{"IPL.CB", {(u8)(bias >> 24), (u8)(bias >> 16), (u8)(bias >> 8), (u8)bias}}};
+    if (s_.save_settings && s_.save_settings(change)) s_.clock_shift += by;
+    else log("the console's clock was not set");
+}
+
 void SettingsScreen::ask() {
     const int id = asked_;
     asked_ = 0;
@@ -207,6 +237,10 @@ void SettingsScreen::take(int what) {
 }
 
 js::Value SettingsScreen::get(const std::string& name) {
+    if (of_clock(name)) {
+        const Clock& c = s_.clock;
+        return js::Value(name == "year" ? c.year - 2000 : name == "month" ? c.month : name == "date" ? c.day : name == "hour" ? c.hour : c.minute);
+    }
     // "languageSave": what was last confirmed, which Back goes back to.
     const bool kept = ends_with(name, "Save");
     const std::map<std::string, js::Value>& from = kept ? saved_ : values_;
@@ -222,6 +256,7 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         return;
     }
     if (name == "finish") { leaving_ = true; return; }
+    if (of_clock(name)) { clock_set_[name] = (int)v.number(); return; }
     if (name == "formID") { asked_ = (int)v.number(); return; }
     if (name == "setstring") { take((int)v.number()); return; }
     if (name == "funcID") {
@@ -249,6 +284,7 @@ void SettingsScreen::write_back() {
     s_.set.language = (int)get("language").number();
     apply_sound_mode();
     save();
+    if (!clock_set_.empty()) set_clock();
 }
 
 void SettingsScreen::apply_sound_mode() {
@@ -285,6 +321,7 @@ void SettingsScreen::turned() {
     std::swap(now_, before_);
     shown_ = ~0u;
     typed_.clear();
+    holding_ = -1;
     turn_ = 0;
     turning_ = way_;
     way_ = 0;
@@ -296,6 +333,7 @@ void SettingsScreen::input() {
     const Pointer& p = s_.ptr[pointer_];
     browser_->pointer(p.on, page_x(p.x), p.y);
     turned();
+    if (holding_ >= 0 && !(s_.ptr[holding_].held & kA)) { browser_->release(); holding_ = -1; }
     for (int i = 0; i < kPads && turn_ < 0 && !leaving_ && !keyboard_.active() && !dialog_.active(); i++) {
         const Pointer& q = s_.ptr[i];
         if ((q.down & kA) && q.on) {
@@ -303,6 +341,7 @@ void SettingsScreen::input() {
             browser_->pointer(true, page_x(q.x), q.y);
             show();                                   // as it looks when it is left
             browser_->click();
+            holding_ = i;
             if (asked_) ask();
         } else if (q.down & kPrev) browser_->key(37);     // only - and + turn the pages, not the D-pad
         else if (q.down & kNext) browser_->key(39);

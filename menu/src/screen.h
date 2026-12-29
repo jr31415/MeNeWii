@@ -34,6 +34,7 @@ struct Shared {
     // False: not saved. Empty where there is nothing to save to.
     std::function<bool(const std::map<std::string, Bytes>&)> save_settings{};
     float frame_ms = 1000.0f / 60;                    // how long a frame is: 20 at 50 Hz
+    std::int64_t clock_shift = 0;                     // seconds the settings have moved the clock by; the platform adds it
     u32 down() const { u32 b = 0; for (const Pointer& p : ptr) b |= p.down; return b; }
     // Button b was pressed by a pointer for which the test holds.
     template <class F> bool pressed(u32 b, F&& over) const { for (const Pointer& p : ptr) if (p.on && (p.down & b) && over(p)) return true; return false; }

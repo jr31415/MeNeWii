@@ -248,7 +248,8 @@ void Browser::step(float ms) {
         std::vector<Window::Timer> due;
         for (auto& t : w->timers) t.left -= ms;
         for (size_t i = 0; i < w->timers.size();) {
-            if (w->timers[i].left <= 0) { due.push_back(w->timers[i]); w->timers.erase(w->timers.begin() + (std::ptrdiff_t)i); }
+            if (w->timers[i].left <= 0.5f) {          // nine frames are 150 ms, rounding errors and all
+                due.push_back(w->timers[i]); w->timers.erase(w->timers.begin() + (std::ptrdiff_t)i); }
             else i++;
         }
         for (const auto& t : due) { if (t.fn) call(*w, t.fn); else run(*w, t.code); }
@@ -296,6 +297,10 @@ void Browser::click() {
     while (link && !(link->tag == "a" && link->has("href"))) link = link->parent;
     const std::string href = link ? link->value("href") : "", target = link ? link->value("target") : "";
     field_ = over_->field() && !over_->has("readonly") ? over_ : nullptr;
+    // The console sends mouse-up at once with the press and again when A is let go: the pages'
+    // held arrows count on it to repeat.
+    dispatch(w, over_, "onmousedown");
+    dispatch(w, over_, "onmouseup");
     dispatch(w, over_, "onclick");
     if (lower(href).compare(0, 11, "javascript:") == 0) {      // a link may run a script instead
         const std::string code = href.substr(11);
@@ -304,6 +309,12 @@ void Browser::click() {
         Window& to = target == "_top" || target == "_parent" ? w.top() : w;
         to.go = resolve(w.path, href);
     }
+    pending();
+}
+
+void Browser::release() {
+    if (!over_ || !over_in_) return;
+    dispatch(*over_in_, over_, "onmouseup");
     pending();
 }
 

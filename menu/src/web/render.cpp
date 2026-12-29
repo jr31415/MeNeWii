@@ -285,14 +285,18 @@ public:
 
     // --- lines ---------------------------------------------------------------------------------
     Font& font(const Style& s) const { return *(s.gothic ? fonts_.gothic : fonts_.pgothic); }
+    // Each glyph is moved on by a whole number of pixels, as in the console's browser.
+    static float step_of(Font& f, int glyph, float size) { return std::floor(f.advance(glyph) * size / f.units + 0.5f); }
     float advance(const Style& s, u32 cp) const {
         Font& f = font(s);
-        return f.advance(f.glyph(cp)) * s.size / f.units;
+        return step_of(f, f.glyph(cp), s.size);
     }
     void metrics(const Style& s, float& above, float& below) const {
         Font& f = font(s);
-        const float a = f.ascent * s.size / f.units, d = -f.descent * s.size / f.units, natural = a + d + f.line_gap * s.size / f.units;
-        const float line = s.line >= 0 ? s.line : natural, half = (line - a - d) / 2;
+        const float a = f.ascent * s.size / f.units, d = -f.descent * s.size / f.units;
+        // A line without a height of its own is as tall as the font's ascent and descent in whole
+        // pixels, without the gap the font asks for: at 60 px the pages' own places count on it.
+        const float line = s.line >= 0 ? s.line : std::floor(a + 0.5f) + std::floor(d + 0.5f), half = (line - a - d) / 2;
         above = a + half; below = d + half;
     }
 
@@ -425,7 +429,7 @@ public:
                 c.repeat_x = s.bold;                  // thickened: the console's fonts have no bold of their own
                 layer.cmds.push_back(c);
             }
-            pen += f.advance(g) * s.size / f.units;           // bold is no wider
+            pen += step_of(f, g, s.size);                     // bold is no wider
         }
     }
 

@@ -155,8 +155,8 @@ struct UsbKeyboard {
     }
 };
 
-void read_clock(Clock& c) {
-    time_t t = time(nullptr);
+void read_clock(Clock& c, std::int64_t shift) {
+    time_t t = time(nullptr) + (time_t)shift;
     tm* d = gmtime(&t);
     c = {d->tm_year + 1900, d->tm_mon + 1, d->tm_mday, d->tm_wday, d->tm_hour, d->tm_min, d->tm_sec};
 }
@@ -221,7 +221,7 @@ Chosen run() {
     sh.background = background;
     sh.save_settings = save_settings;
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
-    read_clock(sh.clock);
+    read_clock(sh.clock, 0);
     Menu menu(sh);
     SoundOut out;
     DiscDrive drive(set.region);
@@ -238,7 +238,7 @@ Chosen run() {
     while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && loader.problem.empty()) {
         read_remotes(sh);
         keyboard.read(sh);
-        read_clock(sh.clock);
+        read_clock(sh.clock, sh.clock_shift);
         drive.poll(sh.disc);
         out.play(sh.sounds);
         menu.step();
