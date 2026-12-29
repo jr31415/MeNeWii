@@ -233,8 +233,9 @@ ChannelScreen::Event ChannelScreen::step() {
         if (a) a->stop(voice_, 1);
         voice_ = 0;
     }
+    // A channel left before it was heard stays silent: close() has nothing to stop then.
     const int heard = parts_->own() ? DiscScreen::tune_age(parts_->state()) : kSoundAge;
-    if (age_ == (changed_ && heard < kSwitchSoundAge ? kSwitchSoundAge : heard)) {
+    if (state_ != kClosing && age_ == (changed_ && heard < kSwitchSoundAge ? kSwitchSoundAge : heard)) {
         if (parts_->own()) voice_ = s_.play(DiscScreen::tune(parts_->state()));
         else if (a && parts_->sound) voice_ = a->play(parts_->sound, kVoice);
     }

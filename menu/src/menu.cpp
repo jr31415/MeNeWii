@@ -136,7 +136,7 @@ void Menu::grid_step(bool input) {
         const ChannelScreen::Event e = channel->step();
         if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); }
         else if (e == ChannelScreen::kStartDisc) leave = Leave::kDisc;
-        if (choice == MainScreen::kEarlier || choice == MainScreen::kLater) {
+        if ((choice == MainScreen::kEarlier || choice == MainScreen::kLater) && channel->shown()) {   // not one being left
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
             main->choose(at);
             channel->change(slots[at], at);
