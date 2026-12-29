@@ -454,7 +454,9 @@ void Layout::text(Pane& q, const Mtx& w, float alpha, float x0, float y0, const 
     auto lines = shape(q, widest);
     if (q.font < 0 || q.font >= (int)fonts_.size() || !fonts_[q.font]) return;
     SysFont& f = *fonts_[q.font];
-    float sx = q.fw / f.width, sy = q.fh / f.height, pitch = f.line_feed * sy + q.line_space, total = pitch * (lines.size() - 1) + f.height * sy;
+    float sx = q.fw / f.width, sy = q.fh / f.height, pitch = f.line_feed * sy + q.line_space,
+          // A single line is centred with its spacing counted in; several lines are not. Both as measured in the console.
+          total = pitch * (lines.size() - 1) + f.height * sy + (lines.size() == 1 ? q.line_space : 0);
     auto len = [&](const std::vector<SysFont::Glyph>& l) { float a = 0; for (const auto& g : l) a += g.advance * sx + q.char_space; return l.empty() ? 0 : a - q.char_space; };
     int ax = q.align % 3, ay = q.align / 3, la = q.line_align ? q.line_align - 1 : ax;
     float left = x0 + (q.srt[Pane::W] - widest) * ax * 0.5f, y = y0 - (q.srt[Pane::H] - total) * ay * 0.5f;

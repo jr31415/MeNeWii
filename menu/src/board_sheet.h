@@ -1,14 +1,15 @@
-// A memo opened from the Message Board: it grows out of its note, and scrolls if it is long.
+// A message opened from the Message Board: it grows out of its note, and scrolls if it is long.
+// Memos and e-mail are read on one sheet, letters from a Wii on another with the same parts.
 #pragma once
 #include "board_store.h"
 #include "screen.h"
 
 namespace mnw {
 
-class BoardMemo {
+class BoardSheet {
 public:
-    explicit BoardMemo(Shared& s) : s_(s) {}
-    void load(const Arc& board);
+    explicit BoardSheet(Shared& s) : s_(s) {}
+    void load(const Arc& board, const std::string& layout);
     void open(const Letter& letter);                  // starts growing out of its place on the board
     void close();                                     // ... and goes back into it
     bool shown() const { return shown_; }
@@ -28,6 +29,7 @@ private:
     Play fly_, appear_p_, loop_p_, focus_[2], press_p_[2];
     bool shown_ = false, closing_ = false, over_[2] = {};
     int lines_ = 1, t_ = 0;
+    int piece_ = 1;                                   // ruled lines to one piece of the sheet's body
     float x_ = 0, y_ = 0;                             // where its note lies
     float body_y_ = 0, foot_y_ = 0;
     float at_ = 0, from_ = 0, to_ = 0;                // how far it is scrolled, layout units

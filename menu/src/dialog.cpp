@@ -11,9 +11,6 @@ Dialog::Dialog(Shared& s) : s_(s) {}
 
 void Dialog::load(Window& w, const std::string& name, int first) {
     w.lyt.reset(new Layout(s_.files.layout("dlgWdw"), name, s_.files.fonts));
-    // The console has the buttons' words in the middle of them, lower than the file does.
-    for (const char* n : {"T_BtnA", "T_BtnB"})
-        if (Pane* p = w.lyt->pane(n)) p->srt[Pane::Y] = 1;
     w.in = w.lyt->anim(name + "_DialogIn");
     w.out = w.lyt->anim(name + "_DialogOut");
     for (int b = first; b < 2; b++) {

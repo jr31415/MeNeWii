@@ -27,8 +27,6 @@ bool ApList::load() {
             arrow_press_[a] = l->anim(n + "ArwSelect", group);
         }
         if (!in_ || !out_ || !roll_[0] || !roll_[1]) return false;
-        for (int k = 0; k < kPanes; k++)              // the names, where the console has them
-            if (Pane* q = l->pane("T_Name" + std::to_string(k))) q->srt[Pane::Y] -= 1;
         lyt_ = std::move(l);
     } catch (const Error&) { return false; }
     return true;

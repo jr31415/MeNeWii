@@ -1,6 +1,6 @@
 // The Wii Message Board: a day's page, the calendar and the choice of what to write.
 #pragma once
-#include "board_memo.h"
+#include "board_sheet.h"
 #include "board_notes.h"
 #include "main_screen.h"
 
@@ -42,7 +42,8 @@ private:
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
     BoardNotes notes_;
-    BoardMemo memo_;
+    BoardSheet memo_, letter_;
+    BoardSheet* read_ = &memo_;                      // the one in use
     int opening_ = 0;                                  // the note on its way to being read
     float page_ = 0;                                  // how far apart two days lie on the board, layout units
     const Anim *scroll_ = nullptr, *change_ = nullptr, *mail_new_ = nullptr, *back_in_ = nullptr, *back_out_ = nullptr;

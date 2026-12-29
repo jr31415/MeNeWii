@@ -40,7 +40,6 @@ bool PinWindow::load() {
         l->set_text("T_Before", s_.files.text(328));
         l->set_text("T_BtnA", s_.files.text(37));
         l->set_text("T_BtnB", s_.files.text(46));
-        if (Pane* q = l->pane("T_Dialog")) q->srt[Pane::Y] += 1.5f;     // where the console has it
         lyt_ = std::move(l);
     } catch (const Error&) { return false; }
     return true;

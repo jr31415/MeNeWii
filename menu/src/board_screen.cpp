@@ -47,7 +47,7 @@ Clock date_of(long n) {
 long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
 }  // namespace
 
-BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s) {}
+BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s), letter_(s) {}
 
 std::vector<Letter> BoardScreen::letters(long day) {
     const Clock d = date_of(day);
@@ -119,7 +119,8 @@ void BoardScreen::load() {
     for (int d = 0; d < 3; d++) for (int c = 0; c < 7; c++) cal_->set_text(kNames[d][c], s_.files.text(110 + (monday_first() ? c : (c + 6) % 7)));
     week_->apply(monday_first() ? 1.0f : 0.0f);
     notes_.load(board);
-    memo_.load(board);
+    memo_.load(board, "my_Memo_a");
+    letter_.load(board, "my_LetterL");
     if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
     bar_ = std::move(bar);
 }
@@ -225,8 +226,6 @@ void BoardScreen::turn_day(int dir) {
 }
 
 void BoardScreen::open_note(int i) {
-    const Letter& l = notes_.letter(i);
-    if (l.kind != Letter::kMemo) return;              // letters are not read yet
     balloons_->drop();
     s_.play("WIPL_SE_BOARD_SELECT");
     opening_ = i;
@@ -301,7 +300,7 @@ bool BoardScreen::step(bool input) {
     for (Play& p : place_p_) p.next();
     balloons_->step();
     notes_.step();
-    memo_.step(input && mode_ == kNote);
+    read_->step(input && mode_ == kNote);
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -368,12 +367,16 @@ bool BoardScreen::step(bool input) {
             back_p_.once(back_in_);
             change_p_.start(change_, 3100, 3113);
         }
-        if (t_ == kNoteMoves + 1) memo_.open(notes_.letter(opening_));
+        if (t_ == kNoteMoves + 1) {
+            const Letter& l = notes_.letter(opening_);
+            read_ = l.kind == Letter::kLetter ? &letter_ : &memo_;
+            read_->open(l);
+        }
         if (t_ == kBackIn) change_p_.start(change_, 3600, 3613);
         if (t_ == kNoteUp) enter(kNote);
         break;
     case kFromNote:
-        if (t_ == kViewGoes) { memo_.close(); notes_.put_back(); back_p_.once(back_out_); change_p_.start(change_, 3620, 3633); }
+        if (t_ == kViewGoes) { read_->close(); notes_.put_back(); back_p_.once(back_out_); change_p_.start(change_, 3620, 3633); }
         if (t_ == kNoteArrows) arrows(true);
         if (t_ == kDayBar) change_p_.start(change_, 3226, 3239);
         if (t_ == kNoteDown) enter(kDay);
@@ -465,8 +468,11 @@ void BoardScreen::draw() {
         mail_->draw(p);
     }
 
-    memo_.draw();                                      // the bar and its buttons lie over it
+    read_->draw();                                      // the bar and its buttons lie over it
     change_p_.apply();
+    // A white envelope cannot be thrown away: no bin comes up for one.
+    const bool no_bin = (mode_ == kToNote || mode_ == kNote || mode_ == kFromNote) && notes_.letter(opening_).kind == Letter::kCard;
+    if (Pane* q = btn_->pane("N_Dust")) q->gone = no_bin;
     if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
     for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_}) b->p.apply();
     for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(false);

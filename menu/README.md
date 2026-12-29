@@ -19,7 +19,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |
-| Message Board: the way there and back, going from day to day, the calendar the three Create Message cards, and each day's notes and envelopes read from the console; opening a memo, scrolling a long one and going back; compared with the real one in Dolphin (picking a day in the calendar has not been compared) | Opening a letter or envelope, deleting and moving messages, Today's Play History, writing a memo or a letter, the Address Book |
+| Message Board: the way there and back, going from day to day, the calendar the three Create Message cards, and each day's notes and envelopes read from the console; opening a memo, letter or e-mail, scrolling a long one and going back; compared with the real one in Dolphin (picking a day in the calendar has not been compared) | Deleting and moving messages, photos and Miis attached to a letter, replying to one, Today's Play History, writing a memo or a letter, the Address Book |
 
 With Screen Burn-in Reduction on, the picture is dimmed after five minutes in which nothing is pressed or moved, by the message to IOS that the Wii Menu sends (its program was read for this; it has not been seen on a real console, and Dolphin does not show it).
 
