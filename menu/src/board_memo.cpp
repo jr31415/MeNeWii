@@ -1,0 +1,152 @@
+#include "board_memo.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace mnw {
+
+namespace {
+constexpr int kFly = 17;                              // frames from the note to the middle of the screen
+constexpr float kRow = 42;                            // one ruled line
+constexpr float kBelow = 46;                          // of a memo n lines long, n - 1 rows less this are out of sight
+constexpr float kPage = 300;                          // one press of an arrow moves it this far ...
+constexpr int kPageFrames = 20;                       // ... over these, setting off and coming to rest gently
+// The layout turns its pair of side arrows a quarter: the "right" one is above, the "left" one below.
+const char* const kArrow[2] = {"N_ArwR", "N_ArwL"};
+const char* const kArrowHit[2] = {"B_ArwR", "B_ArwL"};
+
+// The text broken into lines as the console does it: at the last letter that fits, within a word or not.
+std::vector<std::string> wrap(Layout& l, const std::string& text) {
+    std::vector<std::string> out(1);
+    const float room = l.at("T_Letter").srt[Pane::W];
+    for (u32 c : utf8_chars(text)) {
+        if (c == '\r') continue;
+        if (c == '\n') { out.push_back(""); continue; }
+        std::string longer = out.back();
+        put_utf8(longer, c);
+        l.set_text("T_Letter", longer);
+        if (!out.back().empty() && l.text_width("T_Letter") > room) { out.push_back(""); put_utf8(out.back(), c); }
+        else out.back() = std::move(longer);
+    }
+    return out;
+}
+}  // namespace
+
+void BoardMemo::load(const Arc& board) {
+    lyt_.reset(new Layout(board, "my_Memo_a", s_.files.fonts));
+    in_ = lyt_->anim("my_Memo_a_SelectLetter");
+    out_ = lyt_->anim("my_Memo_a_ExitLetter");
+    appear_ = lyt_->anim_only("my_Memo_a_Appear", {"N_ArwL_End", "N_ArwR__End"});
+    loop_ = lyt_->anim("my_Memo_a_Loop", "G_ArwRoop");
+    static const char* const kSide[2] = {"G_ArwR_Focus", "G_ArwL_Focus"};
+    static const char* const kAct[2] = {"G_ArwR_Ac", "G_ArwL_Ac"};
+    for (int i = 0; i < 2; i++) {
+        on_[i] = lyt_->anim("my_Memo_a_FocusOn", kSide[i]);
+        off_[i] = lyt_->anim("my_Memo_a_FocusOff", kSide[i]);
+        press_[i] = lyt_->anim("my_Memo_a_Select", kAct[i]);
+    }
+    // No Mii, and none of the hints of an empty memo.
+    for (const char* n : {"Nigaoe", "B_Nigaoe"}) if (Pane* q = lyt_->pane(n)) q->gone = true;
+    for (const char* n : {"T_2l_TextBox", "T_TouchLetter", "T_Nigaoe"}) lyt_->set_text(n, "");
+    body_y_ = lyt_->at("N_Body").srt[Pane::Y];
+    foot_y_ = lyt_->at("N_Footer").srt[Pane::Y];
+}
+
+void BoardMemo::open(const Letter& letter) {
+    if (!lyt_) return;
+    const std::vector<std::string> lines = wrap(*lyt_, letter.body);
+    std::string all;
+    for (size_t i = 0; i < lines.size(); i++) all += (i ? "\n" : "") + lines[i];
+    lines_ = (int)lines.size();
+    lyt_->set_text("T_Letter", all);
+    lyt_->set_text("T_Header", letter.title);
+    x_ = letter.x; y_ = letter.y;
+    at_ = from_ = to_ = 0;
+    moving_ = t_ = 0;
+    shown_ = true; closing_ = false;
+    over_[0] = over_[1] = false;
+    fly_.once(in_);
+    appear_p_.once(appear_);
+    loop_p_.start(loop_);
+    for (int i = 0; i < 2; i++) { focus_[i] = Play(); press_p_[i] = Play(); if (off_[i]) off_[i]->apply((float)(off_[i]->frames - 1)); }
+}
+
+void BoardMemo::close() {
+    closing_ = true;
+    t_ = 0;
+    fly_.once(out_);
+}
+
+bool BoardMemo::arrow_there(int which) const {
+    const float most = std::max(0.0f, kRow * (lines_ - 1) - kBelow);
+    return !closing_ && (which ? to_ < most : to_ > 0);
+}
+
+bool BoardMemo::on_arrow(int which, const Pointer& p) { return arrow_there(which) && lyt_->hit(kArrowHit[which], p.x, p.y, s_.proj); }
+
+void BoardMemo::scroll(int dir) {
+    const float most = std::max(0.0f, kRow * (lines_ - 1) - kBelow);
+    const float to = std::min(most, std::max(0.0f, to_ + dir * kPage));
+    if (moving_ || to == to_) return;
+    from_ = at_;
+    to_ = to;
+    moving_ = 1;
+    s_.play("WIPL_SE_MESSAGE_SCROLL");
+}
+
+void BoardMemo::step(bool input) {
+    if (!shown_) return;
+    t_++;
+    for (Play* p : {&fly_, &appear_p_, &loop_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1]}) p->next();
+    if (closing_ && t_ > kFly) shown_ = false;
+    if (moving_) {
+        const float u = (float)moving_ / kPageFrames;
+        const float gone = kPage * u * u * (3 - 2 * u), far = std::fabs(to_ - from_);
+        at_ = from_ + (to_ > from_ ? 1 : -1) * std::min(gone, far);
+        if (gone >= far || moving_ >= kPageFrames) { at_ = to_; moving_ = 0; }
+        else moving_++;
+    }
+    for (int i = 0; i < 2; i++) {
+        bool now = false;
+        if (input) for (const Pointer& p : s_.ptr) now = now || (p.on && on_arrow(i, p));
+        if (now == over_[i]) continue;
+        over_[i] = now;
+        if (now) s_.play("WIPL_SE_BT_TARGETTING");
+        focus_[i].once(now ? on_[i] : off_[i]);
+    }
+    if (!input || closing_ || moving_) return;
+    int dir = (s_.down() & kUpKey) ? -1 : (s_.down() & kDownKey) ? 1 : 0;
+    for (int i = 0; i < 2; i++) if (s_.pressed(kA, [&](const Pointer& p) { return on_arrow(i, p); })) { dir = i ? 1 : -1; press_p_[i].once(press_[i]); }
+    if (dir) scroll(dir);
+}
+
+void BoardMemo::draw() {
+    if (!shown_) return;
+    const Projection& p = s_.proj;
+    fly_.apply();
+    // From the note to the middle, and back: in step with the growing.
+    const float near = std::min(1.0f, (float)t_ / kFly), away = closing_ ? near : 1 - near;
+    Pane& root = lyt_->at("N_MemoRoot");
+    root.srt[Pane::X] = x_ * away;
+    root.srt[Pane::Y] = y_ * away + at_;
+    lyt_->draw_only("N_Header", p);
+    Pane &body = lyt_->at("N_Body"), &foot = lyt_->at("N_Footer");
+    for (int i = 0; i < lines_; i++) {
+        const float y = at_ - kRow * i;
+        if (y > 300 || y < -300) continue;            // out of sight either way
+        body.srt[Pane::Y] = body_y_ - kRow * i;
+        lyt_->draw_only("N_Body", p);
+    }
+    body.srt[Pane::Y] = body_y_;
+    foot.srt[Pane::Y] = foot_y_ - kRow * (lines_ - 1);
+    lyt_->draw_only("N_Footer", p);
+    lyt_->draw_only("T_Letter", p);
+    if (closing_) return;
+    appear_p_.apply();
+    loop_p_.apply();
+    for (int i = 0; i < 2; i++) { focus_[i].apply(); press_p_[i].apply(); }
+    for (int i = 0; i < 2; i++) lyt_->at(kArrow[i]).show(arrow_there(i));
+    lyt_->draw_only("N_TopBtn", p);
+}
+
+}  // namespace mnw

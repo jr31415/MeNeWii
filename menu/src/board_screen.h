@@ -1,5 +1,6 @@
 // The Wii Message Board: a day's page, the calendar and the choice of what to write.
 #pragma once
+#include "board_memo.h"
 #include "board_notes.h"
 #include "main_screen.h"
 
@@ -13,7 +14,7 @@ public:
     void draw();
     void forget() { bar_.reset(); }                   // the language or the shape of the screen has changed
 private:
-    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser };
+    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote };
     // What a pointer can be on; the calendar's 42 places follow.
     enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -24,6 +25,7 @@ private:
     void focus(int target, bool on);
     void press(int target);
     void turn_day(int dir);
+    void open_note(int i);
     void turn_month(int dir);
     std::vector<Letter> letters(long day);            // the messages of a day, counted as day_number does
     void arrows(bool shown);                          // slides them in or out
@@ -40,6 +42,8 @@ private:
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
     BoardNotes notes_;
+    BoardMemo memo_;
+    int opening_ = 0;                                  // the note on its way to being read
     float page_ = 0;                                  // how far apart two days lie on the board, layout units
     const Anim *scroll_ = nullptr, *change_ = nullptr, *mail_new_ = nullptr, *back_in_ = nullptr, *back_out_ = nullptr;
     const Anim *loop_ = nullptr, *end_l_ = nullptr, *end_r_ = nullptr, *ac_l_ = nullptr, *ac_r_ = nullptr;

@@ -18,6 +18,11 @@ constexpr int kBackdropOut = 20, kCardsBackdropOut = 22;  // the striped sheet l
 constexpr int kCardsLeave = 2, kBarBack = 8;              // after "Back" below the three cards
 constexpr int kCardsArrows = 22, kCardsDone = 48;
 constexpr int kCalendarLater = 1;
+// Opening a note: the sound comes at once, the picture a little after. The bar leaves, then "Back" and the bin come.
+constexpr int kNoteMoves = 4, kBackIn = 18, kNoteUp = 33;
+// Closing it, "Back" flashes first; then the view goes, the bin and "Back" with it, and the day's bar returns.
+constexpr int kViewGoes = 22, kNoteArrows = 21, kDayBar = 36, kNoteDown = 49;
+constexpr int kNoteFree = 39;                         // the note is back in its place and answers the pointer again
 constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
 
@@ -42,7 +47,7 @@ Clock date_of(long n) {
 long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
 }  // namespace
 
-BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s) {}
+BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s) {}
 
 std::vector<Letter> BoardScreen::letters(long day) {
     const Clock d = date_of(day);
@@ -114,6 +119,7 @@ void BoardScreen::load() {
     for (int d = 0; d < 3; d++) for (int c = 0; c < 7; c++) cal_->set_text(kNames[d][c], s_.files.text(110 + (monday_first() ? c : (c + 6) % 7)));
     week_->apply(monday_first() ? 1.0f : 0.0f);
     notes_.load(board);
+    memo_.load(board);
     if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
     bar_ = std::move(bar);
 }
@@ -183,7 +189,7 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kWii: if (day) pane = "B_Ch"; break;
     case kArwL: if (day || cal) pane = "B_ArwL"; break;
     case kArwR: if (day || cal) pane = "B_ArwR"; break;
-    case kCalBack: if (cal) pane = "B_CalExit"; break;
+    case kCalBack: if (cal || mode_ == kNote) pane = "B_CalExit"; break;
     case kAddBack: if (choice) pane = "B_AddExit"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
@@ -218,6 +224,16 @@ void BoardScreen::turn_day(int dir) {
     notes_.bring(letters(day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_ + dir), kPaste);
 }
 
+void BoardScreen::open_note(int i) {
+    const Letter& l = notes_.letter(i);
+    if (l.kind != Letter::kMemo) return;              // letters are not read yet
+    balloons_->drop();
+    s_.play("WIPL_SE_BOARD_SELECT");
+    opening_ = i;
+    calback_.p.start(calback_.a, calback_.on0, calback_.on0);
+    enter(kToNote);
+}
+
 void BoardScreen::turn_month(int dir) {
     if (turning_month_) return;
     turning_month_ = dir;
@@ -243,6 +259,11 @@ void BoardScreen::press(int t) {
     Btn& b = *button(t);
     b.p.start(b.a, b.press0, b.press1);
     over_[t] = false;                                 // leaving it must not undo the press
+    if (mode_ == kNote) {                             // "Back" from an opened note
+        s_.play("WIPL_SE_BOARD_UNSELECT");
+        enter(kFromNote);
+        return;
+    }
     s_.play(t == kCalBack || t == kAddBack ? "WIPL_SE_CANCEL" : "WIPL_SE_DECIDE");
     if (t == kCal) {
         enter(kToCalendar);
@@ -280,6 +301,7 @@ bool BoardScreen::step(bool input) {
     for (Play& p : place_p_) p.next();
     balloons_->step();
     notes_.step();
+    memo_.step(input && mode_ == kNote);
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -339,6 +361,23 @@ bool BoardScreen::step(bool input) {
         if (t_ == kCardsArrows) arrows(true);
         if (t_ == kCardsDone) enter(kDay);
         break;
+    case kToNote:
+        if (t_ == kNoteMoves) {
+            notes_.take(opening_);
+            arrows(false);
+            back_p_.once(back_in_);
+            change_p_.start(change_, 3100, 3113);
+        }
+        if (t_ == kNoteMoves + 1) memo_.open(notes_.letter(opening_));
+        if (t_ == kBackIn) change_p_.start(change_, 3600, 3613);
+        if (t_ == kNoteUp) enter(kNote);
+        break;
+    case kFromNote:
+        if (t_ == kViewGoes) { memo_.close(); notes_.put_back(); back_p_.once(back_out_); change_p_.start(change_, 3620, 3633); }
+        if (t_ == kNoteArrows) arrows(true);
+        if (t_ == kDayBar) change_p_.start(change_, 3226, 3239);
+        if (t_ == kNoteDown) enter(kDay);
+        break;
     default: break;
     }
 
@@ -351,6 +390,19 @@ bool BoardScreen::step(bool input) {
     else if (now[kAdd]) balloons_->point(s_.files.text(18), {-159, -105});
     else if (now[kWii]) balloons_->point(s_.files.text(16), {233, -106});
     else balloons_->drop();
+
+    // The notes of the day, where no button lies.
+    if ((mode_ == kDay && !turning_) || (mode_ == kFromNote && t_ >= kNoteFree)) {
+        int on = -1;
+        for (const Pointer& p : s_.ptr) {
+            if (!input || !p.on || on >= 0) continue;
+            bool button = false;
+            for (int t : {kCal, kAdd, kWii, kArwL, kArwR}) button = button || under(t, p);
+            if (!button) on = notes_.under(p.x, p.y);
+            if (mode_ == kDay && on >= 0 && (p.down & kA)) { notes_.point(on); open_note(on); return false; }
+        }
+        notes_.point(on);
+    }
 
     if (!input || turning_ || turning_month_) return false;
     const bool day = mode_ == kDay, cal = mode_ == kCalendar;
@@ -413,6 +465,7 @@ void BoardScreen::draw() {
         mail_->draw(p);
     }
 
+    memo_.draw();                                      // the bar and its buttons lie over it
     change_p_.apply();
     if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
     for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_}) b->p.apply();
@@ -428,6 +481,7 @@ void BoardScreen::draw() {
     for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(false);
     std::vector<std::pair<Pane*, float>> rest;        // the rest of the bar is not drawn twice
     for (int i = 3; i <= 8; i++) if (Pane* q = btn_->pane(fmt("N_BtnL_a%d", i))) { rest.push_back({q, q->vis}); q->vis = 0; }
+    if (Pane* q = btn_->pane("N_Dust")) { rest.push_back({q, q->vis}); q->vis = 0; }
     btn_->draw(p);
     for (auto& r : rest) r.first->vis = r.second;
     balloons_->draw();

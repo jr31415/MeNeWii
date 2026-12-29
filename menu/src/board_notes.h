@@ -14,6 +14,12 @@ public:
     void bring(std::vector<Letter> letters, int wait);
     void arrive();                                    // that page is the one shown now
     void step();
+    // The note of the page shown that a pointer at (sx, sy) is on, the one on top first; -1: none.
+    int under(float sx, float sy);
+    const Letter& letter(int i) const { return now_[i].letter; }
+    void point(int i);                                // the pointer has come to rest on it; -1: on none
+    void take(int i);                                 // it opens: its note fades into the view
+    void put_back();                                  // ... and comes back
     // Draws the page shown, and the one coming, each dx layout units to the side.
     void draw(float dx, float next_dx);
 
@@ -25,6 +31,8 @@ private:
     Shared& s_;
     std::unique_ptr<Layout> lyt_[3];                  // a memo, a yellow envelope, a white one
     const Anim *def_[3] = {}, *new_[3] = {}, *paste_[3] = {};
+    const Anim *in_[3] = {}, *out_[3] = {}, *take_[3] = {}, *back_[3] = {};
+    int pointed_ = -1, taken_ = -1;
     Page now_, next_;
 };
 
