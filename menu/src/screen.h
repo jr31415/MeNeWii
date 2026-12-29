@@ -33,6 +33,7 @@ struct Shared {
     // Runs work beside the picture, if the machine can; otherwise at once.
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
+    bool card = false;                                // an SD card is in the slot, kept up to date likewise
     // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
     // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
     std::vector<u32> typed{};

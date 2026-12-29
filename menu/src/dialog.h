@@ -17,13 +17,20 @@ public:
     // Without a time the notice stays; with one it chimes, and leaves by itself after that many frames.
     void notice(const std::string& message, int frames = 0);
     void drop() { phase_ = kAway; }                   // gone at once
+    // A window with pages. A button's press leaves it up: step() says true, and turn() writes the next
+    // page on it or close() sends it away. left "": no left button, the other where it is.
+    void open_pages(const std::string& message, const std::string& left, const std::string& right);
+    void turn(const std::string& message, const std::string& left, const std::string& right);
+    void close();
+    float ink() const { return ink_; }                // how much of the words shows: less while a page turns
+    Mtx place() const;                                // where the window is now, for pictures put into it
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
     bool step(bool input);                            // one frame; true once it has gone again
     int chosen() const { return chosen_; }            // the button that sent it away: 0 the left one, 1 the right or only one
     void draw();
 
 private:
-    enum Phase { kAway, kComing, kUp, kPressed, kGoing, kNotice, kFading };
+    enum Phase { kAway, kComing, kUp, kPressed, kGoing, kNotice, kFading, kHeld, kTurnOut, kTurnIn };
 
     // A window with buttons: with two of them, or with one, which the file has where the right one goes.
     struct Window {
@@ -44,6 +51,12 @@ private:
     Phase phase_ = kAway;
     int chosen_ = -1;
     bool on_[2] = {};                                 // a pointer is on that button
+    void words(float how_much, bool left_too);
+    void write(const std::string& left, const std::string& right);
+    bool paged_ = false, left_new_ = false;
+    float ink_ = 1;
+    int turned_ = 0;                                  // frames of the page's turning
+    std::string next_[3];
 };
 
 }  // namespace mnw

@@ -51,6 +51,7 @@ void Menu::load() {
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
     settings_.reset(new SettingsScreen(s_, music_));
+    sd_.reset(new SdScreen(s_));
     loaded_ = true;
 }
 
@@ -60,6 +61,7 @@ void Menu::reword() {
     language_ = s_.set.language;
     s_.files.set_language(language_);
     home_->forget();
+    sd_->forget();
     std::vector<Slot> fresh = load_slots(s_);
     for (int k = 0; k < kSlots; k++) {
         fresh[k].noise = slots[k].noise;
@@ -84,6 +86,7 @@ void Menu::reshape() {
     main->page = page; main->chosen = chosen; main->sd_inserted = card;
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
+    sd_->forget();
 }
 
 // A disc's banner is read beside the picture; then it shows in the Disc Channel's place.
@@ -165,6 +168,7 @@ void Menu::step() {
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
     watch_disc();
+    main->sd_inserted = s_.card;
     const bool clear = !fade_.busy() && !switching_;
     fade_.step();
     if (switching_ && !fade_.busy() && !fade_.at) {
@@ -172,6 +176,7 @@ void Menu::step() {
         // its time over the settings too.
         if (!ready_ && (dark_ || !wait_)) {
             if (next_ == kSettings) { if (!settings_->open()) next_ = kOptions; }
+            else if (next_ == kSd) { if (!sd_->open()) next_ = kGrid; }
             else {
                 if (s_.set.language != language_) reword();
                 if (s_.proj.wide != wide_) reshape();
@@ -190,7 +195,9 @@ void Menu::step() {
         return;                                       // as at the start: the screen moves from the next frame
     }
     if (screen_ == kGrid) grid_step(clear);
-    else if (screen_ == kSettings) {
+    else if (screen_ == kSd) {
+        if (sd_->step(clear) && !switching_) go(kGrid, 10);
+    } else if (screen_ == kSettings) {
         if (!switching_ && settings_->step(clear)) {
             if (settings_->title()) go(kAway, 6);
             else go(settings_->to_menu() ? kGrid : kOptions, settings_->to_menu() ? 19 : 10);
@@ -262,6 +269,7 @@ void Menu::grid_step(bool input) {
         const Slot& s = slots[main->chosen];
         channel->open(s, main->chosen);
     } else if (choice == MainScreen::kOptions) go(kOptions, 6);
+    else if (choice == MainScreen::kSdMenu) go(kSd, 10);
 }
 
 void Menu::draw() {
@@ -269,6 +277,7 @@ void Menu::draw() {
     if (health_) { if (!black_) health_->draw(); return; }
     if (!loaded_ || !fade_.len) return;
     if (screen_ == kOptions) options_->draw();
+    else if (screen_ == kSd) sd_->draw();
     // The pages come out of the dark as the square of what everything else does.
     else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();

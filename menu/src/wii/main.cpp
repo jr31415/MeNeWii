@@ -6,6 +6,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 #include <ogc/wiilaunch.h>
+#include <sdcard/wiisd_io.h>
 #include <unistd.h>
 #include <wiikeyboard/keyboard.h>
 #include <wiiuse/wpad.h>
@@ -198,6 +199,19 @@ struct UsbKeyboard {
     }
 };
 
+// Whether an SD card is in the slot, asked about once a second.
+struct CardSlot {
+    const bool on = __io_wiisd.startup() || true;     // the slot answers even while it is empty
+    int wait = 0;
+    ~CardSlot() { __io_wiisd.shutdown(); }
+    void poll(bool& card) {
+        if (wait-- > 0) return;
+        wait = 60;
+        __io_wiisd.startup();                         // a card put in since has to be started
+        card = __io_wiisd.isInserted();
+    }
+};
+
 void read_clock(Clock& c, std::int64_t shift) {
     time_t t = time(nullptr) + (time_t)shift;
     tm* d = gmtime(&t);
@@ -291,6 +305,7 @@ Chosen run() {
     SoundOut out;
     DiscDrive drive(set.region);
     UsbKeyboard keyboard;
+    CardSlot card;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
@@ -305,6 +320,7 @@ Chosen run() {
         keyboard.read(sh);
         read_clock(sh.clock, sh.clock_shift);
         drive.poll(sh.disc);
+        card.poll(sh.card);
         out.play(sh.sounds);
         menu.step();
         gfx::frame_begin();

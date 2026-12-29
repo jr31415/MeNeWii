@@ -5,6 +5,7 @@
 #include "home_menu.h"
 #include "main_screen.h"
 #include "options_screen.h"
+#include "sd_screen.h"
 #include "settings_screen.h"
 
 namespace mnw {
@@ -22,7 +23,7 @@ public:
     std::unique_ptr<MainScreen> main;
     std::unique_ptr<ChannelScreen> channel;
 private:
-    enum Screen { kGrid, kOptions, kSettings, kAway };  // the channels (and one opened over them); Wii Options; Wii Settings; a title
+    enum Screen { kGrid, kOptions, kSettings, kSd, kAway };      // the channels (and one opened over them); Wii Options; Wii Settings; the SD Card Menu; a title
     struct ReadDisc {                                 // what the menu has made of the disc in the drive
         DiscInfo::State state = DiscInfo::kEmpty;
         std::shared_ptr<Channel> ch;                  // a Wii game's banner
@@ -49,6 +50,7 @@ private:
     bool restarting_ = false;
     std::unique_ptr<OptionsScreen> options_;
     std::unique_ptr<SettingsScreen> settings_;
+    std::unique_ptr<SdScreen> sd_;
     Screen screen_ = kGrid, next_ = kGrid;
     bool switching_ = false;                          // on the way from screen_ to next_
     int wait_ = 0;                                    // frames of black still to come

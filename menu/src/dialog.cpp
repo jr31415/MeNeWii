@@ -4,6 +4,7 @@ namespace mnw {
 
 namespace {
 const char* const kButton[2] = {"A", "B"};
+constexpr int kTurn = 10;                             // frames for a page's words to go, and for the next ones to come
 }  // namespace
 
 Dialog::Dialog(Shared& s) : s_(s) {}
@@ -43,6 +44,8 @@ void Dialog::open(Window& w, const std::string& message) {
     w_ = &w;
     for (int b = 0; b < 2; b++) { button_[b] = Play(); on_[b] = false; }
     chosen_ = -1;
+    paged_ = false;
+    words(1, true);
     phase_ = kComing;                                 // it starts to come in the same frame, as on the console
     window_.once(w.in);
     s_.play("WIPL_SE_INFO_WINDOW");
@@ -53,7 +56,22 @@ void Dialog::open(const std::string& message, const std::string& left, const std
     two_.lyt->set_text("T_BtnA", left);
     two_.lyt->set_text("T_BtnB", right);
     first_ = 0;
+    if (Pane* p = two_.lyt->pane("N_BtnA0")) p->show(true);
     open(two_, message);
+}
+
+void Dialog::write(const std::string& left, const std::string& right) {
+    first_ = left.empty() ? 1 : 0;
+    if (Pane* p = two_.lyt->pane("N_BtnA0")) p->show(!left.empty());
+    two_.lyt->set_text("T_BtnA", left);
+    two_.lyt->set_text("T_BtnB", right);
+}
+
+void Dialog::open_pages(const std::string& message, const std::string& left, const std::string& right) {
+    if (!load()) return;
+    write(left, right);
+    open(two_, message);
+    paged_ = true;
 }
 
 void Dialog::open(const std::string& message, const std::string& button, bool small) {
@@ -90,11 +108,31 @@ bool Dialog::step(bool input) {
     }
     if (phase_ == kComing && window_.done()) phase_ = kUp;
     else if (phase_ == kPressed && button_[chosen_].at >= button_[chosen_].to) {     // with the flash's last frame
+        if (paged_) { phase_ = kHeld; return true; }
         window_.once(w_->out);
         phase_ = kGoing;
     } else if (phase_ == kGoing && window_.done()) {
         phase_ = kAway;
         return true;
+    }
+    if (phase_ == kTurnOut) {
+        words(1 - (float)++turned_ / kTurn, false);
+        if (turned_ < kTurn) return false;
+        const bool had_left = first_ == 0;
+        write(next_[1], next_[2]);
+        w_->lyt->set_text("T_Dialog", next_[0]);
+        for (int b = 0; b < 2; b++) { button_[b] = Play(); on_[b] = false; }
+        w_->in->apply((float)(w_->in->frames - 1));
+        left_new_ = !first_ && !had_left;
+        words(0, left_new_);
+        phase_ = kTurnIn;
+        turned_ = 0;
+        return false;
+    }
+    if (phase_ == kTurnIn) {
+        words((float)++turned_ / kTurn, left_new_);
+        if (turned_ >= kTurn) phase_ = kUp;
+        return false;
     }
     if (phase_ != kUp || !input) return false;
     for (int b = first_; b < 2; b++) {
@@ -113,6 +151,34 @@ bool Dialog::step(bool input) {
         }
     }
     return false;
+}
+
+// The message's opacity, and the left button's when it is one that was not there before.
+void Dialog::words(float how_much, bool left_too) {
+    ink_ = how_much;
+    if (!two_.lyt) return;
+    if (Pane* p = two_.lyt->pane("T_Dialog")) p->alpha(255 * how_much);
+    if (Pane* p = two_.lyt->pane("N_BtnA0")) { p->flags |= 2; p->alpha(left_too ? 255 * how_much : 255); }
+}
+
+void Dialog::turn(const std::string& message, const std::string& left, const std::string& right) {
+    if (phase_ != kHeld) return;
+    next_[0] = message; next_[1] = left; next_[2] = right;
+    chosen_ = -1;
+    turned_ = 0;
+    phase_ = kTurnOut;
+}
+
+void Dialog::close() {
+    if (phase_ != kHeld) return;
+    window_.once(w_->out);
+    phase_ = kGoing;
+}
+
+Mtx Dialog::place() const {
+    if (!w_) return Mtx();
+    const Pane* q = w_->lyt->pane("N_Dialog");
+    return q ? Mtx::translate(q->srt[Pane::X], q->srt[Pane::Y]) * Mtx::scale(q->srt[Pane::SX], q->srt[Pane::SY]) : Mtx();
 }
 
 void Dialog::draw() {

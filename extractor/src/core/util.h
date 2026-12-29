@@ -69,6 +69,7 @@ std::string lower(std::string s);
 bool ends_with(const std::string& s, const char* suffix);
 
 void sha1(const u8* data, size_t len, u8 out[20]);
+void md5(const u8* data, size_t len, u8 out[16]);
 
 // Writes files below a root directory, creating folders on demand.
 class Sink {

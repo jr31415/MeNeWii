@@ -1,0 +1,298 @@
+#include "sd_screen.h"
+
+#include <cmath>
+
+namespace mnw {
+
+namespace {
+constexpr int kSdPages = 20, kPerSdPage = 12;
+constexpr float kTileW = 128, kTileH = 96;
+constexpr int kWelcomeAfter = 5;                      // frames from the fade's end to the welcome
+constexpr int kBoxAfterWelcome = 9;                   // and from the welcome's end to the box
+const char* const kBar = "mn_SDcardMenu_b";
+// The menu's own messages: the welcome's pages, and those the "?" brings up.
+constexpr int kWelcome[] = {157, 158, 159, 202}, kHelpPages[] = {201, 158, 159};
+constexpr int kMsgNext = 163, kMsgClose = 164, kMsgBack = 165, kWiiMenuName = 168, kHelpName = 166, kTitle = 160, kNoCard = 169, kReading = 170;
+constexpr int kWithWait = 159, kWithHelp = 202;       // the pages with a picture in them
+}  // namespace
+
+SdScreen::SdScreen(Shared& s) : s_(s), balloons_(s), dialog_(s) {}
+
+void SdScreen::load() {
+    if (grid_) return;
+    const Arc sel = s_.files.layout("sdChanSel"), buttons = s_.files.layout("sdButton");
+    auto make = [&](const Arc& a, const char* name) { return std::unique_ptr<Layout>(new Layout(a, name, s_.files.fonts)); };
+    std::unique_ptr<Layout> grid = make(sel, "mn_SDcardMenu_a");
+    empty_ = make(sel, "mn_SDcardMenu_d");
+    glow_ = make(sel, "my_IplTop_d");
+    count_ = make(sel, "mn_SDcardMenu_page");
+    box_ = make(sel, "mn_nocard");
+    help_icon_ = make(sel, "help_btn");
+    wait_icon_ = make(sel, "wait_icon");
+    bar_ = make(buttons, kBar);
+
+    scroll_ = grid->anim_only("mn_SDcardMenu_a", {"N_ChAll"});
+    noise_ = empty_->anim("mn_SDcardMenu_d");
+    glow_on_ = glow_->anim("my_IplTop_d_FocusOn");
+    glow_off_ = glow_->anim("my_IplTop_d_FocusOff");
+    wait_loop_ = wait_icon_->anim("wait_icon_wait_loop");
+    box_in_ = box_->anim("mn_nocard_in");
+    box_out_ = box_->anim("mn_nocard_out");
+    load_in_ = box_->anim("mn_nocard_in_02");
+    load_out_ = box_->anim("mn_nocard_out_02");
+    spin_ = box_->anim("mn_nocard_wait", "G_Wait");
+
+    auto part = [&](const std::string& file, const char* group) { return bar_->anim(std::string(kBar) + file, group); };
+    arw_loop_ = part("_arw_wating_roop", "G_ArwRoop");
+    for (int i = 0; i < 2; i++) {
+        const std::string side = i ? "_arwr" : "_arwl";
+        const char* const g = i ? "G_ArwR_Focus" : "G_ArwL_Focus";
+        end_in_[i] = part(side + "_in", i ? "G_ArwR_End" : "G_ArwL_End");
+        end_out_[i] = part(side + "_out", i ? "G_ArwR_End" : "G_ArwL_End");
+        over_anim_[i] = part(side + "_rollover", g);
+        off_anim_[i] = part(side + "_rollout", g);
+        press_[i] = part(side + "_on", i ? "G_ArwR_Ac" : "G_ArwL_Ac");
+    }
+    for (int t : {(int)kHelp, (int)kWiiMenu}) {
+        const std::string name = t == kHelp ? "_btn_help" : "_btn_wiimenu";
+        const char* const g = t == kHelp ? "G_BR" : "G_BL";
+        over_anim_[t] = part(name + "_rollover", g);
+        off_anim_[t] = part(name + "_rollout", g);
+        press_[t] = part(name + "_on", g);
+    }
+
+    if (Pane* q = grid->pane("ChMask")) q->show(false);
+    for (const char* n : {"Picture_16", "ChangeTex16x9"}) if (Pane* q = grid->pane(n)) q->show(false);
+    if (s_.proj.wide) for (int i = 0; i < 5; i++) {   // as on the first screen, the sheet has other holes there
+        grid->set_texture(fmt("Picture_%02d", i), 0, "IplTopMask16x9.tpl");
+        grid->set_texture(fmt("Edge%d", i), 0, "IplTopMaskEdge16x9.tpl");
+    }
+    for (int d = 0; d < 5; d++) for (int i = 0; i < kPerSdPage; i++)
+        if (Pane* q = grid->pane(std::string("N_Ch_") + char('a' + d) + fmt("%02d", i + 1)))
+            q->hook = [this, d, i](const Mtx& m, float a) { tile(page_ + d - 2, i, m, a); };
+    for (int d = 0; d < 3; d++) if (Pane* q = grid->pane(fmt("N_Clock%d", d))) {     // where the clock is: the page's number
+        q->show(true);
+        q->hook = [this, d](const Mtx& m, float a) {
+            const int p = page_ + d - 1;
+            if (p < 0 || p >= kSdPages) return;
+            count_->set_text("TextBox_00", fmt("%d", p + 1));
+            count_->set_text("T_Page00", fmt("/%d", kSdPages));
+            count_->draw(s_.proj, Mtx::translate(m.m[0][3], m.m[1][3]), a);
+        };
+    }
+    bar_->set_text("T_page", s_.files.text(kTitle));
+    box_->set_text("T_TimerMes", s_.files.text(kNoCard));
+    box_->set_text("T_TimerMes_01", s_.files.text(kReading));
+    grid_ = std::move(grid);
+}
+
+bool SdScreen::open() {
+    try { load(); } catch (const std::exception&) { grid_.reset(); return false; }
+    if (!scroll_ || !noise_ || !box_in_ || !load_in_ || !load_out_) { grid_.reset(); return false; }
+    page_ = turning_ = 0;
+    noise_t_ = 0;
+    for (float& t : starts_) t = (float)(std::rand() % std::max(1, noise_->frames));
+    scroll_p_.start(scroll_, 0, 0);
+    loop_p_.start(arw_loop_);
+    loop_p_.loop = true;
+    left_shown_ = false;
+    right_shown_ = true;
+    end_p_[0].start(end_out_[0]);
+    end_p_[0].at = end_p_[0].to;                      // the left arrow is away on the first page
+    end_p_[0].on = false;
+    end_p_[1].start(end_in_[1]);
+    end_p_[1].at = end_p_[1].to;
+    end_p_[1].on = false;
+    for (int t = 0; t < kTargets; t++) { point_p_[t] = press_p_[t] = Play(); over_[t] = false; }
+    for (Play& p : glow_p_) p = Play();
+    box_state_ = kNoBox;
+    box_p_ = spin_p_ = Play();
+    wait_p_.start(wait_loop_);
+    balloons_.clear();
+    dialog_.drop();
+    in_dialog_ = leaving_ = false;
+    wait_ = settle_ = 0;
+    return true;
+}
+
+// --- the welcome ------------------------------------------------------------------------
+std::string SdScreen::welcome_path() { return "/title/00000001/00000002/data/iplsave.bin"; }
+
+// The menu's own file says whether the welcome is still to be shown; it ends with an MD5 of the rest.
+bool SdScreen::welcome_due() {
+    if (welcomed_) return false;
+    Bytes b;
+    if (s_.nand.read(welcome_path(), b) && b.size() == 0x4C0 && View(b).tag(0, "RIPL")) return b[0x31F] != 0;
+    return true;
+}
+
+void SdScreen::welcome_done() {
+    welcomed_ = true;
+    Bytes b;
+    if (!s_.nand.read(welcome_path(), b) || b.size() != 0x4C0 || !View(b).tag(0, "RIPL") || !b[0x31F]) return;
+    b[0x31F] = 0;
+    md5(b.data(), 0x4B0, &b[0x4B0]);
+    if (s_.save_file) s_.save_file(welcome_path(), b);
+}
+
+void SdScreen::page_dialog(int to) {
+    const int count = help_ ? 3 : 4;
+    dialog_page_ = to;
+    const int message = help_ ? kHelpPages[to] : kWelcome[to];
+    const std::string left = !help_ && !to ? "" : s_.files.text(kMsgBack), right = s_.files.text(to == count - 1 ? kMsgClose : kMsgNext);
+    if (in_dialog_) dialog_.turn(s_.files.text(message), left, right);
+    else {
+        dialog_.open_pages(s_.files.text(message), left, right);
+        in_dialog_ = dialog_.active();
+    }
+}
+
+// --- behaviour --------------------------------------------------------------------------
+bool SdScreen::under(int t, const Pointer& p) {
+    static const char* const kBound[] = {"B_ArwL", "B_ArwR", "B_Help", "B_Wiimenu"};
+    if (t == kArwL && !left_shown_) return false;
+    if (t == kArwR && !right_shown_) return false;
+    return bar_->hit(kBound[t], p.x, p.y, s_.proj);
+}
+
+void SdScreen::focus(int t, bool on) {
+    over_[t] = on;
+    point_p_[t].once(on ? over_anim_[t] : off_anim_[t]);
+    if (on) s_.play("WIPL_SE_BT_TARGETTING");
+}
+
+void SdScreen::turn(int dir) {
+    if (turning_ || page_ + dir < 0 || page_ + dir >= kSdPages) return;
+    turning_ = dir;
+    s_.play("WSD_SELECT");
+    if (dir > 0) scroll_p_.start(scroll_, 40, 60); else scroll_p_.start(scroll_, 0, 20);
+}
+
+// Nothing in the slot: the box says so, and stays. A card: it is read, with the box saying so.
+void SdScreen::look() {
+    if (!s_.card) {
+        if (box_state_ != kNothing) { box_state_ = kNothing; box_p_.once(box_in_); spin_p_ = Play(); }
+        return;
+    }
+    if (box_state_ == kNothing || (box_state_ == kNoBox && !box_p_.a)) {
+        box_state_ = kLoading;
+        box_p_.once(load_in_);
+        spin_p_.start(spin_);
+        spin_p_.loop = true;
+    } else if (box_state_ == kLoading && box_p_.done()) {
+        box_state_ = kGoing;
+        box_p_.once(load_out_);
+    } else if (box_state_ == kGoing && box_p_.done()) box_state_ = kNoBox;       // box_p_ stays at its end: read
+}
+
+bool SdScreen::step(bool input) {
+    for (Play* p : {&scroll_p_, &loop_p_, &end_p_[0], &end_p_[1], &box_p_, &spin_p_, &wait_p_}) p->next();
+    for (Play& p : point_p_) p.next();
+    for (Play& p : press_p_) p.next();
+    for (Play& p : glow_p_) p.next();
+    noise_t_++;
+    balloons_.step();
+    if (turning_ && scroll_p_.done()) {
+        page_ += turning_;
+        turning_ = 0;
+        scroll_p_.start(scroll_, 0, 0);
+        const bool shown[2] = {page_ > 0, page_ < kSdPages - 1};
+        bool* const was[2] = {&left_shown_, &right_shown_};
+        for (int i = 0; i < 2; i++) if (shown[i] != *was[i]) { *was[i] = shown[i]; end_p_[i].once(shown[i] ? end_in_[i] : end_out_[i]); }
+    }
+    if (leaving_) return false;
+
+    if (in_dialog_) {
+        if (dialog_.step(input) && dialog_.active()) {         // a button: the next page, the one before, or away
+            const int count = help_ ? 3 : 4, to = dialog_page_ + (dialog_.chosen() == 1 ? 1 : -1);
+            if (to >= 0 && to < count) page_dialog(to);
+            else { dialog_.close(); if (!help_) { welcome_done(); settle_ = kBoxAfterWelcome; } }
+        }
+        in_dialog_ = dialog_.active();
+        return false;
+    }
+    if (welcome_due()) {                              // it comes up a moment after the screen
+        if (input && wait_++ >= kWelcomeAfter) { help_ = false; page_dialog(0); if (!in_dialog_) welcomed_ = true; }
+        return false;
+    }
+    if (settle_) settle_--; else look();
+
+    bool now[kTargets] = {};
+    if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p) && (!turning_ || t >= kHelp)) now[t] = true;
+    for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
+    if (now[kWiiMenu]) balloons_.point(s_.files.text(kWiiMenuName), {-229, -106});
+    else if (now[kHelp]) balloons_.point(s_.files.text(kHelpName), {229, -114, -274, 248});
+    else balloons_.drop();
+    if (!input) return false;
+
+    auto pressed = [&](int t) { return s_.pressed(kA, [&](const Pointer& p) { return under(t, p); }); };
+    if (!turning_) {
+        const int d = pressed(kArwL) ? -1 : pressed(kArwR) ? 1 : (s_.down() & kPrev) ? -1 : (s_.down() & kNext) ? 1 : 0;
+        if (d && page_ + d >= 0 && page_ + d < kSdPages) {
+            if (over_[d > 0]) press_p_[d > 0].once(press_[d > 0]);
+            turn(d);
+        }
+    }
+    if (pressed(kHelp)) {
+        s_.play("WIPL_SE_DECIDE");
+        press_p_[kHelp].once(press_[kHelp]);
+        balloons_.drop();
+        help_ = true;
+        page_dialog(0);
+    } else if (pressed(kWiiMenu)) {
+        s_.play("WIPL_SE_DECIDE");
+        press_p_[kWiiMenu].once(press_[kWiiMenu]);
+        leaving_ = true;
+        return true;
+    }
+    return false;
+}
+
+// --- picture ----------------------------------------------------------------------------
+void SdScreen::tile(int page, int i, const Mtx& m, float alpha) {
+    if (page < 0 || page >= kSdPages) return;
+    const Projection& p = s_.proj;
+    const float hw = kTileW / 2 * m.m[0][0] * p.kx, hh = kTileH / 2 * m.m[1][1] * p.ky, cx = p.cx + m.m[0][3] * p.kx, cy = p.cy - m.m[1][3] * p.ky;
+    auto edge = [](float v) { return (int)std::ceil(v - 7.0f / 12); };
+    const int x0 = edge(cx - hw), x1 = edge(cx + hw), y0 = edge(cy - hh), y1 = edge(cy + hh);
+    if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
+    gfx::scissor(x0, y0, x1 - x0, y1 - y0);
+    noise_->apply(std::fmod(noise_t_ + starts_[i], (float)noise_->frames));
+    empty_->draw(p, m, alpha);
+    gfx::scissor_off();
+}
+
+void SdScreen::draw() {
+    if (!grid_) return;
+    const Projection& p = s_.proj;
+    scroll_p_.apply();
+    static const char* const kMask[] = {"Picture_04", "Picture_02", "Picture_00", "Picture_01", "Picture_03"};
+    for (int d = 0; d < 5; d++) {                     // no holes and edges where there is no page
+        const bool there = page_ + d - 2 >= 0 && page_ + d - 2 < kSdPages;
+        if (Pane* q = grid_->pane(kMask[d])) q->show(there);
+        if (Pane* q = grid_->pane(fmt("Edge%d", d))) q->show(there);
+    }
+    loop_p_.apply();
+    for (const Play& q : end_p_) q.apply();
+    for (const Play& q : point_p_) q.apply();
+    for (const Play& q : press_p_) q.apply();
+    bar_->draw_only("background", p);
+    grid_->draw(p);
+    for (const char* n : {"N_Top", "N_T"}) bar_->draw_only(n, p);
+    balloons_.draw();
+    if (box_state_ != kNoBox) {
+        box_p_.apply();
+        spin_p_.apply();
+        box_->draw(p);
+    }
+    if (in_dialog_) {
+        dialog_.draw();
+        const int message = help_ ? kHelpPages[dialog_page_] : kWelcome[dialog_page_];
+        if (message == kWithWait) {
+            wait_p_.apply();
+            wait_icon_->draw(p, dialog_.place() * Mtx::translate(0, 75), dialog_.ink());
+        } else if (message == kWithHelp) help_icon_->draw(p, dialog_.place() * Mtx::translate(0, 109), dialog_.ink());
+    }
+}
+
+}  // namespace mnw

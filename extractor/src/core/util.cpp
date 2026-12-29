@@ -1,3 +1,4 @@
+#include <cmath>
 #include "util.h"
 
 #include <cerrno>
@@ -88,6 +89,31 @@ std::string lower(std::string s) {
 bool ends_with(const std::string& s, const char* x) {
     size_t l = std::strlen(x);
     return s.size() >= l && s.compare(s.size() - l, l, x) == 0;
+}
+
+void md5(const u8* data, size_t len, u8 out[16]) {
+    static const u8 kShift[16] = {7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21};
+    u32 k[64], h[4] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476};
+    for (int i = 0; i < 64; i++) k[i] = (u32)std::floor(std::fabs(std::sin((double)(i + 1))) * 4294967296.0);
+    // The message, a set bit, noughts, and its length in bits: a whole number of 64-byte blocks.
+    std::vector<u8> m(data, data + len);
+    m.push_back(0x80);
+    while (m.size() % 64 != 56) m.push_back(0);
+    for (int i = 0; i < 8; i++) m.push_back((u8)((std::uint64_t)len * 8 >> (8 * i)));
+    for (size_t at = 0; at < m.size(); at += 64) {
+        u32 w[16];
+        for (int i = 0; i < 16; i++) w[i] = (u32)m[at + i * 4] | (u32)m[at + i * 4 + 1] << 8 | (u32)m[at + i * 4 + 2] << 16 | (u32)m[at + i * 4 + 3] << 24;
+        u32 a = h[0], b = h[1], c = h[2], d = h[3];
+        for (int i = 0; i < 64; i++) {
+            const int round = i / 16, s = kShift[round * 4 + i % 4];
+            const u32 f = round == 0 ? (b & c) | (~b & d) : round == 1 ? (d & b) | (~d & c) : round == 2 ? b ^ c ^ d : c ^ (b | ~d);
+            const int g = round == 0 ? i : round == 1 ? (5 * i + 1) % 16 : round == 2 ? (3 * i + 5) % 16 : (7 * i) % 16;
+            const u32 x = a + f + k[i] + w[g];
+            a = d; d = c; c = b; b += x << s | x >> (32 - s);
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+    }
+    for (int i = 0; i < 16; i++) out[i] = (u8)(h[i / 4] >> (8 * (i % 4)));
 }
 
 void sha1(const u8* data, size_t len, u8 out[20]) {
