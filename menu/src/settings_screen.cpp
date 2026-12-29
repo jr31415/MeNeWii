@@ -411,7 +411,7 @@ void SettingsScreen::take(int what) {
         result = typed_[16] == pin_ ? 1 : 2;
         if (result == 1) parental_.pin = pin_;
         break;
-    case 12: result = typed_[17] == parental_.pin ? 1 : 2; break;
+    case 12: result = tried(0, typed_[17] == parental_.pin); break;
     case 13: {                                        // the secret answer
         const std::string answer = typed_.count(18) ? typed_[18] : parental_.answer;
         if (Parental::letters(answer) < Parental::kAnswerLeast) {
@@ -423,10 +423,24 @@ void SettingsScreen::take(int what) {
         page_kept_.erase("secQ");
         break;
     }
-    case 14: result = typed_[19] == parental_.answer ? 1 : 2; break;
-    case 15: result = 2; break;                       // the master key: not worked out here
+    case 14: result = tried(1, typed_[19] == parental_.answer); break;
+    case 15: {                                        // the master key, which is good on one day
+        u8 mac[6] = {};
+        if (s_.mac_address) s_.mac_address(mac);
+        result = tried(2, typed_[20] == master_key(confirmation_number(mac), s_.clock.month, s_.clock.day));
+        break;
+    }
     }
     values_["funcResult"] = js::Value(result);
+}
+
+// A check of one kind forgets the wrong tries at the other two. 1: it was right, 2: it was not.
+int SettingsScreen::tried(int which, bool right) {
+    for (int i = 0; i < 3; i++)
+        if (i != which) tries_[i] = 0;
+    if (right) tries_[which] = 0;
+    else if (tries_[which] < 255) tries_[which]++;
+    return right ? 1 : 2;
 }
 
 js::Value SettingsScreen::get(const std::string& name) {
@@ -435,6 +449,11 @@ js::Value SettingsScreen::get(const std::string& name) {
         return js::Value(name == "year" ? c.year - 2000 : name == "month" ? c.month : name == "date" ? c.day : name == "hour" ? c.hour : c.minute);
     }
     // Parental Controls. "rateSave" and "secQSave" are what Cancel goes back to.
+    if (name == "master") {                           // the confirmation number
+        u8 mac[6] = {};
+        if (s_.mac_address) s_.mac_address(mac);
+        return js::Value(confirmation_number(mac));
+    }
     if (name == "pare_flag") return js::Value(parental_.on ? 1 : 0);
     if (name == "rate") return js::Value((int)parental_.rating);
     if (name == "secQ") return js::Value((int)parental_.question);
@@ -515,7 +534,13 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
             parental_.question = parental_.restrict = 0;
             save_parental(true);
         }
-        if (id == 23) read_parental();
+        if (id == 23) {
+            read_parental();
+            tries_[0] = tries_[1] = tries_[2] = 0;
+        }
+        // After "incorrect": the third wrong try in a row goes on to the next way in (PIN, secret
+        // answer, master key), or gives up.
+        if (id >= 12 && id <= 14) values_["funcResult"] = js::Value(tries_[id - 12] < 3 ? 2 : 1);
         if (id == 25) parental_.restrict = console_parental_.restrict;
         // What Parental Controls guards (77: the country, 78: WiiConnect24, 29: the rest). The page
         // waits while funcResult is 0; 1 lets it go on and 2 keeps it where it is.

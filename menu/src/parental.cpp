@@ -1,6 +1,7 @@
 #include "parental.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace mnw {
 
@@ -81,6 +82,28 @@ bool Parental::network(Bytes& file) const {
     const u8 was = file[5], now = on && (restrict & 2) ? was & ~3 : was | 3;
     file[5] = now;
     return now != was;
+}
+
+std::string confirmation_number(const u8 mac[6]) {
+    u64 n = 0;
+    for (int i = 0; i < 6; i++) n = n << 8 | mac[i];
+    char s[9];
+    std::snprintf(s, sizeof s, "%08u", (unsigned)(n % 100000000));
+    return s;
+}
+
+std::string master_key(const std::string& number, int month, int day) {
+    char date[5];
+    std::snprintf(date, sizeof date, "%02u%02u", (unsigned)month % 100, (unsigned)day % 100);
+    // The date and the number's last four digits, through a CRC-32 that is not inverted at the end.
+    u32 crc = 0xFFFFFFFF;
+    for (const char c : date + number.substr(4)) {
+        crc ^= (u8)c;
+        for (int bit = 0; bit < 8; bit++) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320 : 0);
+    }
+    char key[6];
+    std::snprintf(key, sizeof key, "%05u", (unsigned)(((crc ^ 0xAAAA) + 0x14C1) % 100000));
+    return key;
 }
 
 }  // namespace mnw

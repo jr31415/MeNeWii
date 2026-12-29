@@ -30,6 +30,12 @@ struct Parental {
     bool network(Bytes& file) const;
 };
 
+// For whoever has forgotten both the PIN and the secret answer: the number the console shows (its
+// network address, modulo 100,000,000), and the key that answers it on one day. Read from the menu's
+// program.
+std::string confirmation_number(const u8 mac[6]);
+std::string master_key(const std::string& number, int month, int day);
+
 constexpr const char* kNetworkFile = "/shared2/sys/net/02/config.dat";
 
 }  // namespace mnw

@@ -55,6 +55,7 @@ private:
     void save_parental(bool whole = false);                             // writes Parental Controls, if they may be kept
     void set_parental(const std::string& name, const js::Value& v);      // what a page sets of them
     void set_clock();                                 // writes the date or time a page has set
+    int tried(int which, bool right);                 // counts a PIN (0), secret answer (1) or master key (2)
     void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
     void reshape();                                   // one frame of changing the TV's shape
     void camera();                                    // one frame of the sensitivity page's camera view
@@ -123,6 +124,7 @@ private:
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
     std::string pin_;                                            // a new PIN, until it has been entered again
+    u8 tries_[3] = {};                                           // wrong PINs, secret answers and master keys
     Parental parental_, console_parental_;                       // as the pages have them, and as the console does
     std::map<std::string, int> page_kept_;                       // what a page asked to have back on Cancel
     int board_ = -1;                                             // whose ratings these pages show; -1: the console's own
