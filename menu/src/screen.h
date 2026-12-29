@@ -51,6 +51,7 @@ struct Shared {
     // The picture on the TV: its shape, and how far it is moved sideways (as IPL.DH has it). Empty
     // where there is no TV.
     std::function<void(bool wide, int offset)> set_picture{};
+    std::function<void(bool progressive, bool rgb60)> set_mode{};     // the TV's mode; frame_ms follows
     bool component_cable = false;                     // the TV can be given a progressive picture
     float frame_ms = 1000.0f / 60;                    // how long a frame is: 20 at 50 Hz
     std::int64_t clock_shift = 0;                     // seconds the settings have moved the clock by; the platform adds it

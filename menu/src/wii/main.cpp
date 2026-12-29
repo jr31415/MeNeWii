@@ -205,9 +205,9 @@ void read_clock(Clock& c, std::int64_t shift) {
 
 // A GameCube game: the console's GameCube half takes over, with the picture set for the disc.
 // Returns only when that failed.
-std::string start_gamecube(int region) {
+std::string start_gamecube(int region, bool wanted_progressive) {
     const bool pal = region == 2;
-    const bool progressive = CONF_GetProgressiveScan() > 0 && VIDEO_HaveComponentCable();
+    const bool progressive = wanted_progressive && VIDEO_HaveComponentCable();
     VIDEO_Configure(pal ? &TVPal528IntDf : progressive ? &TVNtsc480Prog : &TVNtsc480IntDf);
     VIDEO_SetBlack(true);
     VIDEO_Flush();
@@ -225,6 +225,7 @@ struct Chosen {
     Leave leave = Leave::kNone;
     u64 title = 0;                                    // for kTitle
     DiscInfo disc;                                    // for kDisc
+    bool progressive = false;                         // the console's setting as the menu left it
 };
 
 Chosen run() {
@@ -250,6 +251,10 @@ Chosen run() {
     sh.start_scan = wii_start_scan;
     sh.poll_scan = wii_poll_scan;
     sh.set_picture = gfx::gx_set_picture;
+    sh.set_mode = [&sh](bool progressive, bool rgb60) {
+        gfx::gx_set_mode(progressive && VIDEO_HaveComponentCable(), rgb60);
+        sh.frame_ms = VIDEO_GetCurrentTvMode() == VI_PAL ? 20 : 1000.0f / 60;
+    };
     sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
     read_clock(sh.clock, 0);
@@ -281,7 +286,7 @@ Chosen run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     if (!loader.problem.empty()) throw Error(loader.problem);
-    return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc};
+    return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0};
 }
 
 }  // namespace
@@ -306,7 +311,7 @@ int main(int, char**) {
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
         } else if (chosen.disc.state == DiscInfo::kGameCube) {
-            problem = start_gamecube(chosen.disc.region);
+            problem = start_gamecube(chosen.disc.region, chosen.progressive);
         } else {
             start_wii_disc();
         }

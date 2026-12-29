@@ -95,21 +95,39 @@ void quad(const Texture* t, float x, float y, float w, float h, u32 c, const flo
 
 // --- start-up ---------------------------------------------------------------------------
 static s8 boot_offset;                                // the console's sideways offset as VIDEO_Init took it
+static bool shaped_wide;                              // the picture's shape and sideways place, as last set
+static int shaped_offset;
+constexpr int kMostLines = 576;                       // of any TV mode: the frame buffers are made to hold that
 
-void gx_init(bool wide) {
-    LWP_MutexInit(&trash_lock, false);
-    VIDEO_Init();
-    mode = *VIDEO_GetPreferredMode(nullptr);
-    // The Wii Menu's picture has 456 lines, centred on the TV.
+// The Wii Menu's picture has 456 lines, centred on the TV.
+static void shape(const GXRModeObj& base) {
+    mode = base;
     int lines = mode.viHeight;
     mode.fbWidth = kW; mode.efbHeight = kH;
     mode.xfbHeight = (u16)(kH * lines / 480);
     mode.viHeight = mode.xfbHeight;
     mode.viYOrigin = (u16)(mode.viYOrigin + (lines - mode.viHeight) / 2);
-    mode.viWidth = wide ? 686 : 670;
-    mode.viXOrigin = (u16)((VI_MAX_WIDTH_NTSC - mode.viWidth) / 2);
+    mode.viWidth = shaped_wide ? 686 : 670;
+    mode.viXOrigin = (u16)std::max(0, (VI_MAX_WIDTH_NTSC - mode.viWidth) / 2 + shaped_offset - boot_offset);
+}
+
+// How the GPU hands a finished picture to a frame buffer of this mode.
+static void copy_setup() {
+    GX_SetDispCopySrc(0, 0, kW, kH);
+    GX_SetDispCopyYScale(GX_GetYScaleFactor(kH, mode.xfbHeight));
+    GX_SetDispCopyDst(mode.fbWidth, mode.xfbHeight);
+    GX_SetCopyFilter(mode.aa, mode.sample_pattern, GX_TRUE, mode.vfilter);
+    GX_SetFieldMode(mode.field_rendering, mode.viHeight == 2 * mode.xfbHeight ? GX_ENABLE : GX_DISABLE);
+}
+
+void gx_init(bool wide) {
+    LWP_MutexInit(&trash_lock, false);
+    VIDEO_Init();
     CONF_GetDisplayOffsetH(&boot_offset);             // VIDEO_Init took this up; it is added to the origin
-    u32 size = VIDEO_PadFramebufferWidth(mode.fbWidth) * mode.xfbHeight * VI_DISPLAY_PIX_SZ;
+    shaped_wide = wide;
+    shaped_offset = boot_offset;
+    shape(*VIDEO_GetPreferredMode(nullptr));
+    u32 size = VIDEO_PadFramebufferWidth(mode.fbWidth) * kMostLines * VI_DISPLAY_PIX_SZ;
     for (void*& f : xfb) {
         f = memalign(32, size);
         DCInvalidateRange(f, size);
@@ -128,11 +146,7 @@ void gx_init(bool wide) {
     std::memset(fifo, 0, kFifo);
     GX_Init(fifo, kFifo);
     GX_SetCopyClear(GXColor{0, 0, 0, 255}, GX_MAX_Z24);
-    GX_SetDispCopySrc(0, 0, kW, kH);
-    GX_SetDispCopyYScale(GX_GetYScaleFactor(kH, mode.xfbHeight));
-    GX_SetDispCopyDst(mode.fbWidth, mode.xfbHeight);
-    GX_SetCopyFilter(mode.aa, mode.sample_pattern, GX_TRUE, mode.vfilter);
-    GX_SetFieldMode(mode.field_rendering, mode.viHeight == 2 * mode.xfbHeight ? GX_ENABLE : GX_DISABLE);
+    copy_setup();
     GX_SetDispCopyGamma(GX_GM_1_0);
     GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
     GX_SetDither(GX_FALSE);
@@ -155,7 +169,31 @@ void gx_init(bool wide) {
 }
 void gx_black(bool on) { VIDEO_SetBlack(on); VIDEO_Flush(); }
 
+// Another resolution or refresh rate, asked for in the settings while the screen is black. A PAL
+// console's progressive picture is a 60 Hz one.
+void gx_set_mode(bool progressive, bool rgb60) {
+    const u32 format = mode.viTVMode >> 2;
+    const bool pal = format == VI_PAL || format == VI_EURGB60;
+    const GXRModeObj* base = pal ? (progressive ? &TVEurgb60Hz480Prog : rgb60 ? &TVEurgb60Hz480IntDf : &TVPal576IntDfScale)
+                           : format == VI_MPAL ? (progressive ? &TVMpal480Prog : &TVMpal480IntDf)
+                                               : (progressive ? &TVNtsc480Prog : &TVNtsc480IntDf);
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    shape(*base);
+    for (void* f : xfb) VIDEO_ClearFrameBuffer(&mode, f, COLOR_BLACK);
+    VIDEO_Configure(&mode);
+    VIDEO_SetNextFramebuffer(xfb[back ^ 1]);
+    VIDEO_SetBlack(false);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    if (mode.viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
+    copy_setup();
+}
+
 void gx_set_picture(bool wide, int offset) {
+    shaped_wide = wide;
+    shaped_offset = offset;
     mode.viWidth = wide ? 686 : 670;
     mode.viXOrigin = (u16)std::max(0, (VI_MAX_WIDTH_NTSC - mode.viWidth) / 2 + offset - boot_offset);
     VIDEO_Configure(&mode);

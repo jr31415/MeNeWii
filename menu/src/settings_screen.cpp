@@ -21,8 +21,11 @@ const float kShown[kSlide] = {.006f, .021f, .037f, .067f, .107f, .145f, .192f, .
                               .530f, .588f, .647f, .706f, .756f, .808f, .855f, .893f, .933f, .963f, .979f, .994f};
 // The pointer is heeded again this long after the page has arrived.
 constexpr int kAfterSlide = 15, kAfterCross = 1;
-// Confirming the other shape of TV: a notice, then black while the picture changes. Frames from the press.
-constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDark + 25, kBright = kBrighten + 20;
+// Confirming another picture: black while the TV changes over, the other shape after a notice. Frames from
+// the press to the notice (0: none), the start of the darkening, the black, the start of the light and its end.
+struct Dip { int notice, darken, dark, brighten, bright; };
+constexpr Dip kShapeDip = {1, 183, 203, 228, 248};
+constexpr Dip kModeDip = {0, 13, 33, 37, 57};          // resolution or refresh rate
 // The sensitivity page: what the remote's camera sees, in a box, once its pop-up has gone. The lights
 // blink, and after A the box stays a moment. Frames; the box in pixels of a 4:3 picture.
 constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kViewStays = 30;
@@ -43,7 +46,7 @@ const Field kFields[] = {
     {17, 345, true, 4},   {18, 346, false, 32}, {19, 346, false, 32}, {20, 347, true, 5},   {22, 339, false, 64}};
 
 // What Back and leaving put back as it was, if it was not confirmed.
-const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos", "nwc24"};
+const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos", "nwc24", "pal"};
 
 // The network's key and the proxy's password are not shown.
 bool secret(int field) { return field == 2 || field == 13 || field == 22; }
@@ -150,7 +153,10 @@ bool SettingsScreen::open() {
         std::string archive, page;
         if (!start_page(archive, page)) return false;
         if (!gothic_) {
-            const auto font = std::make_shared<const Bytes>(load_shared_file(s_.nand, "WiiNTLG-Regular.ttc"));
+            // A Korean console has a Korean face of its own where the others have a collection of two.
+            Bytes file = load_shared_file(s_.nand, "WiiNTLG-Regular.ttc");
+            if (file.empty()) file = load_shared_file(s_.nand, "Wii-kr_Round Gothic B.ttf");
+            const auto font = std::make_shared<const Bytes>(std::move(file));
             gothic_.reset(new Font(font, 0));
             pgothic_.reset(new Font(font, 1));
         }
@@ -204,7 +210,7 @@ void SettingsScreen::read_console() {
     values_["nwc24"] = js::Value(c.number("NET.WCFG", 0) ? 1 : 0);
     values_["nickname"] = js::Value(c.nickname());
     values_["dis_pos"] = js::Value(16 - (s8)c.number("IPL.DH", 0));       // the pages count the other way
-    values_["pal"] = js::Value(s_.set.region == 2 ? 1 : 0);
+    values_["pal"] = js::Value(c.number("IPL.E60", 0) ? 1 : 0);   // a PAL console at 60 Hz: the only pages with it are those
     values_["directUrl"] = js::Value(0);
     values_["dtv"] = js::Value(s_.component_cable ? 1 : 0);
     values_["funcResult"] = js::Value(1);             // whatever a page asks the console to do has worked
@@ -253,7 +259,7 @@ std::map<std::string, Bytes> SettingsScreen::changes() {
     struct Kept { const char* name; const char* item; u8 at; int least, most; };          // at: the byte of the setting
     static const Kept kItems[] = {
         {"soundId", "IPL.SND", 0, 0, 2}, {"sensorBar", "BT.BAR", 0, 0, 1}, {"light", "BT.SENS", 3, 1, 5},
-        {"dis_wide", "IPL.AR", 0, 0, 1}, {"progressive", "IPL.PGS", 0, 0, 1}, {"screensaver", "IPL.SSV", 0, 0, 1},
+        {"dis_wide", "IPL.AR", 0, 0, 1}, {"progressive", "IPL.PGS", 0, 0, 1}, {"pal", "IPL.E60", 0, 0, 1}, {"screensaver", "IPL.SSV", 0, 0, 1},
         {"language", "IPL.LNG", 0, 0, 9}, {"standby", "IPL.IDL", 0, 0, 1}, {"LED", "IPL.IDL", 1, 0, 2},
         {"dis_pos", "IPL.DH", 0, 0, 32},
         {"nwc24", "NET.WCFG", 3, 0, 1}};        // the country is kept by change_country()
@@ -351,16 +357,21 @@ void SettingsScreen::draw_camera(float light) {
 // picture change its shape.
 void SettingsScreen::reshape() {
     reshape_++;
+    const Dip& d = new_mode_ ? kModeDip : kShapeDip;
     const bool wide = get("dis_wide").number() == 1;
-    if (reshape_ == kNotice) dialog_.notice(s_.files.text(wide ? 445 : 457));
-    if (reshape_ == kDark) {
-        dialog_.drop();
-        s_.proj.wide = wide;
-        set_picture(true);
+    if (reshape_ == d.notice) dialog_.notice(s_.files.text(wide ? 445 : 457));
+    if (reshape_ == d.dark) {
+        if (new_mode_) {
+            if (s_.set_mode) s_.set_mode(get("progressive").number() == 1, get("pal").number() == 1);
+        } else {
+            dialog_.drop();
+            s_.proj.wide = wide;
+            set_picture(true);
+        }
         turn_ = -1;
         hold_ = 0;
     }
-    if (reshape_ >= kBright) reshape_ = -1;
+    if (reshape_ >= d.bright) reshape_ = -1;
 }
 
 void SettingsScreen::ask() {
@@ -829,7 +840,11 @@ void SettingsScreen::change_country() {
 }
 
 void SettingsScreen::write_back() {
-    if (get("dis_wide").number() != get("dis_wideSave").number()) reshape_ = 0;
+    auto changed = [this](const char* name) { return get(name).number() != get(std::string(name) + "Save").number(); };
+    if (changed("dis_wide") || changed("progressive") || changed("pal")) {
+        reshape_ = 0;
+        new_mode_ = !changed("dis_wide");
+    }
     saved_ = values_;
     page_kept_.clear();
     save_parental();
@@ -1070,8 +1085,9 @@ void SettingsScreen::draw(float light) {
     pin_window_.draw();
     if (keyboard_.active()) keyboard_.draw();
     dialog_.draw();
-    if (reshape_ > kDarken) {
-        const float dark = reshape_ <= kDark ? (float)(reshape_ - kDarken) / (kDark - kDarken) : clamp01((float)(kBright - reshape_) / (kBright - kBrighten));
+    const Dip& d = new_mode_ ? kModeDip : kShapeDip;
+    if (reshape_ > d.darken) {
+        const float dark = reshape_ <= d.dark ? (float)(reshape_ - d.darken) / (d.dark - d.darken) : clamp01((float)(d.bright - reshape_) / (d.bright - d.brighten));
         gfx::fill(0, 0, gfx::kW, gfx::kH, (u32)(255 * dark + 0.5f));
     }
 }

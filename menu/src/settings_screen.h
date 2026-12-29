@@ -74,7 +74,8 @@ private:
     std::map<std::string, js::Value> values_, saved_;            // of the pages' `wii`, and as last written
     std::map<std::string, int> clock_set_;                       // parts of the date or time a page set, until written
     int holding_ = -1;                                           // whose A is still down on what it pressed
-    int reshape_ = -1;                                           // frames since 4:3 or 16:9 was confirmed; -1: neither
+    int reshape_ = -1;                                           // frames since another picture was confirmed; -1: none
+    bool new_mode_ = false;                                      // ... another resolution or rate, not another shape
     int camera_ = -1;                                            // frames since the camera view's pop-up went; -1: no view
     int done_ = -1;                                              // frames since A ended the view; -1: it has not
     Arc pages_;
