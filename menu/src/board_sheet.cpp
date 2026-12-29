@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "keyboard.h"
+
 namespace mnw {
 
 namespace {
@@ -17,25 +19,39 @@ constexpr float kStill = 42, kPull = 4800, kPullSound = 128;
 // The layout turns its pair of side arrows a quarter: the "right" one is above, the "left" one below.
 const char* const kArrow[2] = {"N_ArwR", "N_ArwL"};
 const char* const kArrowHit[2] = {"B_ArwR", "B_ArwL"};
+constexpr int kShrink = 17, kSent = 51;               // frames a written sheet takes to go
+constexpr int kFewest = 4;                            // ruled lines on a blank memo
+// Writing: the typed line stands this far up, and the one above it stays in view.
+constexpr float kTyping = 145, kCatchUp = 14;
+constexpr float kFirstLine = 24.5f;                   // the middle of the first line, from the sheet's middle
 
 // The text broken into lines as the console does it: at the last letter that fits, within a word or not.
-std::vector<std::string> wrap(Layout& l, const std::string& text) {
+std::vector<std::string> wrap(Layout& l, const std::string& text, std::vector<bool>* ended = nullptr) {
     std::vector<std::string> out(1);
+    if (ended) ended->assign(1, false);
     const float room = l.at("T_Letter").srt[Pane::W];
     for (u32 c : utf8_chars(text)) {
         if (c == '\r') continue;
-        if (c == '\n') { out.push_back(""); continue; }
+        if (c == '\n') {
+            out.push_back("");
+            if (ended) { ended->back() = true; ended->push_back(false); }
+            continue;
+        }
         std::string longer = out.back();
         put_utf8(longer, c);
         l.set_text("T_Letter", longer);
-        if (!out.back().empty() && l.text_width("T_Letter") > room) { out.push_back(""); put_utf8(out.back(), c); }
+        if (!out.back().empty() && l.text_width("T_Letter") > room) {
+            out.push_back("");
+            put_utf8(out.back(), c);
+            if (ended) ended->push_back(false);
+        }
         else out.back() = std::move(longer);
     }
     return out;
 }
 }  // namespace
 
-void BoardSheet::load(const Arc& board, const std::string& name) {
+void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) {
     lyt_.reset(new Layout(board, name, s_.files.fonts));
     in_ = lyt_->anim(name + "_SelectLetter");
     out_ = lyt_->anim(name + "_ExitLetter");
@@ -48,9 +64,21 @@ void BoardSheet::load(const Arc& board, const std::string& name) {
         off_[i] = lyt_->anim(name + "_FocusOff", kSide[i]);
         press_[i] = lyt_->anim(name + "_Select", kAct[i]);
     }
-    // No Mii, nothing attached, and none of the hints of an empty message.
-    for (const char* n : {"Nigaoe", "B_Nigaoe", "N_Pic", "B_Pic", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = true;
+    // Nothing attached; being read, no Mii and none of the hints of an empty message.
+    for (const char* n : {"N_Pic", "B_Pic", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = true;
+    for (const char* n : {"Nigaoe", "B_Nigaoe"}) if (Pane* q = lyt_->pane(n)) q->gone = !to_write;
     for (const char* n : {"T_2l_TextBox", "T_TouchLetter", "T_Nigaoe"}) if (lyt_->pane(n)) lyt_->set_text(n, "");
+    if (to_write) {
+        lyt_->set_text("T_Header", s_.files.text(133));
+        lyt_->set_text("T_Nigaoe", s_.files.text(139));
+        lyt_->set_text("T_TouchLetter", s_.files.text(140));
+        const std::vector<std::string> moving = {"N_MemoRoot", "Nigaoe", "T_2l_TextBox", "N_Footer", "N_Body", "N_Header", "T_Nigaoe",
+                                                 "T_TouchLetter", "T_Letter", "Footer_s", "Body_s", "Header_s2", "Footer_s_00", "Header_s0"};
+        grow_ = lyt_->anim_only(name + "_mailin", moving);
+        shrink_ = lyt_->anim_only(name + "_mailout", moving);
+        sent_ = lyt_->anim_only(name + "_sendout", moving);
+        touched_ = lyt_->anim_only(name + "_touchletter", {"T_TouchLetter"});
+    }
     piece_ = std::max(1, (int)std::lround(lyt_->at("B_Body").srt[Pane::H] / kRow));
     body_y_ = lyt_->at("N_Body").srt[Pane::Y];
     foot_y_ = lyt_->at("N_Footer").srt[Pane::Y];
@@ -65,16 +93,79 @@ void BoardSheet::open(const Letter& letter) {
     lyt_->set_text("T_Letter", all);
     lyt_->set_text("T_Header", letter.title);
     x_ = letter.x; y_ = letter.y;
+    writing_ = false;
+    reset();
+    fly_.once(in_);
+}
+
+void BoardSheet::reset() {
     at_ = from_ = to_ = 0;
     moving_ = t_ = 0;
     shown_ = true; closing_ = false;
     puller_ = -1;
     pulled_ = 0;
     over_[0] = over_[1] = false;
-    fly_.once(in_);
     appear_p_.once(appear_);
     loop_p_.start(loop_);
     for (int i = 0; i < 2; i++) { focus_[i] = Play(); press_p_[i] = Play(); if (off_[i]) off_[i]->apply((float)(off_[i]->frames - 1)); }
+}
+
+void BoardSheet::write() {
+    if (!lyt_) return;
+    writing_ = true;
+    touched_up_ = false;
+    up_ = base_ = 0;
+    blink_ = leave_ = 0;
+    text_.assign(1, "");
+    ended_.assign(1, false);
+    lines_ = kFewest;
+    reset();
+    fly_.once(grow_);
+    touch_p_ = Play();
+    if (touched_) touched_->apply(0);
+}
+
+void BoardSheet::written(const std::string& body, float up, bool going) {
+    if (!lyt_ || !writing_) return;
+    text_ = wrap(*lyt_, body, &ended_);
+    const int n = (int)text_.size();
+    lines_ = std::max(kFewest, n);
+    if (up_ == 0) base_ = at_;
+    if (going) base_ = std::min(most(), std::max(0.0f, kRow * (n - 1) - kBelow));    // the end of it comes into view
+    const float typing = kTyping + kRow * std::max(0, n - 2);
+    if (up >= 1) at_ += std::min(kCatchUp, std::max(-kCatchUp, typing - at_));
+    else at_ = base_ + (typing - base_) * up;
+    from_ = to_ = at_;
+    moving_ = 0;
+    up_ = up;
+    // "Write a memo" goes as the keyboard comes, and is back if nothing was written.
+    const bool hidden = up > 0 || !body.empty();
+    if (hidden == touched_up_) return;
+    touched_up_ = hidden;
+    if (hidden) touch_p_.once(touched_);
+    else touch_p_.back(touched_);
+}
+
+void BoardSheet::leave(bool posted) {
+    closing_ = true;
+    puller_ = -1;
+    t_ = 0;
+    leave_ = posted ? kSent : kShrink;
+    fly_.once(posted ? sent_ : shrink_);
+}
+
+bool BoardSheet::on_paper(const Pointer& p) {
+    if (!lyt_ || closing_) return false;
+    lyt_->at("N_MemoRoot").srt[Pane::Y] = at_;
+    if (lyt_->hit("B_2l_TextBox", p.x, p.y, s_.proj)) return true;
+    Pane& body = lyt_->at("N_Body");
+    bool hit = false;
+    for (int i = 0; i < lines_ / piece_ && !hit; i++) {
+        body.srt[Pane::Y] = body_y_ - kRow * piece_ * i;
+        hit = lyt_->hit("B_Body", p.x, p.y, s_.proj);
+    }
+    body.srt[Pane::Y] = body_y_;
+    return hit;
 }
 
 void BoardSheet::close() {
@@ -130,8 +221,9 @@ void BoardSheet::scroll(int dir) {
 void BoardSheet::step(bool input) {
     if (!shown_) return;
     t_++;
-    for (Play* p : {&fly_, &appear_p_, &loop_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1]}) p->next();
-    if (closing_ && t_ > kFly) shown_ = false;
+    for (Play* p : {&fly_, &appear_p_, &loop_p_, &touch_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1]}) p->next();
+    blink_++;
+    if (closing_ && t_ > (writing_ ? leave_ : kFly)) shown_ = false;
     if (moving_) {
         const float u = (float)moving_ / kPageFrames;
         const float gone = kPage * u * u * (3 - 2 * u), far = std::fabs(to_ - from_);
@@ -155,15 +247,8 @@ void BoardSheet::step(bool input) {
     if (dir) scroll(dir);
 }
 
-void BoardSheet::draw() {
-    if (!shown_) return;
+void BoardSheet::draw_paper() {
     const Projection& p = s_.proj;
-    fly_.apply();
-    // From the note to the middle, and back: in step with the growing.
-    const float near = std::min(1.0f, (float)t_ / kFly), away = closing_ ? near : 1 - near;
-    Pane& root = lyt_->at("N_MemoRoot");
-    root.srt[Pane::X] = x_ * away;
-    root.srt[Pane::Y] = y_ * away + at_;
     lyt_->draw_only("N_Header", p);
     Pane &body = lyt_->at("N_Body"), &foot = lyt_->at("N_Footer");
     const int pieces = lines_ / piece_;
@@ -176,6 +261,59 @@ void BoardSheet::draw() {
     body.srt[Pane::Y] = body_y_;
     foot.srt[Pane::Y] = foot_y_ - kRow * piece_ * (pieces - 1);
     lyt_->draw_only("N_Footer", p);
+}
+
+void BoardSheet::draw_writing() {
+    const Projection& p = s_.proj;
+    fly_.apply();
+    touch_p_.apply();
+    Pane& root = lyt_->at("N_MemoRoot");
+    root.srt[Pane::Y] += at_;                         // (the animation has just set where it stands)
+    draw_paper();
+    for (const char* n : {"Nigaoe", "T_Nigaoe", "T_TouchLetter"}) lyt_->draw_only(n, p);
+    // The lines, and after each that was ended by hand the console's sign for that, in grey.
+    Pane& letters = lyt_->at("T_Letter");
+    std::string all;
+    for (size_t i = 0; i < text_.size(); i++) all += (i ? "\n" : "") + text_[i];
+    lyt_->set_text("T_Letter", all);
+    lyt_->draw_only("T_Letter", p);
+    const float x = letters.srt[Pane::X];
+    Mat* m = lyt_->material("T_Letter");
+    float kept[8] = {};
+    if (m) for (int i = 0; i < 8; i++) { kept[i] = m->col[i + 4]; if (i % 4 != 3) m->col[i + 4] = 200; }
+    std::vector<float> widths;
+    for (const std::string& line : text_) { lyt_->set_text("T_Letter", line); widths.push_back(lyt_->text_width("T_Letter")); }
+    for (size_t i = 0; i < ended_.size(); i++) {
+        if (!ended_[i]) continue;
+        lyt_->set_text("T_Letter", std::string(i, '\n') + "\xEE\x81\x96");
+        letters.srt[Pane::X] = x + widths[i];
+        lyt_->draw_only("T_Letter", p);
+    }
+    letters.srt[Pane::X] = x;
+    if (m) for (int i = 0; i < 8; i++) m->col[i + 4] = kept[i];
+    if (up_ > 0 && !closing_) {
+        const float left = x - letters.srt[Pane::W] / 2 + widths.back(), y = at_ + kFirstLine - kRow * (text_.size() - 1);
+        gfx::fill(p.cx + left * p.kx - 2, p.cy - y * p.ky - 14, 4 * p.adjust(), 28 * p.ky, rgba(255, 0, 0, kCaretBlink[blink_ % 45]));
+    }
+    if (closing_ || up_ > 0) return;
+    appear_p_.apply();
+    loop_p_.apply();
+    for (int i = 0; i < 2; i++) { focus_[i].apply(); press_p_[i].apply(); }
+    for (int i = 0; i < 2; i++) lyt_->at(kArrow[i]).show(arrow_there(i));
+    lyt_->draw_only("N_TopBtn", p);
+}
+
+void BoardSheet::draw() {
+    if (!shown_) return;
+    if (writing_) { draw_writing(); return; }
+    const Projection& p = s_.proj;
+    fly_.apply();
+    // From the note to the middle, and back: in step with the growing.
+    const float near = std::min(1.0f, (float)t_ / kFly), away = closing_ ? near : 1 - near;
+    Pane& root = lyt_->at("N_MemoRoot");
+    root.srt[Pane::X] = x_ * away;
+    root.srt[Pane::Y] = y_ * away + at_;
+    draw_paper();
     lyt_->draw_only("T_Letter", p);
     if (closing_) return;
     appear_p_.apply();

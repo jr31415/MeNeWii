@@ -31,10 +31,16 @@ public:
     // date and time of the change, both as FAT writes them.
     struct Part { u32 off; Bytes data; };
     bool rewrite(const std::string& path, const std::vector<Part>& parts, u16 date, u16 time, const Patch& patch);
+    // Adds a file, and the folders on the way to it that are not there yet, all dated as given. False if
+    // there is such a file already or no room. Nothing shows until the last write: cut short, the file
+    // system is as it was, at worst with some room lost.
+    bool create(const std::string& path, const Bytes& data, u16 date, u16 time, const Patch& patch);
+    u32 free_bytes() const;                           // in clusters nothing uses
 
 private:
     // A file to be written to, found with the table as it is now, not as it was when the board was opened.
     bool fresh(const std::string& path, Entry& out, std::vector<u32>& clusters);
+    bool reload();                                    // the table and what was read, as they are now
     bool find(const std::string& path, Entry& out);
     std::vector<Entry> entries(u32 cluster);          // of a folder; 0 for the root
     const Bytes* block(u32 cluster);
@@ -43,6 +49,7 @@ private:
     Nand* nand_ = nullptr;
     std::string file_;
     u32 cluster_ = 512, root_ = 0, data_ = 0;
+    u32 end_ = 2;                                     // one past the last cluster that lies within the file
     int bits_ = 16;
     Bytes fat_;
     std::map<u32, Bytes> blocks_;                     // clusters read so far

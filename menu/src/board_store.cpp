@@ -11,9 +11,25 @@ const char* const kFile = "/title/00000001/00000002/data/cdb.vff";
 constexpr u32 kHeader = 0x400, kRecord = 0x148;       // a file's own header, then the message's
 constexpr u32 kText = 16 * 1024;                      // no title or body is longer; what is attached follows them
 void put32(u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+void fat_stamp(const Clock& c, u16& date, u16& time) {
+    date = (u16)((c.year - 1980) << 9 | c.month << 5 | c.day);
+    time = (u16)(c.hour << 11 | c.minute << 5 | c.second / 2);
+}
+// Days from 1 January 2000 to a date of this century or the next.
+long days_from_2000(int y, int m, int d) {
+    y -= m <= 2;
+    const long era = y / 400, yoe = y - era * 400;
+    const long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 730425;
+}
+// A record's name is when it is filed, as eight digits, and a serial.
+std::string name_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
 }  // namespace
 
-bool BoardStore::open(Nand& nand) { return open_ = vff_.open(nand, kFile); }
+bool BoardStore::open(Nand& nand) {
+    nand_ = &nand;
+    return open_ = vff_.open(nand, kFile);
+}
 
 // A message lies in folders by when it came: year/month (from 0)/day/hour/minute/who/kind.
 std::vector<std::string> BoardStore::records(int year, int month, int mday) {
@@ -59,7 +75,8 @@ std::vector<Letter> BoardStore::day(int year, int month, int mday) {
         Letter l;
         if (read(path, l)) out.push_back(std::move(l));
     }
-    std::stable_sort(out.begin(), out.end(), [](const Letter& a, const Letter& b) { return a.sent < b.sent; });
+    // By when they are filed, not by when they were written: a memo can be posted on another day.
+    std::stable_sort(out.begin(), out.end(), [](const Letter& a, const Letter& b) { return name_of(a.path) < name_of(b.path); });
     return out;
 }
 
@@ -82,10 +99,85 @@ bool BoardStore::move(const Letter& letter, const Clock& now, u32 seconds, const
     put32(msg + kSum, (u32)crc32(0, msg, kSum));
     put32(head + 0x74, View(b).r32(0x74) + 1);
     put32(head + 0x7C, seconds);
-    const u16 date = (u16)((now.year - 1980) << 9 | now.month << 5 | now.day);
-    const u16 time = (u16)(now.hour << 11 | now.minute << 5 | now.second / 2);
+    u16 date, time;
+    fat_stamp(now, date, time);
     // The message in one piece, so that the position and its checksum go in together.
     return vff_.rewrite(letter.path, {{kHeader + 4, Bytes(msg + 4, msg + kSum + 4)}, {0x74, Bytes(head + 0x74, head + 0x80)}}, date, time, patch);
+}
+
+// The real menu mails a memo to the console itself and files what arrives (wii-ipl's TextWriter and
+// nwc24 Manager); the record here is what that comes to. Its file header is that of the records the
+// menu writes: no signature, key or size.
+bool BoardStore::post(const std::string& body, int year, int month, int mday, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch,
+                      std::string* where) {
+    constexpr u32 kSum = 0x140, kConsole = 8, kRoom = 0x200000;                 // a tenth of the file
+    if (!open_ || vff_.free_bytes() < kRoom) return false;
+    Bytes console;
+    if (!nand_->read("/title/00000001/00000002/data/nocopy/cdbwiiid.dat", console, 0, kConsole) || console.size() != kConsole) return false;
+    // The console's Wii number, the memo's sender; a console that never had one writes none.
+    u8 number[8] = {};
+    Bytes mail;
+    if (nand_->read("/shared2/wc24/nwc24msg.cfg", mail, 0, 16) && mail.size() == 16 && !std::memcmp(mail.data(), "WcCf", 4))
+        std::memcpy(number, mail.data() + 8, 8);
+
+    std::u16string text;
+    for (u32 c : utf8_chars(body)) {
+        if (c < 0x10000) text += (char16_t)c;
+        else { text += (char16_t)(0xD800 + ((c - 0x10000) >> 10)); text += (char16_t)(0xDC00 + (c & 0x3FF)); }
+    }
+    if (text.size() > kText / 2 - 4) return false;
+    const u32 length = text.empty() ? 0 : ((u32)(text.size() + 4) * 2) & ~7u;
+    Bytes b(kHeader + ((kRecord + length + 31) & ~31u), 0);
+    u8 *head = b.data(), *msg = b.data() + kHeader;
+
+    u16 date, time;
+    fat_stamp(now, date, time);
+    // The record's number: the last one given out, plus one.
+    u32 id = 0;
+    Bytes counter;
+    const bool counted = vff_.read("/cdb.conf", counter) && counter.size() == 4;
+    if (counted) id = View(counter).r32(0) + 1;
+    u8 next[4];
+    put32(next, id);
+    if (counted ? !vff_.rewrite("/cdb.conf", {{0, Bytes(next, next + 4)}}, date, time, patch) : !vff_.create("/cdb.conf", Bytes(next, next + 4), date, time, patch))
+        return false;
+
+    // Filed under the day given, at the time it is now.
+    const u32 filed = (u32)((days_from_2000(year, month, mday)) * 86400 + now.hour * 3600 + now.minute * 60 + now.second);
+    static const char kDesc[] = "ripl_board_record";
+    std::memcpy(head, "CDBFILE\x02", 8);
+    std::memcpy(head + 8, console.data(), kConsole);
+    head[0x10] = sizeof kDesc;
+    std::memcpy(head + 0x14, kDesc, sizeof kDesc);
+    put32(head + 0x70, id);
+    put32(head + 0x74, 1);
+    put32(head + 0x7C, filed);
+
+    std::memcpy(msg, "RI_5", 4);
+    u32 at[2];
+    std::memcpy(&at[0], &x, 4);
+    std::memcpy(&at[1], &y, 4);
+    put32(msg + 4, at[0]);
+    put32(msg + 8, at[1]);
+    const u64 ticks = (u64)seconds * 60750000;
+    put32(msg + 0x10, (u32)(ticks >> 32));
+    put32(msg + 0x14, (u32)ticks);
+    std::memcpy(msg + 0x18, number, 8);               // address type 0, the console's own
+    msg[0x11B] = 1;                                   // no reply
+    if (length) put32(msg + 0x120, kRecord);
+    for (size_t i = 0; i < text.size(); i++) { msg[kRecord + 2 * i] = (u8)(text[i] >> 8); msg[kRecord + 2 * i + 1] = (u8)text[i]; }
+    put32(msg + kSum, (u32)crc32(0, msg, kSum));
+
+    const std::string folder = fmt("%04d/%02d/%02d/%02u/%02u/HAEA_#1/txt", year, month - 1, mday, (unsigned)now.hour, (unsigned)now.minute);
+    for (int serial = 0; serial < 1000; serial++) {
+        const std::string path = folder + fmt("/%08X.%03d", (unsigned)filed, serial);
+        Bytes there;
+        if (vff_.read(path, there, 0, 1)) continue;
+        if (!vff_.create(path, b, date, time, patch)) return false;
+        if (where) *where = path;
+        return true;
+    }
+    return false;
 }
 
 bool BoardStore::any(int year, int month, int mday) { return open_ && !records(year, month, mday).empty(); }

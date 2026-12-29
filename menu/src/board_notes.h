@@ -10,6 +10,7 @@ public:
     explicit BoardNotes(Shared& s) : s_(s) {}
     void load(const Arc& board);
     void show(std::vector<Letter> letters);           // a day's notes, lying there
+    void add(Letter letter, int wait);                // one more, pasted onto the page shown
     // The notes of the page coming into view: pasted on one after another, the newest first.
     void bring(std::vector<Letter> letters, int wait);
     void arrive();                                    // that page is the one shown now

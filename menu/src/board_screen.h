@@ -3,6 +3,7 @@
 #include "board_sheet.h"
 #include "board_notes.h"
 #include "dialog.h"
+#include "keyboard.h"
 #include "main_screen.h"
 
 namespace mnw {
@@ -16,20 +17,22 @@ public:
     bool holds(int pad) const { return holder_ == pad; }          // that pointer has a note in its hand
     // Is that pointer pulling at the open message? Then where it took hold, as the sheet has it.
     bool pulls(int pad, float& x, float& y, float& dy, bool& moving) const {
-        if (mode_ != kNote || read_->puller() != pad) return false;
-        read_->pull_at(x, y, dy, moving);
+        const BoardSheet* sheet = mode_ == kNote ? read_ : mode_ == kWrite ? &write_ : nullptr;
+        if (!sheet || sheet->puller() != pad) return false;
+        sheet->pull_at(x, y, dy, moving);
         return true;
     }
-    void forget() { bar_.reset(); holder_ = -1; }                   // the language or the shape of the screen has changed
+    void forget() { bar_.reset(); keys_.forget(); ask_.forget(); holder_ = -1; }                   // the language or the shape of the screen has changed
 private:
-    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase };
+    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost };
     // What a pointer can be on; the calendar's 42 places follow.
-    enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
+    enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
 
     void load();
     void enter(Mode mode);
     void erase();
+    void post();                                      // the memo, onto the day shown
     bool under(int target, const Pointer& p);
     void focus(int target, bool on);
     void press(int target);
@@ -53,7 +56,12 @@ private:
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
     BoardNotes notes_;
-    BoardSheet memo_, letter_;
+    BoardSheet memo_, letter_, write_;
+    Keyboard keys_;
+    std::string text_;                                // of the memo being written
+    std::string posted_;                              // the path of the one just posted
+    u32 chance_ = 0;                                  // for where it comes to lie
+    int leaving_ = 0;                                 // frames the keyboard has been on its way down
     BoardSheet* read_ = &memo_;                      // the one in use
     int opening_ = 0;                                  // the note on its way to being read
     u32 kind_ = 0;                                     // ... and what sort it is
@@ -66,7 +74,7 @@ private:
     const Anim *sheet_ = nullptr, *week_ = nullptr;
     const Anim *ink_ = nullptr, *paper_ = nullptr, *mark_ = nullptr, *swell_ = nullptr, *flash_ = nullptr;
     const Anim *mail_in_ = nullptr, *mail_out_ = nullptr, *grow_[3] = {}, *shrink_[3] = {};
-    Btn cal_b_, add_b_, wii_b_, calback_, addback_, bin_b_, arw_l_, arw_r_;
+    Btn cal_b_, add_b_, wii_b_, calback_, addback_, bin_b_, post_b_, arw_l_, arw_r_;
     Play scroll_p_, change_p_, back_p_, loop_p_, endl_p_, endr_p_, acl_p_, acr_p_, sheet_p_, mail_p_, grow_p_[3], place_p_[42], flash_p_;
     Mtx sheet_at_;                                    // where the current sheet's places were last drawn
     Mode mode_ = kDay;

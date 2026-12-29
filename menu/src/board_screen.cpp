@@ -28,6 +28,16 @@ constexpr int kBinGoes = 21, kAsks = 36, kBinBackUp = 14;
 constexpr int kErasedUp = 19;                           // after "OK", once the question has gone
 constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
+// Writing a memo, measured on the console. After its card is pressed: the cards and their "Back" go,
+// the sheet grows, then "Back" and "Post" come.
+constexpr int kCardsGo = 5, kSheetComes = 7, kButtonsIn = 23, kWriting = 36;
+// The sheet's buttons make way for the keyboard, and are on their way back while it is still going.
+constexpr int kButtonsAway = 7, kButtonsReturn = 10;
+// "Back": the sheet shrinks into its card, the two buttons go, the cards' "Back" returns.
+constexpr int kSheetBack = 8, kCardsReturn = 10, kButtonsOut = 28, kChooserBack = 46, kChooserAgain = 61;
+// "Post": the sheet goes, the buttons, the day's bar returns, the striped sheet lifts, the arrows.
+constexpr int kSent = 6, kSentButtonsOut = 26, kSentBar = 46, kSentBackdrop = 78, kSentArrows = 78, kSentDone = 98;
+constexpr int kMemoMost = 1023;                       // characters: what the console's writer holds
 
 // Days since 1 March of year 0, and back again.
 long day_number(int y, int m, int d) {
@@ -50,7 +60,7 @@ Clock date_of(long n) {
 long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
 }  // namespace
 
-BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s), letter_(s), ask_(s) {}
+BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s), letter_(s), write_(s), keys_(s), ask_(s) {}
 
 std::vector<Letter> BoardScreen::letters(long day) {
     const Clock d = date_of(day);
@@ -83,6 +93,7 @@ void BoardScreen::load() {
     calback_ = {btn_->anim(kBtn, "G_CalExit"), Play(), 2900, 2906, 2930, 2938, 3000, 3020};
     addback_ = {btn_->anim(kBtn, "G_AddExit"), Play(), 4900, 4906, 4930, 4938, 5000, 5020};
     bin_b_ = {btn_->anim(kBtn, "G_Dust"), Play(), 2900, 2909, 2930, 2938, 2800, 2820};
+    post_b_ = {btn_->anim(kBtn, "G_Cmn_R"), Play(), 2900, 2906, 2930, 2938, 3000, 3020};
     arw_l_ = {btn_->anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
     arw_r_ = {btn_->anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
 
@@ -111,8 +122,8 @@ void BoardScreen::load() {
     mail_in_->apply(0);
     btn_->set_text("T_CalExit", s_.files.text(35));
     btn_->set_text("T_Dust", s_.files.text(40));
-    for (const char* n : {"N_BtnL_a7", "N_BtnL_a8"}) if (Pane* q = btn_->pane(n)) q->gone = true;      // the address book's button on the right
     btn_->set_text("T_Add", s_.files.text(35));
+    btn_->set_text("T_CalAdd_R", s_.files.text(36));
     mail_->set_text("T_Mail", s_.files.text(133));
     mail_->set_text("T_Adress", s_.files.text(134));
     for (int d = 0; d < 3; d++) if (Pane* q = cal_->pane(std::string("N_CalPos_") + char('a' + d))) q->hook = [this, d](const Mtx& m, float a) { sheet(d, m, a); };
@@ -126,6 +137,8 @@ void BoardScreen::load() {
     notes_.load(board);
     memo_.load(board, "my_Memo_a");
     letter_.load(board, "my_LetterL");
+    write_.load(board, "my_Memo_a", true);
+    keys_.load();                                     // now, so that the player is not kept waiting later
     if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
     bar_ = std::move(bar);
 }
@@ -144,7 +157,7 @@ bool BoardScreen::open(MainScreen& main) {
     scroll_p_ = back_p_ = acl_p_ = acr_p_ = sheet_p_ = mail_p_ = flash_p_ = Play();
     for (Play& p : grow_p_) p = Play();
     for (Play& p : place_p_) p = Play();
-    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &arw_l_, &arw_r_}) b->p.start(b->a, b->on0, b->on0);
+    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &post_b_, &arw_l_, &arw_r_}) b->p.start(b->a, b->on0, b->on0);
     loop_p_.start(loop_, 10000, 10055, true);
     endl_p_.start(end_l_, 10110, 10110); endr_p_.start(end_r_, 10160, 10160);
     bar_->at("N_TopBack").srt[Pane::X] = 0;
@@ -187,6 +200,15 @@ void BoardScreen::erase() {
     enter(kErase);
 }
 
+// Somewhere on the board, anywhere in the part of it the console uses for what comes in.
+void BoardScreen::post() {
+    const Clock d = date_of(day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_);
+    chance_ = chance_ * 1103515245 + seconds_now() * 2654435761u + (u32)t_ * 40503 + 12345;
+    const float x = -230.0f + (chance_ >> 16) % 461, y = -80.0f + (chance_ >> 4) % 261;
+    posted_.clear();
+    if (!store_.post(text_, d.year, d.month, d.day, x, y, s_.clock, seconds_now(), s_.patch_file, &posted_)) posted_.clear();
+}
+
 void BoardScreen::set_dates() {
     const long today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
     static const char* const kPanes[3] = {"T_Day_a", "T_Day_b", "T_Day_c"};
@@ -212,7 +234,7 @@ void BoardScreen::arrows(bool shown) {
 }
 
 BoardScreen::Btn* BoardScreen::button(int t) {
-    return t == kCal ? &cal_b_ : t == kAdd ? &add_b_ : t == kWii ? &wii_b_ : t == kCalBack ? &calback_ : t == kAddBack ? &addback_ : t == kBin ? &bin_b_ : t == kArwL ? &arw_l_ : t == kArwR ? &arw_r_ : nullptr;
+    return t == kCal ? &cal_b_ : t == kAdd ? &add_b_ : t == kWii ? &wii_b_ : t == kCalBack ? &calback_ : t == kAddBack ? &addback_ : t == kBin ? &bin_b_ : t == kSend ? &post_b_ : t == kArwL ? &arw_l_ : t == kArwR ? &arw_r_ : nullptr;
 }
 
 bool BoardScreen::under(int t, const Pointer& p) {
@@ -225,7 +247,9 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kArwL: if (day || cal) pane = "B_ArwL"; break;
     case kArwR: if (day || cal) pane = "B_ArwR"; break;
     case kCalBack: if (cal || mode_ == kNote) pane = "B_CalExit"; break;
-    case kAddBack: if (choice) pane = "B_AddExit"; break;
+    case kAddBack: if (choice || mode_ == kWrite) pane = "B_AddExit"; break;
+    case kSend: if (mode_ == kWrite) pane = "B_Add_R"; break;
+    case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kSend, p) && write_.on_paper(p);
     case kBin: if (mode_ == kNote && kind_ != Letter::kCard) pane = "B_Dust"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
@@ -248,6 +272,7 @@ void BoardScreen::focus(int t, bool on) {
     if (on) s_.hover(t >= kPlace0 ? "WIPL_SE_DATE_FOCUS" : "WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(t, p); }, t >= kPlace0);
     if (t >= kPlace0) { place_p_[t - kPlace0].start(swell_, on ? 0 : 10, on ? 6 : 18); return; }
     if (t >= kMemo) { grow_p_[t - kMemo].once(on ? grow_[t - kMemo] : shrink_[t - kMemo]); return; }
+    if (t == kPaper) return;                          // the sheet only sounds
     Btn& b = *button(t);
     b.p.start(b.a, on ? b.on0 : b.off0, on ? b.on1 : b.off1);
 }
@@ -291,13 +316,43 @@ void BoardScreen::press(int t) {
         enter(kFromCalendar);
         return;
     }
-    if (t >= kMemo) return;                           // writing and the address book are not there yet
+    if (t == kMemo) {
+        s_.play("WIPL_SE_DECIDE");
+        over_[t] = false;
+        text_.clear();
+        enter(kToWrite);
+        return;
+    }
+    if (t > kMemo) return;                            // letters and the address book are not there yet
+    if (t == kPaper) {
+        over_[t] = false;
+        Keyboard::Field f;
+        f.text = text_;
+        f.max = kMemoMost;
+        f.page = true;
+        keys_.open(f);
+        if (keys_.active()) enter(kKeys);
+        return;
+    }
     Btn& b = *button(t);
     b.p.start(b.a, b.press0, b.press1);
     over_[t] = false;                                 // leaving it must not undo the press
     if (t == kBin) {
         s_.play("WIPL_SE_BT_PUSH");
         enter(kAsk);
+        return;
+    }
+    if (t == kSend) {
+        s_.play("WIPL_SE_DECIDE");
+        post();
+        if (posted_.empty()) ask_.open(s_.files.text(453), s_.files.text(46));        // it stays on the sheet
+        else enter(kPost);
+        return;
+    }
+    if (mode_ == kWrite) {                            // "Back" from the sheet: what was written is let go
+        s_.play("WIPL_SE_CANCEL");
+        grow_p_[0].once(shrink_[0]);                  // its card comes back the size of the others
+        enter(kFromWrite);
         return;
     }
     if (mode_ == kNote) {                             // "Back" from an opened note
@@ -337,12 +392,13 @@ void BoardScreen::press(int t) {
 
 bool BoardScreen::step(bool input) {
     for (Play* p : {&scroll_p_, &change_p_, &back_p_, &loop_p_, &endl_p_, &endr_p_, &acl_p_, &acr_p_, &sheet_p_, &mail_p_, &flash_p_,
-                    &cal_b_.p, &add_b_.p, &wii_b_.p, &calback_.p, &addback_.p, &bin_b_.p, &arw_l_.p, &arw_r_.p}) p->next();
+                    &cal_b_.p, &add_b_.p, &wii_b_.p, &calback_.p, &addback_.p, &bin_b_.p, &post_b_.p, &arw_l_.p, &arw_r_.p}) p->next();
     for (Play& p : grow_p_) p.next();
     for (Play& p : place_p_) p.next();
     balloons_->step();
     notes_.step();
     read_->step(input && mode_ == kNote);
+    write_.step(input && mode_ == kWrite && !ask_.active());
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -441,6 +497,44 @@ bool BoardScreen::step(bool input) {
     case kErase:
         if (t_ == kErasedUp) enter(kDay);
         break;
+    case kToWrite:
+        if (t_ == kCardsGo) { change_p_.start(change_, 4200, 4213); mail_p_.once(mail_out_); }
+        if (t_ == kSheetComes) write_.write();
+        if (t_ == kButtonsIn) change_p_.start(change_, 4300, 4313);
+        if (t_ == kWriting) enter(kWrite);
+        break;
+    case kWrite:
+        if (ask_.active()) { ask_.step(input); return false; }
+        break;
+    case kKeys:
+        if (t_ == kButtonsAway) change_p_.start(change_, 4513, 4528);
+        if (!keys_.going()) leaving_ = 0;
+        else if (++leaving_ == kButtonsReturn) change_p_.start(change_, 4300, 4313);
+        if (keys_.step(input)) {                      // "Back" or "OK": either keeps what was typed
+            text_ = keys_.text();
+            write_.written(text_, 0, true);
+            enter(kWrite);
+        } else write_.written(keys_.typed(), keys_.risen(), keys_.going());
+        return false;
+    case kFromWrite:
+        if (t_ == kSheetBack) write_.leave(false);
+        if (t_ == kCardsReturn) mail_p_.once(mail_in_);
+        if (t_ == kButtonsOut) change_p_.start(change_, 4513, 4528);
+        if (t_ == kChooserBack) change_p_.start(change_, 4700, 4715);
+        if (t_ == kChooserAgain) enter(kChooser);
+        break;
+    case kPost:
+        if (t_ == kSent) write_.leave(true);
+        if (t_ == kSentButtonsOut) change_p_.start(change_, 4513, 4528);
+        if (t_ == kSentBar) change_p_.start(change_, 5028, 5041);
+        if (t_ == kSentBackdrop) back_p_.once(back_out_);
+        if (t_ == kSentArrows) {                      // and the new note is pasted on
+            arrows(true);
+            for (Letter& l : letters(day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_))
+                if (l.path == posted_) { notes_.add(std::move(l), kPaste); break; }
+        }
+        if (t_ == kSentDone) enter(kDay);
+        break;
     default: break;
     }
 
@@ -449,7 +543,8 @@ bool BoardScreen::step(bool input) {
 
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
-    if (mode_ == kNote && read_->pulling()) std::fill_n(now, (int)kTargets, false);     // no hand to point with
+    const bool pulling = (mode_ == kNote && read_->pulling()) || (mode_ == kWrite && write_.pulling());
+    if (pulling) std::fill_n(now, (int)kTargets, false);     // no hand to point with
     // While a page turns only the arrows answer the pointer; what else it was on stays as it was.
     if (turning_ || turning_month_) for (int t = 0; t < kTargets; t++) if (t != kArwL && t != kArwR) now[t] = over_[t];
     for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
@@ -482,7 +577,7 @@ bool BoardScreen::step(bool input) {
         notes_.point(on);
     }
 
-    if (!input || turning_ || turning_month_ || (mode_ == kNote && read_->pulling())) return false;
+    if (!input || turning_ || turning_month_ || pulling) return false;
     const bool day = mode_ == kDay, cal = mode_ == kCalendar;
     if (day || cal) {
         const bool left = s_.pressed(kA, [&](const Pointer& p) { return under(kArwL, p); });
@@ -537,19 +632,24 @@ void BoardScreen::draw() {
 
     const bool calendar = mode_ == kCalendar || (mode_ == kToCalendar && t_ >= kCalendarLater) || mode_ == kFromCalendar;
     if (calendar) { sheet_p_.apply(); cal_->draw(p); }
-    if (mode_ == kChooser || mode_ == kToChooser || (mode_ == kFromChooser && !mail_p_.done())) {
+    if (mode_ == kChooser || mode_ == kToChooser || (mode_ == kFromChooser && !mail_p_.done()) || (mode_ == kToWrite && (t_ < kCardsGo || !mail_p_.done())) ||
+        (mode_ == kFromWrite && t_ >= kCardsReturn)) {
         mail_p_.apply();
         for (const Play& g : grow_p_) g.apply();
         mail_->draw(p);
     }
 
     read_->draw();                                      // the bar and its buttons lie over it
+    write_.draw();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
     const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;
     if (Pane* q = btn_->pane("N_Dust")) q->gone = no_bin;
     if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
-    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_}) b->p.apply();
+    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_, &post_b_}) b->p.apply();
+    // The button on the right, "Post", is only there for writing: it comes in with the sheet's buttons.
+    const bool no_post = mode_ < kToWrite || (mode_ == kToWrite && t_ < kButtonsIn) || (mode_ == kFromWrite && t_ >= kChooserBack);
+    for (const char* n : {"N_BtnL_a7", "N_BtnL_a8"}) if (Pane* q = btn_->pane(n)) q->gone = no_post;
     for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(false);
     for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(true);
     btn_->draw(p);
@@ -568,6 +668,7 @@ void BoardScreen::draw() {
     balloons_->draw();
     if (mode_ == kOpening) main_->draw_balloons();     // the Message Board button's name, fading
     ask_.draw();
+    if (keys_.active()) keys_.draw();
 }
 
 }  // namespace mnw

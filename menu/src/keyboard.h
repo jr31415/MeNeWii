@@ -9,6 +9,10 @@
 
 namespace mnw {
 
+// The text cursor swells and fades; this is its opacity, frame by frame.
+inline constexpr u8 kCaretBlink[45] = {0, 0, 0, 5, 10, 17, 26, 36, 47, 60, 73, 88, 102, 116, 130, 143, 156, 167, 178, 187, 194, 199, 203, 203, 203, 201, 196, 190, 182, 173,
+                                  162, 150, 137, 123, 109, 95, 80, 67, 54, 42, 31, 21, 14, 7, 2};
+
 class Keyboard {
 public:
     struct Field {
@@ -20,7 +24,8 @@ public:
         bool masked = false;                          // a secret: shown as asterisks
         bool dot = false;                             // the figures, with a full stop: an address
         bool kana = false;                            // a name: a Japanese console offers kana for it
-    };
+        bool page = false;                            // a memo: no box of its own, the screen shows what is typed;
+    };                                                // Enter starts a new line, and "Back" keeps it all
 
     explicit Keyboard(Shared& s);
     bool load();                                      // false: the console's files lack something
@@ -30,12 +35,15 @@ public:
     bool step(bool input);                            // one frame; true once it has gone again
     bool confirmed() const { return confirmed_; }     // it went with OK: text() is the new line
     std::string text() const;
+    std::string typed() const;                        // text(), and the letters still under way
+    float risen() const;                              // how far up it is, 0 to 1
+    bool going() const { return phase_ == kGoing; }   // on its way down
     void draw();
 
 private:
     enum Phase { kAway, kAsked, kComing, kUp, kGoing };
     // What a button does; which of its kind is in Button::n.
-    enum Do { kQuit, kOk, kToTypewriter, kToKeypad, kChar, kDelete, kShift, kCaps, kSpace, kKana, kMark, kScript, kRoma, kTab, kPad, kPadMode, kPadCase };
+    enum Do { kQuit, kOk, kToTypewriter, kToKeypad, kChar, kDelete, kShift, kCaps, kSpace, kKana, kMark, kScript, kRoma, kTab, kPad, kPadMode, kPadCase, kEnter };
     struct Button {                                   // anything that can be pointed at and pressed
         Do what;
         int n;
@@ -72,7 +80,7 @@ private:
     const char* text_pane_ = "T_2l_TextBox";          // its typed line, and its prompt
     const char* title_pane_ = "T_title_text";
     bool korea_ = false;                              // a Korean console's keyboard
-    bool two_lines_ = false, masked_ = false;
+    bool two_lines_ = false, masked_ = false, page_ = false;
     float line_width_ = 0;                            // of the typed text's last line...
     int row_ = 0;                                     // ... and which line that is
     std::vector<Button> tools_, typewriter_, grid_, tabs_, keypad_;

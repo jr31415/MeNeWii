@@ -23,6 +23,11 @@ public:
     bool any(int year, int month, int mday);          // is there a message on that day?
     bool is_open() const { return open_; }
     bool remove(const Letter& letter, const Vff::Patch& patch) { return open_ && vff_.remove(letter.path, patch); }
+    // Puts a memo on the board, as the Wii Menu files one: on the day given at the time it is now.
+    // False if it could not be written, or if less than a tenth of the board is free.
+    // where: the path of the new record.
+    bool post(const std::string& body, int year, int month, int mday, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch,
+              std::string* where = nullptr);
     // Writes down where the message lies now, as the Wii Menu does when it is put down somewhere else.
     // now: the console's date and time, and the same as seconds since 2000.
     bool move(const Letter& letter, const Clock& now, u32 seconds, const Vff::Patch& patch);
@@ -31,6 +36,7 @@ private:
     std::vector<std::string> records(int year, int month, int mday);          // paths of a day's messages
     bool read(const std::string& path, Letter& out);
     Vff vff_;
+    Nand* nand_ = nullptr;
     bool open_ = false;
 };
 

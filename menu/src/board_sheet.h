@@ -9,7 +9,7 @@ namespace mnw {
 class BoardSheet {
 public:
     explicit BoardSheet(Shared& s) : s_(s) {}
-    void load(const Arc& board, const std::string& layout);
+    void load(const Arc& board, const std::string& layout, bool to_write = false);
     void open(const Letter& letter);                  // starts growing out of its place on the board
     void close();                                     // ... and goes back into it
     bool shown() const { return shown_; }
@@ -17,6 +17,12 @@ public:
     bool pulling() const { return puller_ >= 0; }
     int puller() const { return puller_; }
     void pull_at(float& x, float& y, float& dy, bool& moving) const { x = pull_x_; y = pull_y_; dy = pull_dy_; moving = pull_speed() != 0; }
+    // Writing a memo, on a sheet loaded to be written on.
+    void write();                                     // the blank sheet grows out of the middle of the three cards
+    // What stands on it. up: how far up the keyboard is, 0 to 1; going: on its way down.
+    void written(const std::string& body, float up, bool going);
+    void leave(bool posted);                          // back into its card, or away onto the board
+    bool on_paper(const Pointer& p);                  // where pressing brings up the keyboard
     // One frame. Pointing: the arrows answer the pointers and the direction keys.
     void step(bool input);
     void draw();
@@ -28,6 +34,9 @@ private:
     float most() const;                               // how far the message can be scrolled
     bool on_arrow(int which, const Pointer& p);       // 0 up, 1 down
     bool arrow_there(int which) const;
+    void reset();                                     // at the top, nothing pointed at
+    void draw_paper();                                // header, ruled lines and footer
+    void draw_writing();
 
     Shared& s_;
     std::unique_ptr<Layout> lyt_;
@@ -35,6 +44,13 @@ private:
     const Anim *on_[2] = {}, *off_[2] = {}, *press_[2] = {};
     Play fly_, appear_p_, loop_p_, focus_[2], press_p_[2];
     bool shown_ = false, closing_ = false, over_[2] = {};
+    const Anim *grow_ = nullptr, *shrink_ = nullptr, *sent_ = nullptr, *touched_ = nullptr;
+    Play touch_p_;
+    bool writing_ = false, touched_up_ = false;
+    std::vector<std::string> text_;                   // the lines written ...
+    std::vector<bool> ended_;                         // ... and which of them were ended by hand
+    float up_ = 0, base_ = 0;                         // the keyboard, and how far scrolled it leaves and returns to
+    int blink_ = 0, leave_ = 0;                       // frames of the leaving under way, and how long it is
     int lines_ = 1, t_ = 0;
     int piece_ = 1;                                   // ruled lines to one piece of the sheet's body
     float x_ = 0, y_ = 0;                             // where its note lies

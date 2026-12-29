@@ -52,6 +52,11 @@ BoardNotes::Page BoardNotes::page(std::vector<Letter> letters, bool paste, int w
 }
 
 void BoardNotes::show(std::vector<Letter> letters) { now_ = page(std::move(letters), false, 0); next_.clear(); pointed_ = taken_ = held_ = -1; }
+void BoardNotes::add(Letter letter, int wait) {
+    std::vector<Letter> one;
+    one.push_back(std::move(letter));
+    now_.push_back(std::move(page(std::move(one), true, wait)[0]));
+}
 void BoardNotes::bring(std::vector<Letter> letters, int wait) { next_ = page(std::move(letters), true, wait); }
 void BoardNotes::arrive() { now_ = std::move(next_); next_.clear(); pointed_ = taken_ = held_ = -1; }
 

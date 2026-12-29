@@ -12,9 +12,6 @@ constexpr int kWaitIn = 2, kWaitOut = 1, kMove = 29;
 const float kCome[kMove + 1] = {0, .012f, .028f, .047f, .070f, .102f, .137f, .172f, .216f, .259f, .303f, .350f, .400f, .448f, .500f, .550f,
                                 .598f, .646f, .695f, .739f, .783f, .825f, .860f, .895f, .926f, .950f, .969f, .985f, .996f, 1};
 constexpr float kRise = 200;
-// The text cursor swells and fades; this is its opacity, frame by frame.
-const u8 kBlink[45] = {0, 0, 0, 5, 10, 17, 26, 36, 47, 60, 73, 88, 102, 116, 130, 143, 156, 167, 178, 187, 194, 199, 203, 203, 203, 201, 196, 190, 182, 173,
-                       162, 150, 137, 123, 109, 95, 80, 67, 54, 42, 31, 21, 14, 7, 2};
 constexpr int kEraseFirst = 36, kEraseEvery = 9;      // Backspace held down
 constexpr int kTapTime = 90;                          // the keypad takes a letter as final this long after the last press
 
@@ -168,6 +165,7 @@ bool Keyboard::load() {
         typewriter_.push_back(top(kShift, 0, "key_SHIFT", "key_SHIFT"));
         typewriter_.push_back(top(kCaps, 0, "key_CAPS", "key_CAPS"));
         typewriter_.push_back(top(kSpace, 0, "key_SPACE", "key_SPACE"));
+        typewriter_.push_back(top(kEnter, 0, "key_LF", "key_LF"));
         grid_.clear();
         for (int i = 0; i < 56; i++)                  // five rows of eleven, the first column not used; the long mark
             if (i == 55 || i % 11) grid_.push_back(top(kKana, i, fmt("Gkey_%02d", i), i == 55 ? "Gkey_55" : "Gkey_00"));
@@ -192,6 +190,7 @@ bool Keyboard::load() {
         for (int i = 0; i < 4; i++) keypad_.push_back(round(kPadMode, i, fmt("ChngTag_%02d", i), "ChngTag_00"));
         keypad_.push_back(round(kPadCase, 0, "smlCptChngeBT", "smlCptChngeBT"));
         keypad_.push_back(round(kSpace, 0, "spaceBT_JP", "CPkey_00"));
+        keypad_.push_back(round(kEnter, 0, "CPkey_LF", "CPkey_00"));
     } catch (const Error&) { keys_.reset(); }
     return keys_ != nullptr;
 }
@@ -210,6 +209,8 @@ void Keyboard::light(Button& b, bool on) {
 void Keyboard::open(const Field& f) {
     if (!load()) return;
     two_lines_ = f.two_lines;
+    page_ = f.page;
+    bar_->set_text("T_BT_cancel", s_.files.text(page_ ? 35 : 37));       // "Back" keeps what was written, "Quit" does not
     masked_ = f.masked;
     box_ = (two_lines_ ? two_line_ : one_line_).get();
     const bool own = korea_ && !two_lines_;
@@ -250,6 +251,9 @@ void Keyboard::open(const Field& f) {
         pad_->set_text(fmt("T_ChngTag_%02d", i), jp_ ? kKanaModes[i] : kModes[i]);
     }
     keys_->set_text("T_JP_Chng_ABC", "ABC");
+    if (Pane* p = keys_->pane("P_key_LF")) p->show(page_);
+    if (Pane* p = pad_->pane("N_CP_LF_all")) p->show(page_);
+    for (auto* list : lists()) for (Button& b : *list) if (b.what == kEnter) b.off = !page_;
     arrange();
     // What is chosen is lit: the view, the mode, the tab, the script and what romaji makes.
     for (auto* list : lists())
@@ -270,6 +274,14 @@ std::string Keyboard::text() const {
     std::string s;
     for (u32 c : line_) put_utf8(s, c);
     return s;
+}
+
+std::string Keyboard::typed() const { return text() + pending_; }
+
+float Keyboard::risen() const {
+    if (phase_ == kComing) return kCome[std::min(t_, kMove)];
+    if (phase_ == kGoing) return kCome[kMove - std::max(0, std::min(t_ - kWaitOut, kMove))];
+    return phase_ == kUp ? 1 : 0;
 }
 
 std::vector<Keyboard::Button*> Keyboard::shown() {
@@ -496,6 +508,7 @@ void Keyboard::press(int i) {
     }
     case kKana: commit(); type(b.n == 55 ? (u32)U'ー' : script((u32)kTable[b.n - b.n / 11 - 1], kata_)); break;
     case kSpace: commit(); type(' '); break;
+    case kEnter: commit(); type('\n'); break;
     case kDelete: erase(); break;
     case kShift:                                      // Shift, and Shift again: Caps
         if (shift_) caps_ = true;
@@ -648,7 +661,7 @@ bool Keyboard::step(bool input) {
 
     for (u32 c : s_.typed) {
         if (phase_ != kUp) break;
-        if (c == '\r') finish(true);
+        if (c == '\r') { if (page_) { commit(); type('\n'); } else finish(true); }
         else if (c == 27) finish(false);
         else if (c == '\b') { erase(); key_held_ = 0; }
         else if (c >= ' ' && c != 127 && (!digits_ || (c >= '0' && c <= '9') || (dot_ && c == '.'))) { commit(); type(c); }
@@ -667,13 +680,14 @@ void Keyboard::draw() {
     const float down = kRise * (1 - a);
     const Mtx at = Mtx::translate(0, -down);
     for (auto* list : lists()) for (Button& b : *list) b.play.apply();
-    back_->draw(s_.proj, Mtx(), a);
+    if (!page_) back_->draw(s_.proj, Mtx(), a);         // a page being written stays in sight behind the keys
     // The bar at the bottom and the band at the top have a third as far to go.
     if (Pane* top = bar_->pane("N_UP")) top->srt[Pane::Y] = down / 3;
     if (Pane* bottom = bar_->pane("N_DOWN")) bottom->srt[Pane::Y] = -down / 3;
     bar_->draw(s_.proj, Mtx(), a);
-    box_->draw(s_.proj, at, a);
+    if (!page_) box_->draw(s_.proj, at, a);
     (phone_ ? pad_ : keys_)->draw(s_.proj, at, a);
+    if (page_) return;                                // the page shows the text and the cursor
 
     // After the text: the keypad's letter under way, in red, and the cursor.
     const Pane& line = box_->at(text_pane_);
@@ -711,7 +725,7 @@ void Keyboard::draw() {
     // Korea's line is in smaller letters, with a shorter cursor.
     const float high = two_lines_ ? line.fh * 0.93f : korea_ ? 35 : 53, lower = two_lines_ ? down_to - (line.srt[Pane::H] - line.fh) / 2 : 0;
     const float x = s_.proj.cx + (w.m[0][0] * (end - 2) + w.m[0][3]) * s_.proj.kx, y = s_.proj.cy - (w.m[1][3] - lower) * s_.proj.ky;
-    gfx::fill(x, y - (two_lines_ ? high / 2 : korea_ ? 14 : 27), 4 * s_.proj.adjust(), high, rgba(255, 0, 0, (int)(kBlink[blink_ % 45] * a)));
+    gfx::fill(x, y - (two_lines_ ? high / 2 : korea_ ? 14 : 27), 4 * s_.proj.adjust(), high, rgba(255, 0, 0, (int)(kCaretBlink[blink_ % 45] * a)));
 }
 
 }  // namespace mnw
