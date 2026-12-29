@@ -20,6 +20,8 @@ constexpr int kNoBar = 2, kNoGrow = 23, kNoDone = 35;            // after "No"
 constexpr int kYesFade = 9, kYesTold = 26;                       // after "Yes"
 // Once the window saying so has gone: the card, the buttons, the dark, the arrows.
 constexpr int kGoneShrinks = 8, kGoneBar = 12, kGoneLight = 27, kGoneArrows = 45, kGoneDone = 50;
+// "Send Message": the button flashes, then comes what needs the Internet.
+constexpr int kSendAsks = 24;
 // "Change Nickname": the card darkens, the little window grows, then "Back" and "OK" come.
 constexpr int kNameWindow = 23, kNameButtons = 38, kNameUp = 52;
 constexpr int kNameShrinks = 3, kNameButtonsOut = 23, kNameCardBar = 37, kNameDone = 55;
@@ -129,8 +131,7 @@ void AddressBook::right() {
     if (mode_ == kBook) {
         // "Register" needs the Internet; without it the console says so. (With it, the steps of adding
         // a friend are still to come.)
-        if (!s_.start_net_test || !s_.poll_net_test) ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-        else { s_.start_net_test(); enter(kTesting); }
+        online(kBook);
     } else if (mode_ == kName) {
         if (friends_.rename(chosen_, nickname_, s_)) {
             card_->set_text("T_name_00", friends_.at(chosen_).name);
@@ -138,6 +139,14 @@ void AddressBook::right() {
         }
         enter(kFromName);
     }
+}
+
+// What needs the Internet tries it first, and says so when there is none.
+void AddressBook::online(Mode then) {
+    after_test_ = then;
+    if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kTesting); return; }
+    ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
+    enter(then);
 }
 
 // A leaf goes away to show the page beyond it, or comes back to cover the one shown. The cover goes away
@@ -247,6 +256,7 @@ bool AddressBook::step(bool input) {
         break;
     }
     case kCard: {
+        if (ask_.active()) { ask_.step(input); break; }
         const bool confirmed = friends_.at(chosen_).confirmed;
         for (int b = 0; b < kButtons; b++) {
             if (b == (confirmed ? kGreyed : kSend)) continue;
@@ -258,13 +268,12 @@ bool AddressBook::step(bool input) {
                 button_p_[b].once(button_[b][on ? 0 : 1]);
                 if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return card_->hit(bound, p.x, p.y, s_.proj); });
             }
-            // (Writing a letter, what "Send Message" leads to, is still to come.)
-            if (b == kSend || !on || !s_.pressed(kA, [&](const Pointer& p) { return card_->hit(bound, p.x, p.y, s_.proj); })) continue;
+            if (!on || !s_.pressed(kA, [&](const Pointer& p) { return card_->hit(bound, p.x, p.y, s_.proj); })) continue;
             s_.play("WIPL_SE_DECIDE");
             button_p_[b].once(button_[b][2]);
             over_button_[b] = false;
             pressed_ = b;
-            enter(b == kErase ? kToAsk : kToName);
+            enter(b == kErase ? kToAsk : b == kRename ? kToName : kToSend);
             break;
         }
         break;
@@ -301,11 +310,15 @@ bool AddressBook::step(bool input) {
         if (t_ == kYesFade) msg_p_.once(msg_out_);
         if (t_ == kYesTold) { ask_.open(s_.files.text(81), s_.files.text(46)); enter(kErased); }
         break;
+    case kToSend:
+        // (With the Internet there, writing the letter is still to come.)
+        if (t_ == kSendAsks) online(kCard);
+        break;
     case kTesting: {
         const int result = s_.poll_net_test();
         if (!result) break;
         if (result < 0) ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-        enter(kBook);
+        enter(after_test_);
         break;
     }
     case kErased:

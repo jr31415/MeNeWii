@@ -33,10 +33,12 @@ public:
     void turn(int dir);
 
 private:
-    enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToName, kName, kKeys, kFromName };
+    enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToSend, kToName, kName, kKeys, kFromName };
+    Mode after_test_ = kBook;                         // where "Register" or "Send Message" leaves the book
     static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
 
     void enter(Mode mode);
+    void online(Mode then);
     int place(int row) const { return (page_ - 1) * kRows + row; }
     void fill();                                      // the two pages' names
     void rows_rest();                                 // nothing pointed at
