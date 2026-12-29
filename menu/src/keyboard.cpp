@@ -113,6 +113,7 @@ void Keyboard::open(const Field& f) {
     tap_key_ = -1;
     erasing_ = 0;
     eraser_ = -1;
+    key_held_ = 0;
     for (auto* list : {&tools_, &typewriter_, &keypad_})
         for (Button& b : *list) {
             b.over = false;
@@ -212,19 +213,22 @@ void Keyboard::erase() {
     show_text();
 }
 
+void Keyboard::finish(bool ok) {
+    commit();
+    animate(tools_[ok ? kOk : kQuit], "pushed");
+    confirmed_ = ok;
+    phase_ = kGoing;
+    t_ = 0;
+    s_.play("WIPL_SE_CHAR_DECIDE");
+}
+
 void Keyboard::press(int i) {
+    if (i == kQuit || i == kOk) { finish(i == kOk); return; }
     const std::vector<Button*> all = shown();
     Button& b = *all[i];
     animate(b, "pushed");
     if (i < 4) {
         switch (i) {
-        case kQuit: case kOk:
-            commit();
-            confirmed_ = i == kOk;
-            phase_ = kGoing;
-            t_ = 0;
-            s_.play("WIPL_SE_CHAR_DECIDE");
-            break;
         case kToTypewriter: case kToKeypad:
             if (phone_ == (i == kToKeypad)) break;
             commit();
@@ -349,6 +353,15 @@ bool Keyboard::step(bool input) {
         if (!p.on || !(p.held & kA) || !all[back]->lyt->hit(all[back]->bound, p.x, p.y, s_.proj)) eraser_ = -1;
         else if (++erasing_ >= kEraseFirst && (erasing_ - kEraseFirst) % kEraseEvery == 0) erase();
     }
+
+    for (u32 c : s_.typed) {
+        if (phase_ != kUp) break;
+        if (c == '\r') finish(true);
+        else if (c == 27) finish(false);
+        else if (c == '\b') { erase(); key_held_ = 0; }
+        else if (c >= ' ' && c != 127 && (!digits_ || (c >= '0' && c <= '9'))) { commit(); type(c); }
+    }
+    if (s_.erase_held && phase_ == kUp && ++key_held_ >= kEraseFirst && (key_held_ - kEraseFirst) % kEraseEvery == 0) erase();
     return false;
 }
 

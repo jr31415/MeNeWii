@@ -29,7 +29,7 @@ if [[ ! -e build/booter_dol.o || -n $(find src/boot src/wii/di.h build.sh -newer
 fi
 objs+=(build/booter_dol.o)
 (( ${#todo[@]} )) && printf '%s\0' "${todo[@]}" | xargs -0 -n 2 -P "$jobs" bash -c 'src="${@: -2:1}"; obj="${@: -1}"; "${@:1:$#-2}" -c "$src" -o "$obj"' _ powerpc-eabi-g++ "${flags[@]}"
-powerpc-eabi-g++ "${objs[@]}" "${mach[@]}" -L"$DEVKITPRO/libogc/lib/wii" -L"$DEVKITPRO/portlibs/ppc/lib" -lwiiuse -lbte -lz -logc -lm -o build/boot.elf
+powerpc-eabi-g++ "${objs[@]}" "${mach[@]}" -L"$DEVKITPRO/libogc/lib/wii" -L"$DEVKITPRO/portlibs/ppc/lib" -lwiiuse -lbte -lwiikeyboard -lz -logc -lm -o build/boot.elf
 elf2dol build/boot.elf build/boot.dol
 mkdir -p dist/apps/menewii
 cp build/boot.dol hbc/meta.xml dist/apps/menewii/

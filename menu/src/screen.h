@@ -26,6 +26,10 @@ struct Shared {
     // Runs work beside the picture, if the machine can; otherwise at once.
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
+    // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
+    // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
+    std::vector<u32> typed{};
+    bool erase_held = false;
     // Puts new values into the console's settings file: settings the file has, each in its own size.
     // False: not saved. Empty where there is nothing to save to.
     std::function<bool(const std::map<std::string, Bytes>&)> save_settings{};

@@ -1,6 +1,7 @@
 // The console's software keyboard, from its own layout/common/sofkeybd.ash: it slides up over a
 // screen to fill in one line of text, with letters laid out like a typewriter's or on a telephone's
 // keypad, or with just the figures for a number. What it does and when was measured on the console.
+// A keyboard on a USB port types into it too: Enter is its OK and Escape its Quit.
 #pragma once
 #include "screen.h"
 
@@ -41,6 +42,7 @@ private:
     void press(int i);
     void type(u32 c);
     void erase();
+    void finish(bool ok);                             // OK or Quit
     void commit();                                    // the keypad's letter under way becomes a letter like the others
     void letters();                                   // what the keys show
     void show_text();
@@ -60,6 +62,7 @@ private:
     int tap_key_ = -1, tap_ = 0, tap_age_ = 0;        // the keypad letter under way: its key, which one, how old
     int erasing_ = 0;                                 // frames Backspace has been held
     int eraser_ = -1;                                 // whose remote holds it
+    int key_held_ = 0;                                // frames a USB keyboard's Backspace has been down
 };
 
 }  // namespace mnw

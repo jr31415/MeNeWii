@@ -7,6 +7,7 @@
 #include <ogc/machine/processor.h>
 #include <ogc/wiilaunch.h>
 #include <unistd.h>
+#include <wiikeyboard/keyboard.h>
 #include <wiiuse/wpad.h>
 
 #include <cstdlib>
@@ -133,6 +134,27 @@ void read_remotes(Shared& sh) {
     }
 }
 
+// A keyboard on a USB port, if there is one; it may be plugged in at any time. libogc reads it,
+// and lays its keys out as keyboards of the console's language are.
+struct UsbKeyboard {
+    const bool on = KEYBOARD_Init(nullptr) >= 0;
+    ~UsbKeyboard() { if (on) KEYBOARD_Deinit(); }     // its thread must be gone before anything else is started
+    void read(Shared& sh) {
+        sh.typed.clear();
+        keyboard_event e;
+        while (on && KEYBOARD_GetEvent(&e) > 0) {
+            u32 c = e.symbol;
+            if (c == KS_KP_Enter) c = KS_Return;
+            else if (c >= KS_KP_Multiply && c <= KS_KP_Equal) c &= 0xFF;        // the number pad's own
+            if (e.type == KEYBOARD_PRESSED) {
+                if (c == KS_BackSpace) sh.erase_held = true;
+                // From 0xD800 on are the keys that give no character.
+                if (c < 0xD800 && !(e.modifiers & MOD_ANYCONTROL)) sh.typed.push_back(c);
+            } else if (e.type == KEYBOARD_DISCONNECTED || c == KS_BackSpace) sh.erase_held = false;
+        }
+    }
+};
+
 void read_clock(Clock& c) {
     time_t t = time(nullptr);
     tm* d = gmtime(&t);
@@ -203,6 +225,7 @@ Chosen run() {
     Menu menu(sh);
     SoundOut out;
     DiscDrive drive(set.region);
+    UsbKeyboard keyboard;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
@@ -214,6 +237,7 @@ Chosen run() {
     gfx::gx_black(false);
     while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && loader.problem.empty()) {
         read_remotes(sh);
+        keyboard.read(sh);
         read_clock(sh.clock);
         drive.poll(sh.disc);
         out.play(sh.sounds);
