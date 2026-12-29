@@ -913,6 +913,7 @@ void SettingsScreen::write_back() {
     switch_wiiconnect();
     s_.set.mono = get("soundId").number() == 0;
     s_.set.sensor_bar = (int)get("sensorBar").number();
+    s_.set.dim_when_idle = get("screensaver").number() != 0;
     const int language = (int)get("language").number();
     if (language != s_.set.language) {                 // what settings itself says and types changes at once
         s_.set.language = language;

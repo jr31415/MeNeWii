@@ -115,6 +115,23 @@ bool save_file(const std::string& path, const Bytes& data) {
     return ok;
 }
 
+// The picture dimmed, or as it was: a message to IOS's power manager, the one the Wii Menu sends
+// (read from its program).
+void set_dimmed(bool dimmed) {
+    static char name[] __attribute__((aligned(32))) = "/dev/stm/immediate";
+    static u32 in[8] __attribute__((aligned(32))), out[8] __attribute__((aligned(32)));
+    static s32 fd = -1;
+    static bool now = false;
+    if (dimmed == now) return;
+    if (fd < 0) fd = IOS_Open(name, 0);
+    if (fd < 0) return;
+    std::memset(in, 0, sizeof in);
+    in[0] = (dimmed ? 0x80 : 0) | 2 << 3 | 2;
+    in[5] = 0xFFFFFFFF;
+    in[6] = 0xFFFF0000;
+    if (IOS_Ioctl(fd, 0x5001, in, sizeof in, out, sizeof out) >= 0) now = dimmed;
+}
+
 // One piece of work at a time beside the picture: reading what a channel shows when it is opened.
 lwp_t worker = LWP_THREAD_NULL;
 std::function<void()> job;
@@ -239,6 +256,7 @@ Chosen run() {
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     open_nand();
     IsfsNand nand;
+    set.dim_when_idle = Sysconf(nand).number("IPL.SSV", 1) != 0;
     MenuFiles files(nand, set.language);
     Shared sh{nand, files, set, Projection(), {}, Clock(), [](int, float) {}};
     sh.proj.wide = wide;
@@ -251,6 +269,7 @@ Chosen run() {
     sh.start_scan = wii_start_scan;
     sh.poll_scan = wii_poll_scan;
     sh.set_picture = gfx::gx_set_picture;
+    sh.set_dimmed = set_dimmed;
     sh.set_mode = [&sh](bool progressive, bool rgb60) {
         gfx::gx_set_mode(progressive && VIDEO_HaveComponentCable(), rgb60);
         sh.frame_ms = VIDEO_GetCurrentTvMode() == VI_PAL ? 20 : 1000.0f / 60;
@@ -283,6 +302,7 @@ Chosen run() {
         gfx::frame_end();
     }
     gfx::gx_black(true);
+    set_dimmed(false);                                // whatever comes next gets the full picture
     LWP_JoinThread(thread, nullptr);
     finish_background();
     if (!loader.problem.empty()) throw Error(loader.problem);

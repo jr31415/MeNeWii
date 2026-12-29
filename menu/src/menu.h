@@ -32,6 +32,7 @@ private:
     void watch_disc();
     void reword();                                    // the settings left the console in another language
     void reshape();                                   // ... or changed the TV's shape
+    void watch_idle();
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
     void grid_step(bool input);
 
@@ -53,6 +54,9 @@ private:
     Fade fade_;
     int black_ = 0, before_ = 0;                      // frames since the notice went away; since the music began
     int music_ = 0;
+    float idle_ms_ = 0;                               // since anyone last touched anything
+    bool dimmed_ = false;
+    float rest_x_[kPads] = {}, rest_y_[kPads] = {}, rest_roll_[kPads] = {};   // where a pointer last moved from
     volatile bool loaded_ = false;
 };
 

@@ -1,8 +1,11 @@
 #include "menu.h"
 
+#include <cmath>
+
 namespace mnw {
 
 namespace {
+constexpr float kDimAfterMs = 5 * 60 * 1000;
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
     const std::vector<Channel> all = find_channels(s.nand, s.set.language);
@@ -124,7 +127,25 @@ void Menu::watch_disc() {
     read_.reset();
 }
 
+// Screen Burn-in Reduction: after five minutes in which nothing is pressed or moved, as the console
+// has it, the picture is dimmed until something is.
+void Menu::watch_idle() {
+    bool touched = !s_.typed.empty();
+    for (int i = 0; i < kPads; i++) {
+        const Pointer& p = s_.ptr[i];
+        const bool moved = p.on && (std::fabs(p.x - rest_x_[i]) > 4 || std::fabs(p.y - rest_y_[i]) > 4 || std::fabs(p.roll - rest_roll_[i]) > 3);
+        if (moved) { rest_x_[i] = p.x; rest_y_[i] = p.y; rest_roll_[i] = p.roll; }
+        touched = touched || moved || p.held || p.down || p.up;
+    }
+    idle_ms_ = touched ? 0 : idle_ms_ + s_.frame_ms;
+    const bool dim = s_.set.dim_when_idle && idle_ms_ >= kDimAfterMs;
+    if (dim == dimmed_) return;
+    dimmed_ = dim;
+    if (s_.set_dimmed) s_.set_dimmed(dim);
+}
+
 void Menu::step() {
+    watch_idle();
     if (s_.down() & kHome) leave = Leave::kHomebrew;
     if (health_) {
         if (black_ || health_->step()) black_++;

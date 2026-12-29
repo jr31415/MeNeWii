@@ -18,6 +18,8 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |
 
+With Screen Burn-in Reduction on, the picture is dimmed after five minutes in which nothing is pressed or moved, by the message to IOS that the Wii Menu sends (its program was read for this; it has not been seen on a real console, and Dolphin does not show it).
+
 Left out on purpose: Wii System Update and Format Wii System Memory. Their buttons are gone from the third page of settings, which on a Japanese or Korean console goes with them, and after a connection test the menu does not ask about an update.
 
 Wii Settings uses the console's own fonts, a Korean console's included. The only things written to the console's internal memory are its settings file (SYSCONF), when a setting is changed in Wii Settings, and the network settings file (`/shared2/sys/net/02/config.dat`), which changes when a connection is chosen, cleared, set up, edited by hand or passes its test, and when Parental Controls, WiiConnect24, the country or a withdrawn user agreement changes what WiiConnect24 may do. Changing the country also does what the console does: it clears the address, Parental Controls, the WiiConnect24 switches and the agreement to the user agreement. It does not edit WiiConnect24's download list, which the Wii Menu does. Back up the NAND first: what gets written has been checked closely only in Dolphin. A WEP key typed by hand is the least sure: what the Wii Menu saves for one has not been seen.
