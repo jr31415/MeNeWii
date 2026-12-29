@@ -14,6 +14,8 @@ public:
     void open(const std::string& message, const std::string& left, const std::string& right);
     // One button: chosen() is then 1. A long message is written in smaller letters.
     void open(const std::string& message, const std::string& button, bool small = false);
+    // A question above, and two answers on a band below, the screen not darkened: chosen() 0 the left, 1 the right.
+    void ask(const std::string& question, const std::string& left, const std::string& right);
     // Without a time the notice stays; with one it chimes, and leaves by itself after that many frames.
     void notice(const std::string& message, int frames = 0);
     void drop() { phase_ = kAway; }                   // gone at once
@@ -41,7 +43,7 @@ private:
     void open(Window& w, const std::string& message);
 
     Shared& s_;
-    Window one_, two_;
+    Window one_, two_, question_;
     Window* w_ = nullptr;                             // the one that is up
     int first_ = 0;                                   // its first button: 1 where there is only the right one
     std::unique_ptr<Layout> plain_;                   // the window without buttons

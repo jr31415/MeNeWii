@@ -43,6 +43,8 @@ struct Shared {
     std::function<bool(const std::map<std::string, Bytes>&)> save_settings{};
     // Writes over another file of the console's, of the same size. False: not saved.
     std::function<bool(const std::string& path, const Bytes& data)> save_file{};
+    // Writes part of one of the console's files; its size stays.
+    std::function<bool(const std::string& path, u32 off, const Bytes& data)> patch_file{};
     // The network. A test tries the connection the console's settings file says is used, and runs on
     // its own: polled, it says 0 while it does, 1 once through and -1 if it failed. Empty where there is none.
     std::function<bool(u8 mac[6])> mac_address{};

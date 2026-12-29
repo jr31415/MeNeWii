@@ -60,10 +60,13 @@ const Bytes* Vff::block(u32 c) {
 
 std::vector<Vff::Entry> Vff::entries(u32 cluster) {
     Bytes all;
+    const std::vector<u32> in = cluster ? chain(cluster) : std::vector<u32>();
+    auto offset = [&](size_t at) { return cluster ? data_ + (in[at / cluster_] - 2) * cluster_ + (u32)(at % cluster_) : root_ + (u32)at; };
+    std::vector<u32> slots;
     if (!cluster) {
         if (!nand_->read(file_, all, root_, kRootBytes)) all.clear();
     } else {
-        for (u32 c : chain(cluster)) {
+        for (u32 c : in) {
             const Bytes* b = block(c);
             if (!b) break;
             all.insert(all.end(), b->begin(), b->end());
@@ -74,7 +77,8 @@ std::vector<Vff::Entry> Vff::entries(u32 cluster) {
     for (size_t at = 0; at + 32 <= all.size(); at += 32) {
         const u8* e = &all[at];
         if (!e[0]) break;
-        if (e[0] == 0xE5) { longer.clear(); continue; }
+        if (e[0] == 0xE5) { longer.clear(); slots.clear(); continue; }
+        slots.push_back(offset(at));
         if (e[11] == 0x0F) {
             static const u8 kAt[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
             std::vector<u32> piece;                   // the last piece is stored first
@@ -85,6 +89,8 @@ std::vector<Vff::Entry> Vff::entries(u32 cluster) {
         Entry n;
         for (u32 ch : longer) put_utf8(n.name, ch);
         longer.clear();
+        n.slots.swap(slots);
+        slots.clear();
         if (e[11] & 0x08) continue;                   // the volume's label
         if (n.name.empty()) n.name = short_name(e);
         if (n.name == "." || n.name == "..") continue;
@@ -97,7 +103,7 @@ std::vector<Vff::Entry> Vff::entries(u32 cluster) {
 }
 
 bool Vff::find(const std::string& path, Entry& out) {
-    out = {"", true, 0, 0};                           // the root
+    out = {"", true, 0, 0, {}};                       // the root
     for (size_t at = 0; at < path.size();) {
         const size_t end = std::min(path.find('/', at), path.size());
         if (end > at) {
@@ -134,6 +140,35 @@ bool Vff::read(const std::string& path, Bytes& out, u32 off, u32 len) {
         Bytes part;
         if (!nand_->read(file_, part, data_ + (clusters[first] - 2) * cluster_ + in, n) || part.size() != n) return false;
         out.insert(out.end(), part.begin(), part.end());
+    }
+    return true;
+}
+
+bool Vff::remove(const std::string& path, const Patch& patch) {
+    if (fat_.empty() || bits_ != 16 || !patch) return false;
+    // The table as it is now, not as it was when the board was opened.
+    Bytes fat;
+    if (!nand_->read(file_, fat, kHeader, (u32)fat_.size()) || fat.size() != fat_.size()) return false;
+    fat_.swap(fat);
+    blocks_.clear();
+    Entry e;
+    if (!find(path, e) || e.folder || e.slots.empty()) return false;
+    const std::vector<u32> clusters = chain(e.cluster);
+    if (clusters.size() != (e.size + cluster_ - 1) / cluster_) return false;          // not in order: leave it be
+    // The entry first: should the rest not get done, some room is lost, but nothing points at free room.
+    for (u32 at : e.slots)
+        if (!patch(file_, at, Bytes(1, 0xE5))) return false;
+    for (u32 c : clusters) fat_[c * 2] = fat_[c * 2 + 1] = 0;
+    std::vector<u32> freed = clusters;
+    std::sort(freed.begin(), freed.end());
+    for (size_t i = 0; i < freed.size();) {
+        size_t run = 1;                               // neighbours are written in one go
+        while (i + run < freed.size() && freed[i + run] == freed[i] + run) run++;
+        const u32 off = freed[i] * 2;
+        const Bytes piece(fat_.begin() + off, fat_.begin() + off + run * 2);
+        for (u32 table = 0; table < 2; table++)
+            if (!patch(file_, kHeader + table * (u32)fat_.size() + off, piece)) return false;
+        i += run;
     }
     return true;
 }

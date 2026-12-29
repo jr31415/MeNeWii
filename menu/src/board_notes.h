@@ -17,6 +17,7 @@ public:
     // The note of the page shown that a pointer at (sx, sy) is on, the one on top first; -1: none.
     int under(float sx, float sy);
     const Letter& letter(int i) const { return now_[i].letter; }
+    void remove(int i) { now_.erase(now_.begin() + i); pointed_ = taken_ = -1; }
     void point(int i);                                // the pointer has come to rest on it; -1: on none
     void take(int i);                                 // it opens: its note fades into the view
     void put_back();                                  // ... and comes back

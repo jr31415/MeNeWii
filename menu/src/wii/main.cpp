@@ -116,6 +116,23 @@ bool save_file(const std::string& path, const Bytes& data) {
     return ok;
 }
 
+// Writes into a file of the console's, within its size.
+bool patch_file(const std::string& path, u32 off, const Bytes& data) {
+    static char name[ISFS_MAXPATH] __attribute__((aligned(32)));
+    static fstats st __attribute__((aligned(32)));
+    if (path.size() >= ISFS_MAXPATH || data.empty()) return false;
+    std::strcpy(name, path.c_str());
+    u8* copy = (u8*)memalign(32, (data.size() + 31) & ~31u);
+    if (!copy) return false;
+    std::memcpy(copy, data.data(), data.size());
+    const s32 fd = ISFS_Open(name, ISFS_OPEN_RW);
+    bool ok = fd >= 0 && ISFS_GetFileStats(fd, &st) >= 0 && off + data.size() <= st.file_length;
+    ok = ok && ISFS_Seek(fd, (s32)off, SEEK_SET) == (s32)off && ISFS_Write(fd, copy, data.size()) == (s32)data.size();
+    if (fd >= 0) ok = ISFS_Close(fd) >= 0 && ok;
+    std::free(copy);
+    return ok;
+}
+
 // The picture dimmed, or as it was: a message to IOS's power manager, the one the Wii Menu sends
 // (read from its program).
 void set_dimmed(bool dimmed) {
@@ -280,6 +297,7 @@ Chosen run() {
     sh.background = background;
     sh.save_settings = save_settings;
     sh.save_file = save_file;
+    sh.patch_file = patch_file;
     sh.mac_address = wii_mac_address;
     sh.look_for_lan = wii_look_for_lan;
     sh.lan_address = wii_lan_address;

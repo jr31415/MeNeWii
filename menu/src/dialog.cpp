@@ -26,6 +26,7 @@ bool Dialog::load() {
     try {
         load(two_, "my_DialogWindow_a2", 0);
         load(one_, "my_DialogWindow_a1", 1);
+        load(question_, "my_DialogWindow_b", 0);
         // The animations for one button also move what they do not mean to: each takes its own group.
         plain_.reset(new Layout(s_.files.layout("dlgWdw"), "my_DialogWindow_a0", s_.files.fonts));
         for (const char* n : {"Wait_00", "N_Prog"})                 // nothing is being waited for
@@ -33,7 +34,7 @@ bool Dialog::load() {
         plain_in_ = plain_->anim("my_DialogWindow_a0_DialogIn");
         plain_out_ = plain_->anim("my_DialogWindow_a0_DialogOut");
     } catch (const Error&) { plain_.reset(); }
-    return plain_ && plain_in_ && two_.in && two_.out && one_.in && one_.out;
+    return plain_ && plain_in_ && two_.in && two_.out && one_.in && one_.out && question_.in && question_.out;
 }
 
 void Dialog::open(Window& w, const std::string& message) {
@@ -80,6 +81,14 @@ void Dialog::open(const std::string& message, const std::string& button, bool sm
     one_.lyt->set_text("T_BtnB", button);
     first_ = 1;
     open(one_, message);
+}
+
+void Dialog::ask(const std::string& question, const std::string& left, const std::string& right) {
+    if (!load()) return;
+    question_.lyt->set_text("T_BtnA", left);
+    question_.lyt->set_text("T_BtnB", right);
+    first_ = 0;
+    open(question_, question);
 }
 
 void Dialog::notice(const std::string& message, int frames) {

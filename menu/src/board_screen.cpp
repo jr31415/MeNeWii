@@ -23,6 +23,9 @@ constexpr int kNoteMoves = 4, kBackIn = 18, kNoteUp = 33;
 // Closing it, "Back" flashes first; then the view goes, the bin and "Back" with it, and the day's bar returns.
 constexpr int kViewGoes = 22, kNoteArrows = 21, kDayBar = 36, kNoteDown = 49;
 constexpr int kNoteFree = 39;                         // the note is back in its place and answers the pointer again
+// The bin: it flashes, then leaves with "Back" and the question comes. After "Quit" the two return.
+constexpr int kBinGoes = 21, kAsks = 36, kBinBackUp = 14;
+constexpr int kErasedUp = 19;                           // after "OK", once the question has gone
 constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
 
@@ -47,7 +50,7 @@ Clock date_of(long n) {
 long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
 }  // namespace
 
-BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s), letter_(s) {}
+BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s), memo_(s), letter_(s), ask_(s) {}
 
 std::vector<Letter> BoardScreen::letters(long day) {
     const Clock d = date_of(day);
@@ -79,6 +82,7 @@ void BoardScreen::load() {
     wii_b_ = {btn_->anim(kBtn, "G_Ch"), Play(), 5900, 5906, 5930, 5938, 6000, 6020};
     calback_ = {btn_->anim(kBtn, "G_CalExit"), Play(), 2900, 2906, 2930, 2938, 3000, 3020};
     addback_ = {btn_->anim(kBtn, "G_AddExit"), Play(), 4900, 4906, 4930, 4938, 5000, 5020};
+    bin_b_ = {btn_->anim(kBtn, "G_Dust"), Play(), 2900, 2909, 2930, 2938, 2800, 2820};
     arw_l_ = {btn_->anim(kBtn, "G_ArwL_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
     arw_r_ = {btn_->anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
 
@@ -106,6 +110,7 @@ void BoardScreen::load() {
     sheet_->apply(1000);
     mail_in_->apply(0);
     btn_->set_text("T_CalExit", s_.files.text(35));
+    btn_->set_text("T_Dust", s_.files.text(40));
     for (const char* n : {"N_BtnL_a7", "N_BtnL_a8"}) if (Pane* q = btn_->pane(n)) q->gone = true;      // the address book's button on the right
     btn_->set_text("T_Add", s_.files.text(35));
     mail_->set_text("T_Mail", s_.files.text(133));
@@ -153,6 +158,18 @@ bool BoardScreen::open(MainScreen& main) {
 
 void BoardScreen::enter(Mode mode) { mode_ = mode; t_ = 0; }
 
+// The open message is struck out of the store, and the view of it goes as it does for "Back".
+void BoardScreen::erase() {
+    if (store_.remove(notes_.letter(opening_), s_.patch_file)) notes_.remove(opening_);
+    else notes_.put_back();                               // it could not be erased: there it still is
+    s_.play("WIPL_SE_BOARD_DUMP");
+    read_->close();
+    back_p_.once(back_out_);
+    arrows(true);
+    change_p_.start(change_, 3226, 3239);
+    enter(kErase);
+}
+
 void BoardScreen::set_dates() {
     const long today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
     static const char* const kPanes[3] = {"T_Day_a", "T_Day_b", "T_Day_c"};
@@ -178,7 +195,7 @@ void BoardScreen::arrows(bool shown) {
 }
 
 BoardScreen::Btn* BoardScreen::button(int t) {
-    return t == kCal ? &cal_b_ : t == kAdd ? &add_b_ : t == kWii ? &wii_b_ : t == kCalBack ? &calback_ : t == kAddBack ? &addback_ : t == kArwL ? &arw_l_ : t == kArwR ? &arw_r_ : nullptr;
+    return t == kCal ? &cal_b_ : t == kAdd ? &add_b_ : t == kWii ? &wii_b_ : t == kCalBack ? &calback_ : t == kAddBack ? &addback_ : t == kBin ? &bin_b_ : t == kArwL ? &arw_l_ : t == kArwR ? &arw_r_ : nullptr;
 }
 
 bool BoardScreen::under(int t, const Pointer& p) {
@@ -192,6 +209,7 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kArwR: if (day || cal) pane = "B_ArwR"; break;
     case kCalBack: if (cal || mode_ == kNote) pane = "B_CalExit"; break;
     case kAddBack: if (choice) pane = "B_AddExit"; break;
+    case kBin: if (mode_ == kNote && kind_ != Letter::kCard) pane = "B_Dust"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
     case kAddress: return choice && mail_->hit("B_AdressIn", p.x, p.y, s_.proj);
@@ -229,6 +247,8 @@ void BoardScreen::open_note(int i) {
     balloons_->drop();
     s_.play("WIPL_SE_BOARD_SELECT");
     opening_ = i;
+    kind_ = notes_.letter(i).kind;
+    bin_b_.p.start(bin_b_.a, bin_b_.off1, bin_b_.off1);
     calback_.p.start(calback_.a, calback_.on0, calback_.on0);
     enter(kToNote);
 }
@@ -258,6 +278,11 @@ void BoardScreen::press(int t) {
     Btn& b = *button(t);
     b.p.start(b.a, b.press0, b.press1);
     over_[t] = false;                                 // leaving it must not undo the press
+    if (t == kBin) {
+        s_.play("WIPL_SE_BT_PUSH");
+        enter(kAsk);
+        return;
+    }
     if (mode_ == kNote) {                             // "Back" from an opened note
         s_.play("WIPL_SE_BOARD_UNSELECT");
         enter(kFromNote);
@@ -295,7 +320,7 @@ void BoardScreen::press(int t) {
 
 bool BoardScreen::step(bool input) {
     for (Play* p : {&scroll_p_, &change_p_, &back_p_, &loop_p_, &endl_p_, &endr_p_, &acl_p_, &acr_p_, &sheet_p_, &mail_p_, &flash_p_,
-                    &cal_b_.p, &add_b_.p, &wii_b_.p, &calback_.p, &addback_.p, &arw_l_.p, &arw_r_.p}) p->next();
+                    &cal_b_.p, &add_b_.p, &wii_b_.p, &calback_.p, &addback_.p, &bin_b_.p, &arw_l_.p, &arw_r_.p}) p->next();
     for (Play& p : grow_p_) p.next();
     for (Play& p : place_p_) p.next();
     balloons_->step();
@@ -380,6 +405,24 @@ bool BoardScreen::step(bool input) {
         if (t_ == kNoteArrows) arrows(true);
         if (t_ == kDayBar) change_p_.start(change_, 3226, 3239);
         if (t_ == kNoteDown) enter(kDay);
+        break;
+    case kAsk: {
+        if (t_ == kBinGoes) change_p_.start(change_, 3620, 3633);
+        if (t_ == kAsks) ask_.ask(s_.files.text(64), s_.files.text(37), s_.files.text(46));
+        const bool answered = ask_.step(input);
+        if (answered && ask_.chosen() == 1) erase();
+        else if (answered || (t_ >= kAsks && !ask_.active())) {   // "Quit": the two buttons come back at once
+            bin_b_.p.start(bin_b_.a, bin_b_.off1, bin_b_.off1);
+            change_p_.start(change_, 3600, 3613);
+            enter(kFromAsk);
+        }
+        break;
+    }
+    case kFromAsk:
+        if (t_ == kBinBackUp) enter(kNote);
+        break;
+    case kErase:
+        if (t_ == kErasedUp) enter(kDay);
         break;
     default: break;
     }
@@ -471,10 +514,10 @@ void BoardScreen::draw() {
     read_->draw();                                      // the bar and its buttons lie over it
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
-    const bool no_bin = (mode_ == kToNote || mode_ == kNote || mode_ == kFromNote) && notes_.letter(opening_).kind == Letter::kCard;
+    const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;
     if (Pane* q = btn_->pane("N_Dust")) q->gone = no_bin;
     if (mail_new_) mail_new_->apply(0);                // the change-over would light the sign for new mail
-    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_}) b->p.apply();
+    for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_}) b->p.apply();
     for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(false);
     for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(true);
     btn_->draw(p);
@@ -492,6 +535,7 @@ void BoardScreen::draw() {
     for (auto& r : rest) r.first->vis = r.second;
     balloons_->draw();
     if (mode_ == kOpening) main_->draw_balloons();     // the Message Board button's name, fading
+    ask_.draw();
 }
 
 }  // namespace mnw

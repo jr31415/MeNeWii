@@ -1,6 +1,7 @@
 // The small file system the console keeps inside one file (cdb.vff: the Message Board's records).
 // It is FAT with a header of its own. Format as WiiBrew (WiiVFF) describes it.
 #pragma once
+#include <functional>
 #include <map>
 
 #include "platform.h"
@@ -9,13 +10,23 @@ namespace mnw {
 
 class Vff {
 public:
-    struct Entry { std::string name; bool folder; u32 cluster, size; };
+    struct Entry {
+        std::string name;
+        bool folder;
+        u32 cluster, size;
+        std::vector<u32> slots;                       // where in the file its folder entries are
+    };
+    // Writes into the file, without changing its size.
+    using Patch = std::function<bool(const std::string& path, u32 off, const Bytes& data)>;
     // Reads the header and the table of clusters; false if the file is not such a file system.
     bool open(Nand& nand, const std::string& file);
     // What is in a folder, "/2025/11/28" ("" for the root). Names are matched without regard to case.
     std::vector<Entry> list(const std::string& folder);
     // Up to len bytes of a file, from off. False if there is no such file.
     bool read(const std::string& path, Bytes& out, u32 off = 0, u32 len = 0xFFFFFFFF);
+    // Deletes a file as the Wii Menu does: its entry is marked as gone and its clusters as free, in both
+    // tables. Nothing else is touched.
+    bool remove(const std::string& path, const Patch& patch);
 
 private:
     bool find(const std::string& path, Entry& out);
