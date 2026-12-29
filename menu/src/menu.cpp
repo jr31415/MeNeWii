@@ -92,6 +92,7 @@ void Menu::watch_disc() {
         } else {
             std::shared_ptr<ReadDisc> r = std::make_shared<ReadDisc>();
             r->state = d.state;
+            r->ratings = d.ratings;
             read_ = r;
             if (d.state != DiscInfo::kWii) r->done = true;
             else {
@@ -102,6 +103,7 @@ void Menu::watch_disc() {
                         std::shared_ptr<Channel> c = std::make_shared<Channel>();
                         c->data = banner;
                         if (!banner || !parse_banner(View(*banner), s->set.language, *c)) throw Error("no banner");
+                        c->ratings = r->ratings;
                         r->icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, *c, c->icon)), "icon", s->set.language, s->files.fonts);
                         r->ch = c;
                     } catch (const std::exception&) { r->state = DiscInfo::kUnreadable; }

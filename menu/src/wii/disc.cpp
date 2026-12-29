@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 #include "di.h"
@@ -100,6 +101,7 @@ DiscInfo DiscDrive::read_disc() {
     if (!drive.read_plain(head, 0x2000, 0x4E000) || di::word(head + 0x1FFC) != di::kDiscMark) return d;
     d.region = (int)di::word(head);
     if (d.region != region_) return d;
+    std::memcpy(d.ratings.data(), head + 0x10, d.ratings.size());
     const u64 partition = drive.game_partition(head);
     if (!partition || !drive.open_partition(partition, tmd_bytes)) return d;
     d.banner = read_banner();

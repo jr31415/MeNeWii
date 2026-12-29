@@ -1,6 +1,7 @@
 // What the menu needs from the machine it runs on. Implemented for the console (src/wii)
 // and for the desktop preview (src/host).
 #pragma once
+#include <array>
 #include <memory>
 
 #include "util.h"
@@ -35,6 +36,7 @@ struct DiscInfo {
     std::string id;                                   // "RMGE01"
     int region = -1;                                  // the disc's: 0 Japan, 1 America, 2 Europe, 4 Korea
     std::shared_ptr<const Bytes> banner;              // a Wii disc's opening.bnr
+    std::array<u8, 16> ratings{};                     // ... and its age ratings
     bool playable() const { return state == kWii || state == kGameCube; }
 };
 

@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "parental.h"
+
 namespace mnw {
 
 namespace {
@@ -27,7 +29,7 @@ Wave parse_sound(View d) {
 }  // namespace
 
 ChannelScreen::ChannelScreen(Shared& s, MainScreen& main, int& music)
-    : s_(s), main_(main), music_(music), lyt_(s.files.layout("chanTtl"), kScreen, s.files.fonts), disc_(s), picture_(gfx::tex_target(gfx::kW, gfx::kH)) {
+    : s_(s), main_(main), music_(music), lyt_(s.files.layout("chanTtl"), kScreen, s.files.fonts), gate_(s), disc_(s), picture_(gfx::tex_target(gfx::kW, gfx::kH)) {
     lyt_.set_text("T_BtnA", s.files.text(16));
     lyt_.set_text("T_BtnB", s.files.text(2));
     lyt_.at("Change").show(false);                    // the noise between channels
@@ -51,6 +53,8 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     }
     Shared* s = &s_;
     const Channel c = *what.ch;
+    p->id = c.id;
+    p->ratings = c.ratings;
     s_.background([s, c, p] {
         try { if (c.banner.len) p->banner = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, c, c.banner)), "banner", s->set.language, s->files.fonts); }
         catch (const std::exception&) {}              // the channel can still be started
@@ -107,7 +111,7 @@ void ChannelScreen::disc_reading() {
 }
 
 void ChannelScreen::disc_changed(const Slot& what) {
-    if (state_ == kOpening) { drive_ = what; waiting_ = true; return; }
+    if (state_ == kOpening || state_ == kAsking) { drive_ = what; waiting_ = true; return; }
     if (state_ != kShown) return;
     const bool spinning = how_ == DiscScreen::kSpinning;
     if (spinning && what.disc == DiscInfo::kEmpty) {      // taken out again while being read
@@ -160,6 +164,21 @@ void ChannelScreen::start_channel() {
     btn_[1].focus = Play();                           // the pointer is taken away: nothing holds the button up any more
 }
 
+// The console's settings are read at the press: they may have changed since the menu started.
+bool ChannelScreen::guard(const Parts& parts) {
+    if (parts.disc == DiscInfo::kGameCube) return false;            // those are not rated
+    Parental p;
+    p.load(Sysconf(s_.nand));
+    if (p.pin.size() != Parental::kPinDigits || !p.blocks(parts.ratings.data(), parts.id)) return false;
+    if (!gate_.open(p.pin)) return false;
+    state_ = kAsking;
+    t_ = 0;
+    s_.play("WIPL_SE_DECIDE");
+    btn_[1].focus = Play();
+    main_.show_arrows(false, false);
+    return true;
+}
+
 float ChannelScreen::zoom(int t) const {
     if (state_ == kOpening) return from_ < 0 ? 0 : smooth((float)(t - from_) / kZoom);
     if (state_ == kClosing) return smooth((float)(kZoom + 1 - t) / kZoom);             // the way out sets off a frame later
@@ -187,7 +206,7 @@ void ChannelScreen::buttons() {
     if (s_.pressed(kA, on(btn_[0]))) close();
     else if (s_.pressed(kA, on(btn_[1]))) {
         if ((coming_ ? coming_ : parts_)->greyed()) s_.play("WIPL_SE_GRAY_BUTTON");  // greyed out: it only says so
-        else start_channel();
+        else if (!guard(*(coming_ ? coming_ : parts_))) start_channel();
     }
 }
 
@@ -241,9 +260,25 @@ ChannelScreen::Event ChannelScreen::step() {
     }
 
     // The pressed button begins to flash in the frame after the press.
-    if (t_ == 1 && (state_ == kClosing || state_ == kStarting)) { Button& b = btn_[state_ == kStarting]; b.press.start(b.select); }
+    if (t_ == 1 && (state_ == kClosing || state_ == kStarting || state_ == kAsking)) { Button& b = btn_[state_ != kClosing]; b.press.start(b.select); }
 
     if (state_ == kShown) buttons();
+    else if (state_ == kAsking) {
+        const PinGate::Result r = gate_.step(true);
+        const bool gone = r != PinGate::kAsking && waiting_;        // the disc was changed under the window
+        if (r == PinGate::kPassed && !gone) {         // on as after any "Start", from the wait for the dark
+            state_ = kStarting;
+            t_ = 1;
+            btn_[1].press = Play();
+        } else if (r != PinGate::kAsking) {
+            state_ = kShown;
+            btn_[1].press = Play();
+            btn_[1].over = false;
+            btn_[1].off->apply(8);
+            main_.show_arrows(true, true);
+            if (gone) { waiting_ = false; disc_changed(drive_); }
+        }
+    }
     else if (state_ == kClosing) {
         if (t_ == 2) {
             s_.play("WIPL_SE_BT_PUSH"); s_.play("WIPL_SE_CH_UNSELECT");
@@ -280,7 +315,7 @@ void ChannelScreen::screen() {
 
 void ChannelScreen::draw() {
     const Projection& p = s_.proj;
-    if (state_ == kShown || state_ == kStarting || (state_ == kClosing && !t_)) screen();
+    if (state_ == kShown || state_ == kAsking || state_ == kStarting || (state_ == kClosing && !t_)) screen();
     else {                                            // the camera is moving, or about to
         const float e = zoom(t_);
         if (e > 0) {                                  // the channel's screen goes into a picture first
@@ -306,6 +341,7 @@ void ChannelScreen::draw() {
         }
     }
     main_.draw_arrows();
+    if (state_ == kAsking) gate_.draw();
     fade_.draw();
 }
 

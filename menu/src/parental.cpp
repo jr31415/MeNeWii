@@ -43,6 +43,14 @@ bool Parental::complete() const {
     return !on || ((int)pin.size() == kPinDigits && letters(answer) >= kAnswerLeast);
 }
 
+// As the Wii Menu has it: a rating above the limit, and "none" (0x80) is above every limit, "any"
+// too; and the News Channel when it is restricted. The Internet and Shop channels see to themselves.
+bool Parental::blocks(const u8* ratings, u64 title) const {
+    if (!on) return false;
+    const bool news = title >> 8 == 0x00010002484147ull;          // HAG, whatever the region
+    return (board < 16 && ratings[board] > rating) || (news && (restrict & 8));
+}
+
 std::map<std::string, Bytes> Parental::changes(const Sysconf& c) const {
     std::map<std::string, Bytes> out;
     auto put = [&](const char* name, const Bytes& now) {

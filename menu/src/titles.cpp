@@ -37,6 +37,8 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
     c.path = content_path(n, dir, 0);
     Bytes b;
     if (c.path.empty() || !n.read(c.path, b, 0, 0x1000)) return false;
+    Bytes rated;
+    if (n.read(dir + "/content/title.tmd", rated, 0x19E, 16) && rated.size() == 16) std::copy(rated.begin(), rated.end(), c.ratings.begin());
     return parse_banner(View(b), language, c);
 }
 

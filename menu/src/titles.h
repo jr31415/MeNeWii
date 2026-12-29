@@ -12,6 +12,7 @@ struct Channel {
     std::string path;                                 // file with icon, banner and sound
     std::shared_ptr<const Bytes> data;                // that file, when it is not in internal memory (a disc's)
     struct Part { u32 off = 0, len = 0; } icon, banner, sound;
+    std::array<u8, 16> ratings{};                     // the age ratings, one for each board
 };
 
 // The names and the places of the parts, from the start of a channel's file or of a disc's opening.bnr.

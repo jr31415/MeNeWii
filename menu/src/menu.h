@@ -26,6 +26,7 @@ private:
         DiscInfo::State state = DiscInfo::kEmpty;
         std::shared_ptr<Channel> ch;                  // a Wii game's banner
         std::shared_ptr<Picture> icon;
+        std::array<u8, 16> ratings{};
         std::atomic<bool> done{false};
     };
     void watch_disc();

@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "disc_screen.h"
 #include "main_screen.h"
+#include "pin_gate.h"
 
 namespace mnw {
 
@@ -33,6 +34,8 @@ private:
         std::shared_ptr<Picture> banner;              // null: none, or it could not be read
         std::shared_ptr<Wave> sound;
         int disc = -1;                                // -1: a channel; else what the drive holds (DiscInfo::State)
+        u64 id = 0;                                   // the channel's title, and its ratings or the disc's
+        std::array<u8, 16> ratings{};
         std::atomic<bool> done{false};
         bool own() const { return disc >= 0 && disc != DiscInfo::kWii; }            // the menu's own screen and tune
         bool greyed() const { return own() && disc != DiscInfo::kGameCube; }        // there is nothing to start
@@ -43,6 +46,7 @@ private:
     void show(std::shared_ptr<Parts> parts, const Slot& what);   // puts it on the screen
     void close();
     void start_channel();
+    bool guard(const Parts& parts);                   // true: Parental Controls wants the PIN, and asks
     void buttons();
     float zoom(int t) const;                          // how far the camera has gone, t frames after the press
     Mtx camera(float e) const;
@@ -52,11 +56,12 @@ private:
     MainScreen& main_;
     int& music_;
     Layout lyt_;
+    PinGate gate_;
     DiscScreen disc_;
     Tex picture_;                                     // the channel's screen, while the camera moves
     Button btn_[2];                                   // "Wii Menu", "Start"
     const Anim *grey_, *usable_;                      // "Start" with nothing to start, and as it was
-    enum { kOff, kOpening, kShown, kClosing, kStarting } state_ = kOff;
+    enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting } state_ = kOff;
     int t_ = 0;                                       // frames since the press that led here
     int from_ = -1, age_ = -1;                        // the frame the camera set off in; frames since it arrived
     bool changed_ = false;                            // an arrow has led here: the age counts from the cut

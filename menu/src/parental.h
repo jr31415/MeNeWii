@@ -21,6 +21,9 @@ struct Parental {
     void load(const Sysconf& c);
     bool same_choices(const Parental& other) const;      // all that a person chooses
     bool complete() const;                            // may be kept: off, or with a PIN and an answer
+    // Whether the PIN is asked for before this title is started. ratings: its sixteen, one for each
+    // board, as its TMD or the disc has them (0x80 where it has none). title: 0 for a disc.
+    bool blocks(const u8* ratings, u64 title) const;
     // The settings that differ from what the console has, with their new bytes.
     std::map<std::string, Bytes> changes(const Sysconf& c) const;
     // The network settings file with the messages' permission as it should be. False: nothing to change.
