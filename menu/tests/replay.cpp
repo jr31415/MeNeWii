@@ -6,7 +6,8 @@
 // when the console had read a channel it was opening; without one it takes no time. Lines
 // "frame disc wii <opening.bnr>", "frame disc gc", "frame disc bad" and "frame disc none" say what the
 // drive holds from then on. "frame second" names a frame in which an even second of the clock
-// began (the clock's colon blinks by it). Lists the sounds that start,
+// began (the clock's colon blinks by it). "frame skip n" says the recording is missing n frames that
+// passed there (none are kept while the console loads something big). Lists the sounds that start,
 // with their frames; the out folder also gets the sound, sound.raw (16 bits, stereo, 32000 Hz),
 // from the first frame of the main screen on.
 #include <cmath>
@@ -28,6 +29,7 @@ int main(int argc, char** argv) {
     std::map<int, u32> press;
     std::set<int> loaded;                             // frames in which the console had finished reading
     std::map<int, DiscInfo> discs;
+    std::map<int, int> skip;
     int start = 404, second = 0;
     { std::ifstream f(rec + "/track.txt"); int n; float x, y, e; while (f >> n >> x >> y >> e) track[n] = {x, y}; }
     { std::ifstream f(rec + "/inputs.txt"); std::string l; while (std::getline(f, l)) {
@@ -35,6 +37,7 @@ int main(int argc, char** argv) {
         if (b == "start") start = n;
         else if (b == "second") second = n;
         else if (b == "loaded") loaded.insert(n);
+        else if (b == "skip") s >> skip[n];
         else if (b == "disc") {
             std::string what, file; s >> what >> file;
             DiscInfo d;
@@ -71,6 +74,7 @@ int main(int argc, char** argv) {
         if (second) sh.clock.second = ((int)std::floor((n - second + 0.5) * 1001 / 60000.0) % 60 + 60) % 60;
         if (reading && loaded.count(n)) { reading(); reading = nullptr; }
         menu.step();
+        for (int k = skip.count(n) ? skip[n] : 0; k > 0; k--) { p.down = 0; menu.step(); }
         for (updates += 1001 / 60.0 / 3; updates >= 1; updates--) { sound.resize(sound.size() + kMixFrame * 2); menu.sounds->render(&sound[sound.size() - kMixFrame * 2]); }
         if (n < first || (n - first) % every) continue;
         gfx::frame_begin();

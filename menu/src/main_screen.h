@@ -22,6 +22,7 @@ public:
 
     void start();                                     // from the top: the clock says "Wii Menu" first
     void back();                                      // set up again after another screen; the clock goes on
+    void reword();                                    // the console's language has changed
     // One frame. input: the pointers act on this screen. arrows_only: on the arrows alone, for an opened
     // channel; frozen: not even on those, which stay as they are while the channel changes.
     Choice step(bool input, bool arrows_only = false, bool frozen = false);

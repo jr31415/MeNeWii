@@ -1,0 +1,282 @@
+#include "settings_screen.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "compress.h"
+#include "titles.h"
+
+namespace mnw {
+
+namespace {
+// Measured on the console. A new page waits this long after the press, then either slides in (the
+// old one going the same way, 502 pixels of a 4:3 screen ahead) or fades over it where it is.
+constexpr int kAsked = 8, kSlide = 24, kCross = 20;
+constexpr float kApart = 502;
+const float kSlid[kSlide] = {7, 28, 59, 99, 145, 196, 248, 299, 348, 391, 427, 453, 467, 474, 480, 485, 489, 493, 496, 498, 499, 501, 501, 502};
+const float kShown[kSlide] = {.006f, .021f, .037f, .067f, .107f, .145f, .192f, .244f, .294f, .353f, .412f, .470f,       // of the new page
+                              .530f, .588f, .647f, .706f, .756f, .808f, .855f, .893f, .933f, .963f, .979f, .994f};
+// The pointer is heeded again this long after the page has arrived.
+constexpr int kAfterSlide = 15, kAfterCross = 1;
+
+// What Back and leaving put back as it was, if it was not confirmed.
+const char* const kKept[] = {"soundId", "sensorBar", "light", "dis_wide", "progressive", "screensaver", "standby", "LED", "language", "country", "nickname", "dis_pos"};
+
+u32 grey(float light, float alpha = 1) {
+    const u32 v = (u32)(255 * clamp01(light) + 0.5f);
+    return v << 24 | v << 16 | v << 8 | (u32)(255 * clamp01(alpha) + 0.5f);
+}
+}  // namespace
+
+SettingsScreen::SettingsScreen(Shared& s, int& music) : s_(s), music_(music) {}
+
+// The pages are in an archive of the menu's, one per region, with a folder for each language.
+bool SettingsScreen::start_page(std::string& archive, std::string& page) {
+    static const char* const kLang[] = {"jpn", "eng", "ger", "fra", "spa", "ita", "dut", "chn", "tw", "kor"};
+    for (const char* r : {"us", "eu", "jp", "kr"}) {
+        const std::string path = std::string("html/") + r + "2/iplsetting.ash";
+        if (s_.files.has(path)) archive = path;
+    }
+    if (archive.empty()) return false;
+    pages_ = s_.files.arc(archive);
+    const int l = s_.set.language >= 0 && s_.set.language < 10 ? s_.set.language : 1;
+    for (const std::string& want : {std::string("/") + kLang[l] + "/index01.html", std::string("/eng/index01.html"), std::string("/index01.html")})
+        for (const auto& f : pages_->files)
+            if (ends_with(f.name, want.c_str())) { page = f.name; return true; }
+    return false;
+}
+
+bool SettingsScreen::open() {
+    browser_.reset();
+    leaving_ = false;
+    turn_ = -1;
+    hold_ = way_ = 0;
+    try {
+        std::string archive, page;
+        if (!start_page(archive, page)) return false;
+        if (!gothic_) {
+            const auto font = std::make_shared<const Bytes>(load_shared_file(s_.nand, "WiiNTLG-Regular.ttc"));
+            gothic_.reset(new Font(font, 0));
+            pgothic_.reset(new Font(font, 1));
+        }
+        if (!now_) { now_ = gfx::tex_page(web::kWidth, web::kHeight); before_ = gfx::tex_page(web::kWidth, web::kHeight); }
+        read_console();
+        const Arc pages = pages_;
+        browser_.reset(new web::Browser(
+            [pages](const std::string& path, Bytes& out) {
+                const View* v = pages->find(path);
+                if (!v) return false;
+                if (decompress(*v, out).empty()) out.assign(v->p, v->p + v->n);
+                return true;
+            },
+            {gothic_.get(), pgothic_.get()}, *this));
+        browser_->open(page);
+    } catch (const Error& e) { log(e.what()); browser_.reset(); return false; }
+    loads_ = browser_->loads();
+    way_ = 0;
+    shown_ = ~0u;
+    show();
+    return true;
+}
+
+void SettingsScreen::read_console() {
+    values_.clear();
+    const Sysconf c(s_.nand);
+    // "Ver. 4.3U": the System Menu's own version number says which.
+    std::string version = "Ver. ";
+    Bytes tmd;
+    if (s_.nand.read("/title/00000001/00000002/content/title.tmd", tmd) && tmd.size() > 0x1DE) {
+        const u32 v = View(tmd).r16(0x1DC);
+        static const std::pair<u32, const char*> kNames[] = {{6, "2.2"}, {7, "3.0"}, {8, "3.1"}, {9, "3.2"}, {10, "3.3"}, {11, "3.3"}, {12, "3.4"}, {13, "4.0"}, {14, "4.1"}, {15, "4.2"}, {16, "4.3"}, {19, "4.3"}};
+        for (const auto& n : kNames) if (v >> 5 == n.first) version += n.second;
+        version += (v & 31) == 0 ? "J" : (v & 31) == 1 ? "U" : (v & 31) == 2 ? "E" : "K";
+    }
+    values_["version"] = js::Value(version);
+    auto take = [&](const char* name, const char* setting, u32 otherwise) { values_[name] = js::Value((int)c.number(setting, otherwise)); };
+    take("soundId", "IPL.SND", 1);
+    take("sensorBar", "BT.BAR", 1);
+    take("light", "BT.SENS", 3);
+    take("dis_wide", "IPL.AR", 0);
+    take("progressive", "IPL.PGS", 0);
+    take("screensaver", "IPL.SSV", 1);
+    take("language", "IPL.LNG", 1);
+    const View idle = c.bytes("IPL.IDL"), place = c.bytes("IPL.SADR");
+    values_["standby"] = js::Value(idle.n > 0 ? idle.p[0] : 0);
+    values_["LED"] = js::Value(idle.n > 1 ? idle.p[1] : 1);
+    values_["country"] = js::Value(place.n ? place.p[0] : 0);
+    values_["nickname"] = js::Value(c.nickname());
+    values_["dis_pos"] = js::Value((s8)c.number("IPL.DH", 0) / 2 + 16);
+    values_["pal"] = js::Value(s_.set.region == 2 ? 1 : 0);
+    values_["directUrl"] = js::Value(0);
+    values_["funcResult"] = js::Value(1);             // whatever a page asks the console to do has worked
+    values_["year"] = js::Value(s_.clock.year - 2000);
+    values_["month"] = js::Value(s_.clock.month);
+    values_["date"] = js::Value(s_.clock.day);
+    values_["hour"] = js::Value(s_.clock.hour);
+    values_["minute"] = js::Value(s_.clock.minute);
+    values_["language"] = js::Value(s_.set.language);                    // as the menu runs, saved or not
+    if (s_.set.sensor_bar >= 0) values_["sensorBar"] = js::Value(s_.set.sensor_bar);
+    saved_ = values_;
+}
+
+// What the pages now say that the console's file does not: the file's settings, with their new bytes.
+// Only settings the file has, only values the console knows.
+std::map<std::string, Bytes> SettingsScreen::changes() {
+    struct Kept { const char* name; const char* item; u8 at; int least, most; };          // at: the byte of the setting
+    static const Kept kItems[] = {
+        {"soundId", "IPL.SND", 0, 0, 2}, {"sensorBar", "BT.BAR", 0, 0, 1}, {"light", "BT.SENS", 3, 1, 5},
+        {"dis_wide", "IPL.AR", 0, 0, 1}, {"progressive", "IPL.PGS", 0, 0, 1}, {"screensaver", "IPL.SSV", 0, 0, 1},
+        {"language", "IPL.LNG", 0, 0, 9}, {"standby", "IPL.IDL", 0, 0, 1}, {"LED", "IPL.IDL", 1, 0, 2},
+        {"country", "IPL.SADR", 0, 0, 255}, {"dis_pos", "IPL.DH", 0, 0, 32}};
+    const Sysconf c(s_.nand);
+    std::map<std::string, Bytes> out;
+    for (const Kept& k : kItems) {
+        const View v = c.bytes(k.item);
+        if (v.n <= k.at) continue;
+        const bool position = std::string(k.name) == "dis_pos";          // the file has twice the steps from the middle
+        const int now = (int)get(k.name).number(), was = position ? (s8)v.p[k.at] / 2 + 16 : v.p[k.at];
+        if (now == was || now < k.least || now > k.most) continue;
+        Bytes& b = out[k.item];
+        if (b.empty()) b.assign(v.p, v.p + v.n);
+        b[k.at] = (u8)(position ? (now - 16) * 2 : now);
+    }
+    return out;
+}
+
+js::Value SettingsScreen::get(const std::string& name) {
+    // "languageSave": what was last confirmed, which Back goes back to.
+    const bool kept = ends_with(name, "Save");
+    const std::map<std::string, js::Value>& from = kept ? saved_ : values_;
+    const auto f = from.find(kept ? name.substr(0, name.size() - 4) : name);
+    return f == from.end() ? js::Value(0) : f->second;
+}
+
+void SettingsScreen::set(const std::string& name, const js::Value& v) {
+    if (name == "se" || name == "excse") {
+        sound((int)v.number());
+        return;
+    }
+    if (name == "finish") { leaving_ = true; return; }
+    if (name == "funcID") {
+        // The Sound page does without the music, so that its test sounds are heard.
+        const int id = (int)v.number();
+        Sounds* a = s_.sounds;
+        if (id == 82 && a && music_) { a->stop(music_, 20); music_ = 0; }
+        if (id == 81 && a && !music_) music_ = a->play("WIPL_BGM_MENU");
+        if (id == 81) { values_["soundId"] = saved_["soundId"]; apply_sound_mode(); }
+    }
+    values_[name] = v;
+    if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
+}
+
+void SettingsScreen::write_back() {
+    saved_ = values_;
+    s_.set.mono = get("soundId").number() == 0;
+    s_.set.sensor_bar = (int)get("sensorBar").number();
+    s_.set.language = (int)get("language").number();
+    apply_sound_mode();
+    const std::map<std::string, Bytes> c = changes();
+    if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) log("the console's settings were not saved");
+}
+
+void SettingsScreen::apply_sound_mode() {
+    if (Sounds* a = s_.sounds) a->mono = get("soundId").number() == 0;
+}
+
+void SettingsScreen::sound(int n) {
+    static const char* const kSounds[] = {"WIPL_SE_BT_PUSH", "WIPL_SE_BT_TARGETTING", "WIPL_SE_DECIDE", "WIPL_SE_CANCEL", "WIPL_SE_CHOICE_CHG", "WIPL_SE_GRAY_BUTTON"};
+    if (n >= 1 && n <= 6) s_.play(kSounds[n - 1]);
+    if (n == 4) for (const char* k : kKept) values_[k] = saved_[k];       // Back: what was picked but not confirmed
+}
+
+void SettingsScreen::log(const std::string& what) {
+#ifndef GEKKO
+    std::fprintf(stderr, "settings: %s\n", what.c_str());
+#else
+    (void)what;
+#endif
+}
+
+void SettingsScreen::show() {
+    browser_->update();
+    if (browser_->drawn() == shown_) return;
+    // The picture for a new page has whatever the one before last left in it.
+    web::Area a = browser_->take_changed();
+    if (shown_ == ~0u) a = {0, 0, web::kWidth, web::kHeight};
+    shown_ = browser_->drawn();
+    gfx::page_pixels(*now_, browser_->page().rgba.data(), a.x0, a.y0, a.x1, a.y1);
+}
+
+// A page asked for since last time: the one on the screen is kept to be turned away from.
+void SettingsScreen::turned() {
+    if (browser_->loads() == loads_) return;
+    loads_ = browser_->loads();
+    std::swap(now_, before_);
+    shown_ = ~0u;
+    turn_ = 0;
+    turning_ = way_;
+    way_ = 0;
+}
+
+void SettingsScreen::input() {
+    if (!s_.ptr[pointer_].on)
+        for (int i = 0; i < kPads; i++) if (s_.ptr[i].on) { pointer_ = i; break; }
+    const Pointer& p = s_.ptr[pointer_];
+    browser_->pointer(p.on, page_x(p.x), p.y);
+    turned();
+    for (int i = 0; i < kPads && turn_ < 0 && !leaving_; i++) {
+        const Pointer& q = s_.ptr[i];
+        if ((q.down & kA) && q.on) {
+            pointer_ = i;
+            browser_->pointer(true, page_x(q.x), q.y);
+            show();                                   // as it looks when it is left
+            browser_->click();
+        } else if (q.down & kPrev) browser_->key(37);     // only - and + turn the pages, not the D-pad
+        else if (q.down & kNext) browser_->key(39);
+        turned();
+    }
+}
+
+bool SettingsScreen::step(bool input_on) {
+    if (!browser_) return true;
+    browser_->step(s_.frame_ms);
+    turned();
+    if (turn_ >= 0) {
+        if (++turn_ > kAsked + (turning_ ? kSlide : kCross)) {
+            turn_ = -1;
+            hold_ = turning_ ? kAfterSlide : kAfterCross;
+        }
+    } else if (hold_) hold_--;
+    else if (input_on && !leaving_) input();
+    show();
+    return leaving_;
+}
+
+// The page is as wide as the menu's own screens: on a 16:9 TV it keeps its shape in the middle. Its
+// outermost pixels carry on as far as the screen goes, also while it slides.
+float SettingsScreen::page_left() const { return gfx::kW / 2 - web::kWidth / 2 * page_scale(); }
+float SettingsScreen::page_scale() const { return (float)gfx::kW / (s_.proj.wide ? 832 : web::kWidth); }
+float SettingsScreen::page_x(float screen) const { return (screen - page_left()) / page_scale(); }
+
+void SettingsScreen::draw(float light) {
+    if (!browser_) return;
+    const float left = page_left(), wide = web::kWidth * page_scale();
+    auto page = [left, wide](const Tex& t, float moved, u32 tint) {
+        const float u = -(left + moved) / wide, uv[4] = {u, 0, u + gfx::kW / wide, 1};
+        gfx::image(*t, 0, 0, gfx::kW, gfx::kH, tint, uv);
+    };
+    const int k = turn_ - kAsked;                     // how far into the change
+    if (turn_ < 0) page(now_, 0, grey(light));
+    else if (k <= 0) page(before_, 0, grey(light));
+    else if (turning_) {
+        const int i = std::min(k, kSlide) - 1;
+        const float way = (float)turning_ * (s_.proj.wide ? 608.0f / 832 : 1);      // distances on a 16:9 screen are the narrower page's
+        page(before_, -way * kSlid[i], grey(1));
+        page(now_, way * (kApart - kSlid[i]), grey(1, kShown[i]));
+    } else {
+        page(before_, 0, grey(1));
+        page(now_, 0, grey(1, (float)k / kCross));
+    }
+}
+
+}  // namespace mnw

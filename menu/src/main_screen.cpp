@@ -70,6 +70,11 @@ void MainScreen::back() {
     set_up();
 }
 
+void MainScreen::reword() {
+    clock_.set_text("T_WiiMenu", s_.files.text(1));
+    disc_ = DiscTile(s_);                             // its pictures have parts in each language
+}
+
 void MainScreen::set_up() {
     noise_t_ = 0;
     loop_p_.start(arw_loop_, 10000, 10055, true);

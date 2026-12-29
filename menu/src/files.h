@@ -8,6 +8,7 @@ namespace mnw {
 class MenuFiles {
 public:
     MenuFiles(Nand& n, int language);                 // throws Error if there is no usable Wii Menu
+    void set_language(int language);                  // the texts, and the folder local() reads from
     bool has(const std::string& path) const;          // paths are lower case: "layout/common/chansel.ash"
     Bytes file(const std::string& path);              // unpacked
     Arc arc(const std::string& path);                 // shared while anything uses it

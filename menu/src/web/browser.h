@@ -25,8 +25,10 @@ public:
     void pointer(bool on, float x, float y);                                // in page coordinates, 608 x 456
     void click();                                                           // A, where the pointer is
     void key(int code);                                                     // the D-pad: 37 left, 39 right
-    bool update();                                                          // redraws what changed; true if it did
+    void update();                                                          // redraws what changed
     const Image& page() const { return page_; }
+    u32 drawn() const { return drawn_; }                                    // changes whenever page() does
+    Area take_changed() { const Area a = changed_; changed_ = {}; return a; }    // the part of page() that has, since last asked
     u32 loads() const { return loads_; }                                    // pages and frames opened so far
     const std::string& path() const;                                        // the top page's
 
@@ -48,7 +50,8 @@ private:
     Image page_;
     Element* over_ = nullptr;                                               // what the pointer is on...
     Window* over_in_ = nullptr;                                             // ... and in which window
-    u32 loads_ = 0;
+    u32 loads_ = 0, drawn_ = 0;
+    Area changed_;
     int next_timer_ = 1;
     bool dirty_ = true;
 };

@@ -18,3 +18,4 @@ nand.bin
 keys.bin
 
 .DS_Store
+__pycache__/

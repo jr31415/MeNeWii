@@ -18,7 +18,7 @@ OptionsScreen::OptionsScreen(Shared& s)
     sel_.set_text("T_Datamanage0_00", s.files.text(253));
     sel_.set_text("T_DataManage_01", s.files.text(253));
     sel_.set_text("T_Setting_00", s.files.text(316));
-    bar_.set_text("T_Button_00", s.files.text(252));
+    bar_.set_text("T_Button_00", s.files.text(315));
 
     // The same animations serve all the big buttons of the layout; each button takes those of its two
     // groups of panes, the second being the flash laid over it.

@@ -545,8 +545,8 @@ Value Interpreter::eval(const Node* n, Obj* scope) {
         case Node::kUndefinedLit: return Value();
         case Node::kName: {
             if (Value* v = variable(n->s, scope)) return *v;
-            const Value v = globals_->get(n->s);      // the page may answer for names it has
-            if (v.type == Value::kUndefined) throw Error("script: no such thing as " + n->s);
+            Value v = globals_->get(n->s);
+            if (v.type == Value::kUndefined && !(lookup && lookup(n->s, v))) throw Error("script: no such thing as " + n->s);
             return v;
         }
         case Node::kFunction: { Obj* f = make(); f->fn = n; f->scope = scope; return f; }

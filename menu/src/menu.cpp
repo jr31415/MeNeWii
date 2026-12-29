@@ -39,12 +39,33 @@ void Menu::load() {
     sounds.reset(new Sounds(s_.files.file("sound/iplsound.brsar")));                          // first: the notice already needs one
     sounds->mono = s_.set.mono;
     s_.sounds = sounds.get();
+    language_ = s_.set.language;
     cursors_.reset(new Cursors(s_));
     slots = load_slots(s_);
     main.reset(new MainScreen(s_, slots));
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
+    settings_.reset(new SettingsScreen(s_, music_));
     loaded_ = true;
+}
+
+// Everything with words in it anew, also the channels' names and pictures. The menu stays where it
+// is: the same page of channels, the clock as it was.
+void Menu::reword() {
+    language_ = s_.set.language;
+    s_.files.set_language(language_);
+    std::vector<Slot> fresh = load_slots(s_);
+    for (int k = 0; k < kSlots; k++) {
+        fresh[k].noise = slots[k].noise;
+        if (fresh[k].icon && fresh[k].kind == Slot::kChannel) fresh[k].icon->shuffle();
+    }
+    slots = std::move(fresh);
+    main->reword();
+    channel.reset(new ChannelScreen(s_, *main, music_));
+    options_.reset(new OptionsScreen(s_));
+    disc_ = DiscInfo::kEmpty;                         // what is in the drive is read again, for its name
+    disc_id_.clear();
+    read_.reset();
 }
 
 // A disc's banner is read beside the picture; then it shows in the Disc Channel's place.
@@ -104,25 +125,39 @@ void Menu::step() {
     watch_disc();
     const bool clear = !fade_.busy() && !switching_;
     fade_.step();
-    if (switching_ && !fade_.busy() && !fade_.at && wait_-- <= 0) {
-        switching_ = false;
-        screen_ = next_;
-        if (screen_ == kOptions) options_->open();
-        else main->back();
-        fade_.in(20);
+    if (switching_ && !fade_.busy() && !fade_.at) {
+        // What comes next is loaded in the dark, once the dark is on the screen: the console takes
+        // its time over the settings too.
+        if (!ready_ && (dark_ || !wait_)) {
+            if (next_ == kSettings) { if (!settings_->open()) next_ = kOptions; }
+            else if (s_.set.language != language_) reword();
+            ready_ = true;
+        }
+        dark_ = true;
+        if (wait_-- <= 0 && ready_) {
+            switching_ = false;
+            screen_ = next_;
+            if (screen_ == kOptions) options_->open();
+            else if (screen_ == kGrid) main->back();
+            fade_.in(20);
+        }
         return;                                       // as at the start: the screen moves from the next frame
     }
     if (screen_ == kGrid) grid_step(clear);
-    else {
+    else if (screen_ == kSettings) {
+        if (!switching_ && settings_->step(clear)) go(kOptions, 10);
+    } else {
         const OptionsScreen::Choice c = options_->step();
-        // Data Management and Wii Settings have no screens of their own yet: they lead back here.
+        // Data Management has no screen of its own yet: it leads back here.
         if (c == OptionsScreen::kBack) go(kGrid, 19);
+        else if (c == OptionsScreen::kSettings) go(kSettings, 137);
         else if (c != OptionsScreen::kNothing) go(kOptions, 6);
     }
 }
 
 void Menu::go(Screen to, int black) {
     next_ = to;
+    ready_ = dark_ = false;
     wait_ = black;
     switching_ = true;
     fade_.out(20);
@@ -152,6 +187,8 @@ void Menu::draw() {
     if (health_) { if (!black_) health_->draw(); return; }
     if (!loaded_ || !fade_.len) return;
     if (screen_ == kOptions) options_->draw();
+    // The pages come out of the dark as the square of what everything else does.
+    else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();
     else { main->draw(); main->draw_balloons(); }
     if (screen_ != kGrid || !channel->pointer_hidden()) cursors_->draw();

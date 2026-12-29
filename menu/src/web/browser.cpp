@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace mnw {
 namespace web {
@@ -19,6 +20,7 @@ struct Browser::Window {
     js::Obj* self = nullptr;                          // "window"
     Image image;
     std::vector<Hit> hits;
+    std::vector<Cmd> painted;                         // what image shows
 
     Window& top() { return parent ? parent->top() : *this; }
 };
@@ -55,6 +57,12 @@ void Browser::globals(Window& w) {
     js::Interpreter& js = *w.js;
     js::Obj* g = js.globals();
     Window* win = &w;
+    // Old pages name their elements as if they were variables.
+    js.lookup = [win](const std::string& n, js::Value& v) {
+        Element* e = win->doc ? win->doc->by_id(n) : nullptr;
+        if (e) v = js::Value(static_cast<js::Obj*>(e));
+        return e != nullptr;
+    };
 
     Ask* console = js.make<Ask>();
     console->ask = [this, &js](const std::string& n, js::Value& v) {
@@ -80,7 +88,7 @@ void Browser::globals(Window& w) {
     all->ask = [win](const std::string& n, js::Value& v) { if (Element* e = win->doc->by_id(n)) v = js::Value(e); return true; };
     all->native = [win](js::Args& a) { return a.empty() ? js::Value() : js::Value(static_cast<js::Obj*>(win->doc->by_id(a[0].string()))); };
     Ask* document = js.make<Ask>();
-    document->ask = [this, win, all, location, &js](const std::string& n, js::Value& v) {
+    document->ask = [win, all, location, &js](const std::string& n, js::Value& v) {
         if (n == "all") v = js::Value(all);
         else if (n == "location") v = js::Value(location);
         else if (n == "getElementById") v = js::Value(js.function([win](js::Args& a) { return a.empty() ? js::Value() : js::Value(static_cast<js::Obj*>(win->doc->by_id(a[0].string()))); }));
@@ -160,6 +168,7 @@ void Browser::load(Window& w, const std::string& path) {
     for (auto& f : w.frames) if (over_in_ == f.get()) { over_ = nullptr; over_in_ = nullptr; }
     w.timers.clear();
     w.frames.clear();
+    w.painted.clear();
     w.doc.reset();
     w.js.reset(new js::Interpreter());
     w.path = lower(path);
@@ -307,22 +316,25 @@ void Browser::key(int code) {
     pending();
 }
 
-bool Browser::update() {
-    if (!top_ || !top_->doc) return false;
+void Browser::update() {
+    if (!top_ || !top_->doc) return;
     std::vector<Window*> windows;
     if (top_->frames.empty()) windows.push_back(top_.get());
     else for (auto& f : top_->frames) windows.push_back(f.get());
-    bool drawn = false;
     for (Window* w : windows) {
         if (!w->doc || (!w->doc->changed && !dirty_)) continue;
         w->doc->changed = false;
-        render(*w->doc, fonts_, pictures_, w->image, w->hits, (int)w->h);
-        const size_t from = (size_t)w->y * kWidth * 4;
-        if (from < page_.rgba.size()) std::copy(w->image.rgba.begin(), w->image.rgba.begin() + (std::ptrdiff_t)std::min(w->image.rgba.size(), page_.rgba.size() - from), page_.rgba.begin() + (std::ptrdiff_t)from);
-        drawn = true;
+        Area a = render(*w->doc, fonts_, pictures_, w->image, w->painted, w->hits, (int)w->h);
+        const int down = (int)w->y;                   // a frame's picture goes this far down the page
+        a.y1 = std::min(a.y1, kHeight - down);
+        if (a.empty()) continue;
+        for (int y = a.y0; y < a.y1; y++)
+            std::memcpy(&page_.rgba[((size_t)(y + down) * kWidth + a.x0) * 4], &w->image.rgba[((size_t)y * kWidth + a.x0) * 4], (size_t)(a.x1 - a.x0) * 4);
+        a.y0 += down; a.y1 += down;
+        changed_.add(a);
+        drawn_++;
     }
     dirty_ = false;
-    return drawn;
 }
 
 }  // namespace web

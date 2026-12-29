@@ -45,12 +45,13 @@ void vertices(int nc) {                               // position, colour, textu
 }
 void bind(int slot, const Texture& t, u8 ws, u8 wt) {
     GXTexObj o;
+    const u16 h = (u16)(t.h + t.top);
     if (t.tlut) {
         GXTlutObj l;
         GX_InitTlutObj(&l, t.tlut, (u8)t.tlut_fmt, (u16)t.tlut_n);
         GX_LoadTlut(&l, GX_TLUT0 + slot);
-        GX_InitTexObjCI(&o, t.data, (u16)t.w, (u16)t.h, (u8)t.fmt, ws, wt, GX_FALSE, GX_TLUT0 + slot);
-    } else GX_InitTexObj(&o, t.data, (u16)t.w, (u16)t.h, (u8)t.fmt, ws, wt, GX_FALSE);
+        GX_InitTexObjCI(&o, t.data, (u16)t.w, h, (u8)t.fmt, ws, wt, GX_FALSE, GX_TLUT0 + slot);
+    } else GX_InitTexObj(&o, t.data, (u16)t.w, h, (u8)t.fmt, ws, wt, GX_FALSE);
     GX_LoadTexObj(&o, GX_TEXMAP0 + slot);
 }
 void view(int w, int h) {
@@ -177,7 +178,16 @@ void scissor(int x, int y, int w, int h) {
 }
 void scissor_off() { GX_SetScissor(0, 0, tw ? tw : kW, th ? th : kH); }
 
-void image(const Texture& t, float x, float y, float w, float h, u32 tint, const float* uv) { quad(&t, x, y, w, h, tint, uv); }
+void image(const Texture& t, float x, float y, float w, float h, u32 tint, const float* uv) {
+    float below[4];                                   // with rows above the picture, v counts from under them
+    if (t.top) {
+        const float k = 1.0f / (float)(t.h + t.top);
+        below[0] = uv ? uv[0] : 0; below[1] = (t.top + (uv ? uv[1] : 0) * t.h) * k;
+        below[2] = uv ? uv[2] : 1; below[3] = (t.top + (uv ? uv[3] : 1) * t.h) * k;
+        uv = below;
+    }
+    quad(&t, x, y, w, h, tint, uv);
+}
 void fill(float x, float y, float w, float h, u32 c) { quad(nullptr, x, y, w, h, c, nullptr); }
 
 // --- textures ---------------------------------------------------------------------------
@@ -206,6 +216,37 @@ Tex tex_target(int w, int h) {
     std::memset(t->data, 0, t->size);
     DCFlushRange(t->data, t->size);
     return t;
+}
+// An emulator tells that a picture has changed by looking at some of its bytes only, and can miss a
+// change as small as one digit (Dolphin, as it comes). It always looks at the first eight, so a page's
+// texture begins with a row of blocks that is never drawn and holds a number new at every upload.
+Tex tex_page(int w, int h) {
+    auto t = std::make_shared<Texture>();
+    t->w = w; t->h = h; t->top = 4; t->fmt = GX_TF_RGB565;
+    t->size = GX_GetTexBufferSize((u16)w, (u16)(h + t->top), GX_TF_RGB565, GX_FALSE, 0);
+    t->data = memalign(32, t->size);
+    if (!t->data) throw std::bad_alloc();
+    std::memset(t->data, 0, t->size);
+    DCFlushRange(t->data, t->size);
+    return t;
+}
+// The GPU keeps such pictures in blocks of 4 x 4 pixels, a row of blocks after another. The console
+// takes each colour of the upper half one step down before it drops the low bits (248 shows as 247).
+void page_pixels(Texture& to, const u8* rgba, int x0, int y0, int x1, int y1) {
+    for (int ty = y0 & ~3; ty < y1; ty += 4) {
+        u16* const first = (u16*)to.data + (size_t)(to.top + ty) * to.w + (x0 & ~3) * 4;
+        u16* out = first;
+        for (int tx = x0 & ~3; tx < x1; tx += 4)
+            for (int y = ty; y < ty + 4; y++) {
+                const u8* p = rgba + ((size_t)y * to.w + tx) * 4;
+                for (int x = 0; x < 4; x++, p += 4) *out++ = (u16)((p[0] - (p[0] >> 7)) >> 3 << 11 | (p[1] - (p[1] >> 7)) >> 2 << 5 | (p[2] - (p[2] >> 7)) >> 3);
+            }
+        DCFlushRange(first, (u32)((u8*)out - (u8*)first));
+    }
+    static u32 uploads = 0;
+    ++uploads;
+    std::memcpy(to.data, &uploads, sizeof uploads);
+    DCFlushRange(to.data, 32);
 }
 void target_begin(int w, int h, u32 clear) {
     tw = w; th = h;

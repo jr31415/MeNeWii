@@ -21,6 +21,7 @@
 using namespace mnw;
 
 extern "C" const u8 booter_dol[];                     // src/boot, built into this program
+extern "C" s32 CONF_Set(const char* name, const void* buffer, u32 length);    // libogc's; its header leaves it out
 
 namespace {
 
@@ -85,6 +86,17 @@ struct IsfsNand : Nand {
     }
 };
 
+// libogc holds the settings file in memory and writes that copy back whenever the remotes are shut
+// down, as before a channel starts. So a change goes into the copy, and libogc saves it: it takes
+// only settings the file has, in their own size.
+bool save_settings(const std::map<std::string, Bytes>& changes) {
+    for (const auto& c : changes)                     // all of them, or none
+        if (CONF_GetLength(c.first.c_str()) != (s32)c.second.size()) return false;
+    for (const auto& c : changes)
+        if (CONF_Set(c.first.c_str(), c.second.data(), c.second.size()) != (s32)c.second.size()) return false;
+    return CONF_SaveChanges() >= 0;
+}
+
 // One piece of work at a time beside the picture: reading what a channel shows when it is opened.
 lwp_t worker = LWP_THREAD_NULL;
 std::function<void()> job;
@@ -107,7 +119,7 @@ void read_remotes(Shared& sh) {
         {WPAD_BUTTON_LEFT, kLeftKey}, {WPAD_BUTTON_RIGHT, kRightKey}, {WPAD_BUTTON_UP, kUpKey}, {WPAD_BUTTON_DOWN, kDownKey}};
     auto keys = [](u32 b) { u32 v = 0; for (const auto& m : kMap) if (b & m.first) v |= m.second; return v; };
     static Aim aim[4];
-    const bool bar_on_top = CONF_GetSensorBarPosition() == CONF_SENSORBAR_TOP;
+    const bool bar_on_top = sh.set.sensor_bar >= 0 ? sh.set.sensor_bar == 1 : CONF_GetSensorBarPosition() == CONF_SENSORBAR_TOP;
     WPAD_ScanPads();
     for (int i = 0; i < 4; i++) {
         Pointer& p = sh.ptr[i];
@@ -185,6 +197,8 @@ Chosen run() {
     Shared sh{nand, files, set, Projection(), {}, Clock(), [](int, float) {}};
     sh.proj.wide = wide;
     sh.background = background;
+    sh.save_settings = save_settings;
+    if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
     read_clock(sh.clock);
     Menu menu(sh);
     SoundOut out;

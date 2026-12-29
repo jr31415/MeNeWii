@@ -31,14 +31,25 @@ MenuFiles::MenuFiles(Nand& n, int language) : fonts([this](const std::string& f)
         } catch (const Error&) {}
     }
     if (table_.empty()) throw Error("The Wii Menu's files were not found.");
-    lang_ = language >= 0 && language < 10 ? kLang[language] : "eng";
-    for (const char* l : {lang_, "eng", "jpn"}) if (has(std::string("message/") + l + "/ipl_common.bmg")) { lang_ = l; break; }
+    set_language(language);
+}
 
-    Bytes mb = file(std::string("message/") + lang_ + "/ipl_common.bmg");
+void MenuFiles::set_language(int language) {
+    const char* const wanted = language >= 0 && language < 10 ? kLang[language] : "eng";
+    std::string path;
+    for (const char* l : {wanted, "eng", "jpn"}) {
+        // The European menu's English, French and Spanish texts have files of their own.
+        for (const char* n : {"/ipl_common.bmg", "/ipl_common_noe.bmg"})
+            if (path.empty() && has(std::string("message/") + l + n)) { path = std::string("message/") + l + n; lang_ = l; }
+    }
+    if (path.empty()) throw Error("The Wii Menu's texts were not found.");
+
+    Bytes mb = file(path);
     View m(mb), dat;
     size_t inf = 0, p = 0x20;
     for (u32 i = 0; i < m.r32(12); i++) { if (m.tag(p, "INF1")) inf = p; else if (m.tag(p, "DAT1")) dat = m.sub(p + 8, m.r32(p + 4) - 8); p += m.r32(p + 4); }
     if (!inf || !dat.p) throw Error("The Wii Menu's texts cannot be read.");
+    text_.clear();
     for (u32 i = 0, c = m.r16(inf + 8), sz = m.r16(inf + 10); i < c; i++) {
         size_t o = m.r32(inf + 16 + i * sz);
         std::string s;

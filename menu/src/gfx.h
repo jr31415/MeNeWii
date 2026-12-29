@@ -14,6 +14,7 @@ inline u32 fade(u32 c, float a) { return (c & 0xFFFFFF00) | (u32)((c & 255) * cl
 
 struct Texture {
     int w = 0, h = 0, fmt = 0;
+    int top = 0;                                      // console: rows above the picture that are no part of it (see page_pixels)
     void* data = nullptr;                             // console: 32-byte aligned native texels
     u32 size = 0;
     void* tlut = nullptr;
@@ -42,6 +43,8 @@ void scissor_off();
 void target_begin(int w, int h, u32 clear);           // draw into the corner of the frame buffer...
 void target_end(Texture& to);                         // ...and keep the result as a texture
 Tex tex_target(int w, int h);
+Tex tex_page(int w, int h);                           // a picture in the GPU's 16-bit colour, as the console draws its web pages...
+void page_pixels(Texture& to, const u8* rgba, int x0, int y0, int x1, int y1);    // ...from 8-bit RGBA of its size (multiples of 4): that part of it
 Tex tex_native(int fmt, int w, int h, View data, int tlut_fmt = -1, View tlut = View());   // texels as stored in a TPL
 
 // --- layout materials -------------------------------------------------------------------

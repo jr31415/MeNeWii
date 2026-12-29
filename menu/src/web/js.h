@@ -55,6 +55,7 @@ public:
     Interpreter();
     ~Interpreter();                                   // where Node is complete
     Obj* globals() const { return globals_; }
+    std::function<bool(const std::string&, Value&)> lookup;  // for names the program never declared
     template <class T = Obj> T* make() { T* o = new T(); heap_.emplace_back(o); return o; }
     Obj* function(Native f) { Obj* o = make(); o->native = std::move(f); return o; }
     Obj* array(const Args& items = Args()) { Obj* o = make(); o->array = true; o->items = items; return o; }

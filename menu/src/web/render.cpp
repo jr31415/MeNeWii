@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace mnw {
 namespace web {
@@ -53,16 +54,104 @@ bool colour(const std::string& s, u32& out) {
     return false;
 }
 
-struct Cmd {
-    enum Kind { kBox, kFill, kPicture, kGlyph } kind = kBox;
-    Element* e = nullptr;
-    float x = 0, y = 0, w = 0, h = 0;                 // the area
-    u32 color = 0;                                    // 0xRRGGBBAA
-    const Image* image = nullptr;
-    float ox = 0, oy = 0, sw = 0, sh = 0;             // a picture's corner and size as shown
-    bool repeat_x = false, repeat_y = false, visible = true;
-    const Font::Bitmap* glyph = nullptr;
-};
+// The pixels a command paints.
+Area cover(const Cmd& c, const Image& page) {
+    if (c.kind == Cmd::kBox) return {};
+    return {std::max(0, (int)std::floor(c.x)), std::max(0, (int)std::floor(c.y)), std::min(page.w, (int)std::ceil(c.x + c.w)), std::min(page.h, (int)std::ceil(c.y + c.h))};
+}
+
+bool same(const Cmd& a, const Cmd& b) {
+    return a.kind == b.kind && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && a.color == b.color && a.image == b.image &&
+           a.ox == b.ox && a.oy == b.oy && a.sw == b.sw && a.sh == b.sh && a.repeat_x == b.repeat_x && a.repeat_y == b.repeat_y && a.glyph == b.glyph;
+}
+
+// Where the two lists could paint differently: most changes swap one picture for another, so the
+// lists agree but for a few places.
+Area differs(const std::vector<Cmd>& was, const std::vector<Cmd>& now, const Image& page) {
+    const size_t n = was.size(), m = now.size();
+    size_t a = 0, b = 0;
+    while (a < n && a < m && same(was[a], now[a])) a++;
+    while (b < n - a && b < m - a && same(was[n - 1 - b], now[m - 1 - b])) b++;
+    Area out;
+    if (n == m) {
+        for (size_t i = a; i < m - b; i++) if (!same(was[i], now[i])) { out.add(cover(was[i], page)); out.add(cover(now[i], page)); }
+    } else {
+        for (size_t i = a; i < n - b; i++) out.add(cover(was[i], page));
+        for (size_t i = a; i < m - b; i++) out.add(cover(now[i], page));
+    }
+    return out;
+}
+
+inline void over(u8* out, u32 r, u32 g, u32 b, u32 a) {
+    if (a == 255) { out[0] = (u8)r; out[1] = (u8)g; out[2] = (u8)b; return; }
+    out[0] = (u8)((r * a + out[0] * (255 - a) + 127) / 255);
+    out[1] = (u8)((g * a + out[1] * (255 - a) + 127) / 255);
+    out[2] = (u8)((b * a + out[2] * (255 - a) + 127) / 255);
+}
+
+// Which pixel of a picture's row or column each of the page's shows, or -1 for none. Worked out
+// once for each, not for every pixel: the Wii is slow to turn whole numbers into fractions.
+void sources(std::vector<int>& out, int from, int to, float origin, float shown, int size, bool repeat) {
+    out.resize((size_t)std::max(0, to - from));
+    for (int p = from; p < to; p++) {
+        float u = p - origin;
+        if (shown != size) u = std::floor((u + 0.5f) * size / shown);
+        int i = (int)u;
+        if (repeat) i = ((i % size) + size) % size;
+        out[(size_t)(p - from)] = i >= 0 && i < size ? i : -1;
+    }
+}
+
+void paint(const Cmd& c, Image& page, const Area& clip) {
+    Area a = cover(c, page);
+    a.x0 = std::max(a.x0, clip.x0); a.y0 = std::max(a.y0, clip.y0); a.x1 = std::min(a.x1, clip.x1); a.y1 = std::min(a.y1, clip.y1);
+    if (a.empty()) return;
+    auto row = [&](int y) { return &page.rgba[((size_t)y * page.w + a.x0) * 4]; };
+    const int n = a.x1 - a.x0;
+    const u32 r = c.color >> 24, g = c.color >> 16 & 255, b = c.color >> 8 & 255;
+    if (c.kind == Cmd::kFill) {
+        const u32 alpha = c.color & 255;
+        if (!alpha) return;
+        for (int y = a.y0; y < a.y1; y++) {
+            u8* out = row(y);
+            for (int x = 0; x < n; x++, out += 4) over(out, r, g, b, alpha);
+        }
+    } else if (c.kind == Cmd::kGlyph) {
+        const Font::Bitmap& m = *c.glyph;
+        const int left = (int)c.x, top = (int)c.y;
+        for (int y = a.y0; y < a.y1; y++) {
+            const int gy = y - top;
+            if (gy < 0 || gy >= m.h) continue;
+            const u8* in = &m.a[(size_t)gy * m.w];
+            u8* out = row(y);
+            for (int x = a.x0; x < a.x1; x++, out += 4) {
+                const int gx = x - left;
+                u32 alpha = gx >= 0 && gx < m.w ? in[gx] : 0;
+                if (c.repeat_x && gx >= 1 && gx - 1 < m.w) alpha = std::min<u32>(255, alpha + in[gx - 1]);
+                if (alpha) over(out, r, g, b, alpha);
+            }
+        }
+    } else {
+        const Image& im = *c.image;
+        static std::vector<int> cols, rows;
+        sources(cols, a.x0, a.x1, c.ox, c.sw, im.w, c.repeat_x);
+        sources(rows, a.y0, a.y1, c.oy, c.sh, im.h, c.repeat_y);
+        for (int y = a.y0; y < a.y1; y++) {
+            const int iv = rows[(size_t)(y - a.y0)];
+            if (iv < 0) continue;
+            const u8* in = &im.rgba[(size_t)iv * im.w * 4];
+            u8* out = row(y);
+            for (int x = 0; x < n; x++, out += 4) {
+                const int iu = cols[(size_t)x];
+                if (iu < 0) continue;
+                const u8* s = in + (size_t)iu * 4;
+                const u32 alpha = s[3];
+                if (alpha == 255) std::memcpy(out, s, 4);
+                else if (alpha) over(out, s[0], s[1], s[2], alpha);
+            }
+        }
+    }
+}
 
 struct Layer {
     int z = 0;
@@ -247,16 +336,18 @@ public:
         const Style own = style(e, s);
         if (own.placed) return;                       // taken care of by the block around
         if (e->tag == "br") { float a, b; metrics(own, a, b); out.push_back({Atom::kBreak, e, own, 0, a, b, {}, nullptr, 0}); return; }
-        if (e->tag == "img" || e->tag == "input") {
-            const Image* im = e->tag == "img" && e->has("src") ? pictures_.get(resolve(doc_.path, e->value("src"))) : nullptr;
-            float w = own.has_w ? own.width : im ? (float)im->w : e->tag == "input" ? 150.f : 0;
-            float h = own.has_h ? own.height : im ? (float)im->h : e->tag == "input" ? own.size + 6 : 0;
-            if (im && own.has_w && !own.has_h) h = w * im->h / std::max(im->w, 1);
-            if (im && own.has_h && !own.has_w) w = h * im->w / std::max(im->h, 1);
-            out.push_back({Atom::kPicture, e, own, w, h, 0, {}, im, h});
-            return;
-        }
+        if (e->tag == "img" || e->tag == "input") { out.push_back(picture(e, own)); return; }
         for (Element* k : e->kids) gather(k, own, out);
+    }
+
+    // A picture or a form field, as big as its style or its file says.
+    Atom picture(Element* e, const Style& own) {
+        const Image* im = e->tag == "img" && e->has("src") ? pictures_.get(resolve(doc_.path, e->value("src"))) : nullptr;
+        float w = own.has_w ? own.width : im ? (float)im->w : e->tag == "input" ? 150.f : 0;
+        float h = own.has_h ? own.height : im ? (float)im->h : e->tag == "input" ? own.size + 6 : 0;
+        if (im && own.has_w && !own.has_h) h = w * im->h / std::max(im->w, 1);
+        if (im && own.has_h && !own.has_w) w = h * im->w / std::max(im->h, 1);
+        return {Atom::kPicture, e, own, w, h, 0, {}, im, h};
     }
 
     // Lays atoms into lines from (x, y) within width w; returns the height used.
@@ -493,17 +584,15 @@ public:
         }
         if (p.e->tag == "table") table(p.e, s, x, y, w, *layer, inside);
         else if (p.e->tag == "img" || p.e->tag == "input") {
-            std::vector<Atom> run;
-            gather(p.e, s, run);
-            if (!run.empty()) {
-                behind(p.e, s, x, y, run[0].w, run[0].h, *layer);
-                if (run[0].image && s.visible) {
-                    Cmd c;
-                    c.kind = Cmd::kPicture; c.e = p.e; c.image = run[0].image;
-                    c.x = c.ox = std::floor(x); c.y = c.oy = std::floor(y); c.w = c.sw = run[0].w; c.h = c.sh = run[0].h;
-                    layer->cmds.push_back(c);
-                }
+            const Atom a = picture(p.e, s);
+            behind(p.e, s, x, y, a.w, a.h, *layer);
+            if (a.image && s.visible) {
+                Cmd c;
+                c.kind = Cmd::kPicture; c.e = p.e; c.image = a.image;
+                c.x = c.ox = std::floor(x); c.y = c.oy = std::floor(y); c.w = c.sw = a.w; c.h = c.sh = a.h;
+                layer->cmds.push_back(c);
             }
+            if (p.e->tag == "input" && s.visible) input(p.e, s, x, y, a.w, a.h, *layer);
         } else {
             Layer inner;
             const float used = content(p.e, s, x + s.padding[3], y + s.padding[0], std::max(0.f, w - s.padding[1] - s.padding[3]), inner, inside);
@@ -514,63 +603,44 @@ public:
     }
 
     // --- painting ----------------------------------------------------------------------------------
-    void paint(const Layer& l, Image& page, std::vector<Hit>& hits) const {
-        for (const Cmd& c : l.cmds) {
-            if (c.kind == Cmd::kBox) { if (c.visible && c.e) hits.push_back({c.e, c.x, c.y, c.w, c.h}); continue; }
-            const int x0 = std::max(0, (int)std::floor(c.x)), y0 = std::max(0, (int)std::floor(c.y));
-            const int x1 = std::min(page.w, (int)std::ceil(c.x + c.w)), y1 = std::min(page.h, (int)std::ceil(c.y + c.h));
-            for (int y = y0; y < y1; y++) {
-                u8* out = &page.rgba[((size_t)y * page.w + x0) * 4];
-                for (int x = x0; x < x1; x++, out += 4) {
-                    u32 r, g, b, a;
-                    if (c.kind == Cmd::kFill) { r = c.color >> 24; g = c.color >> 16 & 255; b = c.color >> 8 & 255; a = c.color & 255; }
-                    else if (c.kind == Cmd::kGlyph) {
-                        const Font::Bitmap& m = *c.glyph;
-                        const int gx = x - (int)c.x, gy = y - (int)c.y;
-                        if (gy < 0 || gy >= m.h) continue;
-                        a = gx >= 0 && gx < m.w ? m.a[(size_t)gy * m.w + gx] : 0;
-                        if (c.repeat_x && gx >= 1 && gx - 1 < m.w) a = std::min<u32>(255, a + m.a[(size_t)gy * m.w + gx - 1]);
-                        r = c.color >> 24; g = c.color >> 16 & 255; b = c.color >> 8 & 255;
-                    } else {
-                        const Image& im = *c.image;
-                        float u = x - c.ox, v = y - c.oy;
-                        if (c.sw != im.w) u = std::floor((u + 0.5f) * im.w / c.sw);
-                        if (c.sh != im.h) v = std::floor((v + 0.5f) * im.h / c.sh);
-                        int iu = (int)u, iv = (int)v;
-                        if (c.repeat_x) iu = ((iu % im.w) + im.w) % im.w;
-                        if (c.repeat_y) iv = ((iv % im.h) + im.h) % im.h;
-                        if (iu < 0 || iv < 0 || iu >= im.w || iv >= im.h) continue;
-                        const u8* s = &im.rgba[((size_t)iv * im.w + iu) * 4];
-                        r = s[0]; g = s[1]; b = s[2]; a = s[3];
-                    }
-                    if (!a) continue;
-                    if (a == 255) { out[0] = (u8)r; out[1] = (u8)g; out[2] = (u8)b; }
-                    else { out[0] = (u8)((r * a + out[0] * (255 - a) + 127) / 255); out[1] = (u8)((g * a + out[1] * (255 - a) + 127) / 255); out[2] = (u8)((b * a + out[2] * (255 - a) + 127) / 255); }
-                }
-            }
-        }
+    // What the layers paint, in order.
+    static void flatten(const Layer& l, std::vector<Cmd>& out) {
+        out.insert(out.end(), l.cmds.begin(), l.cmds.end());
         std::vector<const Layer*> over;
         for (const auto& o : l.over) over.push_back(o.get());
         std::stable_sort(over.begin(), over.end(), [](const Layer* a, const Layer* b) { return a->z < b->z; });
-        for (const Layer* o : over) paint(*o, page, hits);
+        for (const Layer* o : over) flatten(*o, out);
     }
 
-    void run(Image& page, std::vector<Hit>& hits, int height) {
+    Area run(Image& page, std::vector<Cmd>& was, std::vector<Hit>& hits, int height) {
         Style root;
         Element* body = doc_.body;
         Style outer = root;
         if (body->parent) outer = style(body->parent, root);
         const Style s = style(body, outer);
-        page.w = kWidth; page.h = height;
-        page.rgba.assign((size_t)kWidth * height * 4, 255);
-        hits.clear();
         Layer top;
         // The body's background covers the whole page.
         behind(body, s, 0, 0, kWidth, (float)height, top);
         std::vector<Placed> placed;
         content(body, s, s.margin[3], s.margin[0], kWidth - s.margin[1] - s.margin[3], top, placed);
         for (const Placed& p : placed) place(p, 0, 0, top);
-        paint(top, page, hits);
+        std::vector<Cmd> now;
+        flatten(top, now);
+        hits.clear();
+        for (const Cmd& c : now) if (c.kind == Cmd::kBox && c.visible && c.e) hits.push_back({c.e, c.x, c.y, c.w, c.h});
+
+        Area dirty;
+        if (page.w != kWidth || page.h != height || was.empty()) {
+            page.w = kWidth; page.h = height;
+            page.rgba.assign((size_t)kWidth * height * 4, 255);
+            dirty = {0, 0, kWidth, height};
+        } else dirty = differs(was, now, page);
+        if (!dirty.empty()) {
+            for (int y = dirty.y0; y < dirty.y1; y++) std::memset(&page.rgba[((size_t)y * page.w + dirty.x0) * 4], 255, (size_t)(dirty.x1 - dirty.x0) * 4);
+            for (const Cmd& c : now) paint(c, page, dirty);
+        }
+        was = std::move(now);
+        return dirty;
     }
 
 private:
@@ -581,8 +651,8 @@ private:
 
 }  // namespace
 
-void render(Document& doc, const Fonts& fonts, Pictures& pictures, Image& page, std::vector<Hit>& hits, int height) {
-    Renderer(doc, fonts, pictures).run(page, hits, height);
+Area render(Document& doc, const Fonts& fonts, Pictures& pictures, Image& page, std::vector<Cmd>& was, std::vector<Hit>& hits, int height) {
+    return Renderer(doc, fonts, pictures).run(page, was, hits, height);
 }
 
 }  // namespace web

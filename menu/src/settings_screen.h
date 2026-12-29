@@ -1,0 +1,51 @@
+// Wii Settings: the console's own pages in the menu's browser, turned and faded as the console turns
+// and fades them. Behind the pages, this is the console: what they read is its settings.
+#pragma once
+#include "screen.h"
+#include "sysconf.h"
+#include "web/browser.h"
+
+namespace mnw {
+
+class SettingsScreen : public web::Host {
+public:
+    SettingsScreen(Shared& s, int& music);            // music: the menu's, which the Sound page stops
+    bool open();                                      // the first page; false: the console's files lack something
+    bool step(bool input);                            // one frame; true once the player has left
+    void draw(float light);                           // light: 0 black to 1 as it is
+
+    js::Value get(const std::string& name) override;
+    void set(const std::string& name, const js::Value& v) override;
+    void write_back() override;
+    void scroll(int way) override { way_ = way; }
+    void log(const std::string& what) override;
+
+private:
+    bool start_page(std::string& archive, std::string& page);
+    void read_console();
+    std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
+    void sound(int n);
+    void apply_sound_mode();
+    void input();
+    void turned();                                    // notices a new page
+    void show();                                      // the browser's page, if it changed, into now_
+    float page_left() const, page_scale() const;      // where the page is on the screen, and how wide its pixels
+    float page_x(float screen) const;                 // ... and where on the page a place on the screen is
+
+    Shared& s_;
+    int& music_;
+    std::map<std::string, js::Value> values_, saved_;            // of the pages' `wii`, and as last written
+    Arc pages_;
+    std::unique_ptr<Font> gothic_, pgothic_;
+    std::unique_ptr<web::Browser> browser_;
+    Tex now_, before_;                                           // the page, and the one it replaces
+    u32 loads_ = 0, shown_ = 0;                                  // the browser's pages opened, and the drawing in now_
+    int way_ = 0;                                                // how the next page comes: 1 from the right, -1 left, 0 fading
+    int turn_ = -1;                                              // frames since a new page was asked for; -1: none coming
+    int turning_ = 0;                                            // the way_ of that one
+    int hold_ = 0;                                               // frames before the pointer is heeded again
+    int pointer_ = 0;                                            // whose it is
+    bool leaving_ = false;
+};
+
+}  // namespace mnw

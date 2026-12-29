@@ -143,6 +143,18 @@ Tex tex_native(int fmt, int w, int h, View data, int tlut_fmt, View tlut) {
     return t;
 }
 Tex tex_target(int w, int h) { auto t = std::make_shared<Texture>(); t->w = w; t->h = h; t->px.assign((size_t)w * h, 0xFF); return t; }
+Tex tex_page(int w, int h) { return tex_target(w, h); }
+void page_pixels(Texture& to, const u8* from, int x0, int y0, int x1, int y1) {
+    // To 16 bits and back, as the console's own GPU reads it.
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
+            const size_t i = (size_t)y * to.w + x;
+            const u8* p = from + i * 4;
+            auto less = [](int v) { return v - (v >> 7); };    // as the console narrows them: the upper half one step down first
+            const int r = less(p[0]) >> 3, g = less(p[1]) >> 2, b = less(p[2]) >> 3;
+            to.px[i] = rgba(r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2);
+        }
+}
 
 // --- layout materials: a direct model of the console's texture combiner -------------------
 void layout_quad(const Material& m, const LV v[4]) {
