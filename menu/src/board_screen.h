@@ -1,5 +1,6 @@
 // The Wii Message Board: a day's page, the calendar and the choice of what to write.
 #pragma once
+#include "board_notes.h"
 #include "main_screen.h"
 
 namespace mnw {
@@ -24,6 +25,7 @@ private:
     void press(int target);
     void turn_day(int dir);
     void turn_month(int dir);
+    std::vector<Letter> letters(long day);            // the messages of a day, counted as day_number does
     void arrows(bool shown);                          // slides them in or out
     void set_dates();
     void set_months();
@@ -36,6 +38,9 @@ private:
     MainScreen* main_ = nullptr;
     std::unique_ptr<Layout> bar_, btn_, back_, cal_, place_, mail_;
     std::unique_ptr<Balloons> balloons_;
+    BoardStore store_;
+    BoardNotes notes_;
+    float page_ = 0;                                  // how far apart two days lie on the board, layout units
     const Anim *scroll_ = nullptr, *change_ = nullptr, *mail_new_ = nullptr, *back_in_ = nullptr, *back_out_ = nullptr;
     const Anim *loop_ = nullptr, *end_l_ = nullptr, *end_r_ = nullptr, *ac_l_ = nullptr, *ac_r_ = nullptr;
     const Anim *sheet_ = nullptr, *week_ = nullptr;

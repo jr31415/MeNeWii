@@ -1,6 +1,7 @@
 #include "board_screen.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace mnw {
 
@@ -17,6 +18,7 @@ constexpr int kBackdropOut = 20, kCardsBackdropOut = 22;  // the striped sheet l
 constexpr int kCardsLeave = 2, kBarBack = 8;              // after "Back" below the three cards
 constexpr int kCardsArrows = 22, kCardsDone = 48;
 constexpr int kCalendarLater = 1;
+constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
 
 // Days since 1 March of year 0, and back again.
@@ -40,7 +42,12 @@ Clock date_of(long n) {
 long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); }
 }  // namespace
 
-BoardScreen::BoardScreen(Shared& s) : s_(s) {}
+BoardScreen::BoardScreen(Shared& s) : s_(s), notes_(s) {}
+
+std::vector<Letter> BoardScreen::letters(long day) {
+    const Clock d = date_of(day);
+    return store_.day(d.year, d.month, d.day);
+}
 
 void BoardScreen::load() {
     if (bar_) return;
@@ -106,6 +113,8 @@ void BoardScreen::load() {
         {"TextBox_16", "TextBox_17", "TextBox_18", "TextBox_19", "TextBox_20", "TextBox_14", "TextBox_15"}};
     for (int d = 0; d < 3; d++) for (int c = 0; c < 7; c++) cal_->set_text(kNames[d][c], s_.files.text(110 + (monday_first() ? c : (c + 6) % 7)));
     week_->apply(monday_first() ? 1.0f : 0.0f);
+    notes_.load(board);
+    if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
     bar_ = std::move(bar);
 }
 
@@ -127,6 +136,8 @@ bool BoardScreen::open(MainScreen& main) {
     endl_p_.start(end_l_, 10110, 10110); endr_p_.start(end_r_, 10160, 10160);
     bar_->at("N_TopBack").srt[Pane::X] = 0;
     set_dates();
+    store_.open(s_.nand);                             // read afresh: messages may have come in
+    notes_.show(letters(day_number(s_.clock.year, s_.clock.month, s_.clock.day)));
     enter(kOpening);
     change_p_.start(change_, 1000, 1028);
     main_->leave_for_board();
@@ -204,6 +215,7 @@ void BoardScreen::turn_day(int dir) {
     turning_ = dir;
     s_.play("WIPL_SE_BT_PUSH");
     if (dir < 0) scroll_p_.start(scroll_, 0, 20); else scroll_p_.start(scroll_, 30, 50);
+    notes_.bring(letters(day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_ + dir), kPaste);
 }
 
 void BoardScreen::turn_month(int dir) {
@@ -217,8 +229,10 @@ void BoardScreen::press(int t) {
     balloons_->drop();
     if (t >= kPlace0) {                               // a day: the board turns to it
         const long first = month_start(month_), today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
+        const int was = day_;
         day_ = (int)(first + t - kPlace0 - first_column(first) - today);
         set_dates();
+        if (day_ != was) notes_.show(letters(today + day_));
         pressed_place_ = t - kPlace0;
         s_.play("WIPL_SE_DATE_SELECT");
         flash_p_.start(flash_, 50, 77);
@@ -247,6 +261,7 @@ void BoardScreen::press(int t) {
         if (day_) {                                   // and the date goes back to today
             bar_->set_text(day_ > 0 ? "T_Day_a" : "T_Day_c", main_->date_text(s_.clock));
             turning_ = -day_;
+            notes_.bring(letters(day_number(s_.clock.year, s_.clock.month, s_.clock.day)), kPaste);
             if (day_ > 0) scroll_p_.start(scroll_, 0, 20); else scroll_p_.start(scroll_, 30, 50);
         }
     } else if (t == kCalBack) {
@@ -264,11 +279,13 @@ bool BoardScreen::step(bool input) {
     for (Play& p : grow_p_) p.next();
     for (Play& p : place_p_) p.next();
     balloons_->step();
+    notes_.step();
     t_++;
 
     if (turning_ && scroll_p_.done()) {
         day_ += turning_;
         turning_ = 0;
+        notes_.arrive();
         scroll_p_ = Play();
         bar_->at("N_TopBack").srt[Pane::X] = 0;
         set_dates();
@@ -326,7 +343,9 @@ bool BoardScreen::step(bool input) {
     }
 
     bool now[kTargets] = {};
-    if (input && !turning_ && !turning_month_) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
+    if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
+    // While a page turns only the arrows answer the pointer; what else it was on stays as it was.
+    if (turning_ || turning_month_) for (int t = 0; t < kTargets; t++) if (t != kArwL && t != kArwR) now[t] = over_[t];
     for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
     if (now[kCal]) balloons_->point(s_.files.text(17), {-232, -105});
     else if (now[kAdd]) balloons_->point(s_.files.text(18), {-159, -105});
@@ -382,6 +401,8 @@ void BoardScreen::draw() {
     const Projection& p = s_.proj;
     scroll_p_.apply();
     bar_->draw(p);
+    const float dx = bar_->at("N_TopBack").srt[Pane::X];
+    notes_.draw(dx, dx + (turning_ > 0 ? page_ : -page_));
     if (back_p_.a) { back_p_.apply(); back_->draw(p); }
 
     const bool calendar = mode_ == kCalendar || (mode_ == kToCalendar && t_ >= kCalendarLater) || mode_ == kFromCalendar;

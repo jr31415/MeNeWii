@@ -4,3 +4,12 @@ A Wii Menu replacement that looks and behaves like the original, with extra feat
 
 - [`menu/`](menu/README.md): the menu itself, a homebrew app for Priiloader to start in place of the Wii Menu. In progress.
 - [`extractor/`](extractor/README.md): Wii homebrew app that pulls every asset out of the console's own Wii Menu. **No Nintendo files are, or may be, committed to this repository.**
+
+## Credits
+
+No code from other projects is copied into this repository. It does stand on other people's work:
+
+- **Libraries it is built with:** [devkitPPC and libogc](https://github.com/devkitPro) (with wiiuse and wiikeyboard) and [zlib](https://zlib.net/).
+- **File formats:** the formats of the console's files (archives, compression, textures, layouts and animations, sound archives, settings and save files) were worked out over many years by the Wii homebrew community, much of it written down on [WiiBrew](https://wiibrew.org/). The readers and writers here were written for this project.
+- **Message Board records:** the layout of what `cdb.vff` holds comes from [WiiBrew](https://wiibrew.org/wiki/WiiVFF), from [hbc-reborn](https://github.com/Monsterray/hbc-reborn) by Monsterray (its `docs/mboard` notes and `sdk/mboard`), [riiwind](https://github.com/DeekyJay/riiwind) by DeekyJay, [mailboxbomb](https://github.com/giantpune/mailboxbomb) by giantpune and [DailWiiLog](https://github.com/loopyoof/DailWiiLog) by loopyoof, checked against what the Wii Menu itself shows.
+- **Testing:** [Dolphin](https://dolphin-emu.org/).
