@@ -30,6 +30,7 @@ private:
     };
     void watch_disc();
     void reword();                                    // the settings left the console in another language
+    void reshape();                                   // ... or changed the TV's shape
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
     void grid_step(bool input);
 
@@ -47,6 +48,7 @@ private:
     bool ready_ = false;                              // the screen being gone to has been loaded
     bool dark_ = false;                               // the black picture is up
     int language_ = 1;                                // of the menu's words
+    bool wide_ = false;                               // the shape the screens were built for
     Fade fade_;
     int black_ = 0, before_ = 0;                      // frames since the notice went away; since the music began
     int music_ = 0;

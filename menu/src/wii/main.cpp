@@ -220,6 +220,8 @@ Chosen run() {
     sh.proj.wide = wide;
     sh.background = background;
     sh.save_settings = save_settings;
+    sh.set_picture = gfx::gx_set_picture;
+    sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
     read_clock(sh.clock, 0);
     Menu menu(sh);

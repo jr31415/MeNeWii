@@ -28,6 +28,8 @@ private:
     std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
     void save();                                      // writes those to the file
     void set_clock();                                 // writes the date or time a page has set
+    void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
+    void reshape();                                   // one frame of changing the TV's shape
     void ask();                                       // brings up the keyboard for the field pressed
     void take(int what);                              // the page has the console keep what was typed
     void sound(int n);
@@ -43,6 +45,7 @@ private:
     std::map<std::string, js::Value> values_, saved_;            // of the pages' `wii`, and as last written
     std::map<std::string, int> clock_set_;                       // parts of the date or time a page set, until written
     int holding_ = -1;                                           // whose A is still down on what it pressed
+    int reshape_ = -1;                                           // frames since 4:3 or 16:9 was confirmed; -1: neither
     Arc pages_;
     std::unique_ptr<Font> gothic_, pgothic_;
     std::unique_ptr<web::Browser> browser_;

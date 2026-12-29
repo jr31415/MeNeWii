@@ -13,7 +13,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Opening a channel, going back, starting it | HOME Menu (HOME only quits) |
 | Going on to the next or previous one with the arrows or - and + | Moving channels, Data Management, Message Board, SD Card Menu |
 | Disc Channel: Wii and GameCube discs, shown and started (in Dolphin only so far) | Noting what was played, for the Message Board |
-| Wii Settings (in part): the pages, the on-screen keyboard and number pad (a USB keyboard types into them too, not yet tried with one); nickname, date and time, sound and some other settings saved | The rest of Wii Settings: Internet, and saving Parental Controls among them |
+| Wii Settings (in part): the pages, the on-screen keyboard and number pad (a USB keyboard types into them too, not yet tried with one); nickname, date and time, sound, screen position, 4:3 or 16:9 and some other settings saved | The rest of Wii Settings: Internet, and saving Parental Controls among them |
 | Pointer, name tags, clock and date | |
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |

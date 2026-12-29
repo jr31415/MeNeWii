@@ -18,6 +18,8 @@ const float kShown[kSlide] = {.006f, .021f, .037f, .067f, .107f, .145f, .192f, .
                               .530f, .588f, .647f, .706f, .756f, .808f, .855f, .893f, .933f, .963f, .979f, .994f};
 // The pointer is heeded again this long after the page has arrived.
 constexpr int kAfterSlide = 15, kAfterCross = 1;
+// Confirming the other shape of TV: a notice, then black while the picture changes. Frames from the press.
+constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDark + 25, kBright = kBrighten + 20;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
 // menu's), whether it takes a number, and how much it takes where the page does not say.
@@ -74,6 +76,7 @@ bool SettingsScreen::open() {
     hold_ = way_ = 0;
     asked_ = se_ = 0;
     holding_ = -1;
+    reshape_ = -1;
     typed_.clear();
     clock_set_.clear();
     keyboard_.load();                                 // now, so that neither has the player waiting later
@@ -132,9 +135,10 @@ void SettingsScreen::read_console() {
     values_["LED"] = js::Value(idle.n > 1 ? idle.p[1] : 1);
     values_["country"] = js::Value(place.n ? place.p[0] : 0);
     values_["nickname"] = js::Value(c.nickname());
-    values_["dis_pos"] = js::Value((s8)c.number("IPL.DH", 0) / 2 + 16);
+    values_["dis_pos"] = js::Value(16 - (s8)c.number("IPL.DH", 0));       // the pages count the other way
     values_["pal"] = js::Value(s_.set.region == 2 ? 1 : 0);
     values_["directUrl"] = js::Value(0);
+    values_["dtv"] = js::Value(s_.component_cable ? 1 : 0);
     values_["funcResult"] = js::Value(1);             // whatever a page asks the console to do has worked
     values_["language"] = js::Value(s_.set.language);                    // as the menu runs, saved or not
     if (s_.set.sensor_bar >= 0) values_["sensorBar"] = js::Value(s_.set.sensor_bar);
@@ -155,12 +159,12 @@ std::map<std::string, Bytes> SettingsScreen::changes() {
     for (const Kept& k : kItems) {
         const View v = c.bytes(k.item);
         if (v.n <= k.at) continue;
-        const bool position = std::string(k.name) == "dis_pos";          // the file has twice the steps from the middle
-        const int now = (int)get(k.name).number(), was = position ? (s8)v.p[k.at] / 2 + 16 : v.p[k.at];
+        const bool position = std::string(k.name) == "dis_pos";          // kept as steps to the right of the middle
+        const int now = (int)get(k.name).number(), was = position ? 16 - (s8)v.p[k.at] : v.p[k.at];
         if (now == was || now < k.least || now > k.most) continue;
         Bytes& b = out[k.item];
         if (b.empty()) b.assign(v.p, v.p + v.n);
-        b[k.at] = (u8)(position ? (now - 16) * 2 : now);
+        b[k.at] = (u8)(position ? 16 - now : now);
     }
     // The nickname: ten UTF-16 letters, then how many of them are used.
     const std::string name = get("nickname").string();
@@ -200,6 +204,26 @@ void SettingsScreen::set_clock() {
     const std::map<std::string, Bytes> change{{"IPL.CB", {(u8)(bias >> 24), (u8)(bias >> 16), (u8)(bias >> 8), (u8)bias}}};
     if (s_.save_settings && s_.save_settings(change)) s_.clock_shift += by;
     else log("the console's clock was not set");
+}
+
+void SettingsScreen::set_picture(bool kept) {
+    if (s_.set_picture) s_.set_picture(s_.proj.wide, 16 - (int)get(kept ? "dis_posSave" : "dis_pos").number());
+}
+
+// The page the press leads to waits, unseen, until the screen is black: only then does the
+// picture change its shape.
+void SettingsScreen::reshape() {
+    reshape_++;
+    const bool wide = get("dis_wide").number() == 1;
+    if (reshape_ == kNotice) dialog_.notice(s_.files.text(wide ? 445 : 457));
+    if (reshape_ == kDark) {
+        dialog_.drop();
+        s_.proj.wide = wide;
+        set_picture(true);
+        turn_ = -1;
+        hold_ = 0;
+    }
+    if (reshape_ >= kBright) reshape_ = -1;
 }
 
 void SettingsScreen::ask() {
@@ -252,7 +276,10 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (name == "se" || name == "excse") {
         // Heard once, however often a press asks for it (a link's handler and its script both do).
         se_ = (int)v.number();
-        if (se_ == 4) for (const char* k : kKept) values_[k] = saved_[k];       // Back: what was picked but not confirmed
+        if (se_ == 4) {                                                          // Back: what was picked but not confirmed
+            for (const char* k : kKept) values_[k] = saved_[k];
+            set_picture(false);
+        }
         return;
     }
     if (name == "finish") { leaving_ = true; return; }
@@ -274,10 +301,12 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         }
     }
     values_[name] = v;
+    if (name == "dis_pos") set_picture(false);       // moved at once, to be judged
     if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
 }
 
 void SettingsScreen::write_back() {
+    if (get("dis_wide").number() != get("dis_wideSave").number()) reshape_ = 0;
     saved_ = values_;
     s_.set.mono = get("soundId").number() == 0;
     s_.set.sensor_bar = (int)get("sensorBar").number();
@@ -360,7 +389,8 @@ bool SettingsScreen::step(bool input_on) {
         browser_->set_field(typed_[editing_]);
     }
     if (asking && dialog_.step(input_on)) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
-    if (turn_ >= 0) {
+    if (reshape_ >= 0) reshape();
+    else if (turn_ >= 0) {
         if (++turn_ > (turning_ ? kBeforeSlide + kSlide : kBeforeCross + kCross)) {
             turn_ = -1;
             hold_ = turning_ ? kAfterSlide : kAfterCross;
@@ -388,7 +418,7 @@ void SettingsScreen::draw(float light) {
     };
     const int k = turn_ - (turning_ ? kBeforeSlide : kBeforeCross);         // how far into the change
     if (turn_ < 0) page(now_, 0, grey(light));
-    else if (k <= 0) page(before_, 0, grey(light));
+    else if (k <= 0 || reshape_ >= 0) page(before_, 0, grey(light));
     else if (turning_) {
         const int i = std::min(k, kSlide) - 1;
         const float way = (float)turning_ * (s_.proj.wide ? 608.0f / 832 : 1);      // distances on a 16:9 screen are the narrower page's
@@ -400,6 +430,10 @@ void SettingsScreen::draw(float light) {
     }
     if (keyboard_.active()) keyboard_.draw();
     dialog_.draw();
+    if (reshape_ > kDarken) {
+        const float dark = reshape_ <= kDark ? (float)(reshape_ - kDarken) / (kDark - kDarken) : clamp01((float)(kBright - reshape_) / (kBright - kBrighten));
+        gfx::fill(0, 0, gfx::kW, gfx::kH, (u32)(255 * dark + 0.5f));
+    }
 }
 
 }  // namespace mnw

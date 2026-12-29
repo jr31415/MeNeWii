@@ -5,5 +5,6 @@ namespace mnw {
 namespace gfx {
 void gx_init(bool wide);                              // TV mode and GPU; the TV stays black
 void gx_black(bool on);
+void gx_set_picture(bool wide, int offset);           // 4:3 or 16:9, and moved sideways as IPL.DH has it
 }  // namespace gfx
 }  // namespace mnw

@@ -40,6 +40,7 @@ void Menu::load() {
     sounds->mono = s_.set.mono;
     s_.sounds = sounds.get();
     language_ = s_.set.language;
+    wide_ = s_.proj.wide;
     cursors_.reset(new Cursors(s_));
     slots = load_slots(s_);
     main.reset(new MainScreen(s_, slots));
@@ -66,6 +67,18 @@ void Menu::reword() {
     disc_ = DiscInfo::kEmpty;                         // what is in the drive is read again, for its name
     disc_id_.clear();
     read_.reset();
+}
+
+// Some of the screens' parts are made for one shape of TV: those screens are built anew, on the
+// same page of channels.
+void Menu::reshape() {
+    wide_ = s_.proj.wide;
+    const int page = main->page, chosen = main->chosen;
+    const bool card = main->sd_inserted;
+    main.reset(new MainScreen(s_, slots));
+    main->page = page; main->chosen = chosen; main->sd_inserted = card;
+    channel.reset(new ChannelScreen(s_, *main, music_));
+    options_.reset(new OptionsScreen(s_));
 }
 
 // A disc's banner is read beside the picture; then it shows in the Disc Channel's place.
@@ -130,7 +143,10 @@ void Menu::step() {
         // its time over the settings too.
         if (!ready_ && (dark_ || !wait_)) {
             if (next_ == kSettings) { if (!settings_->open()) next_ = kOptions; }
-            else if (s_.set.language != language_) reword();
+            else {
+                if (s_.set.language != language_) reword();
+                if (s_.proj.wide != wide_) reshape();
+            }
             ready_ = true;
         }
         dark_ = true;

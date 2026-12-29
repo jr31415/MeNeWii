@@ -4,6 +4,7 @@
 
 #include <gccore.h>
 #include <malloc.h>
+#include <ogc/conf.h>
 
 #include <algorithm>
 
@@ -93,6 +94,8 @@ void quad(const Texture* t, float x, float y, float w, float h, u32 c, const flo
 }  // namespace
 
 // --- start-up ---------------------------------------------------------------------------
+static s8 boot_offset;                                // the console's sideways offset as VIDEO_Init took it
+
 void gx_init(bool wide) {
     LWP_MutexInit(&trash_lock, false);
     VIDEO_Init();
@@ -105,6 +108,7 @@ void gx_init(bool wide) {
     mode.viYOrigin = (u16)(mode.viYOrigin + (lines - mode.viHeight) / 2);
     mode.viWidth = wide ? 686 : 670;
     mode.viXOrigin = (u16)((VI_MAX_WIDTH_NTSC - mode.viWidth) / 2);
+    CONF_GetDisplayOffsetH(&boot_offset);             // VIDEO_Init took this up; it is added to the origin
     u32 size = VIDEO_PadFramebufferWidth(mode.fbWidth) * mode.xfbHeight * VI_DISPLAY_PIX_SZ;
     for (void*& f : xfb) {
         f = memalign(32, size);
@@ -150,6 +154,13 @@ void gx_init(bool wide) {
     GX_SetCurrentMtx(GX_PNMTX0);
 }
 void gx_black(bool on) { VIDEO_SetBlack(on); VIDEO_Flush(); }
+
+void gx_set_picture(bool wide, int offset) {
+    mode.viWidth = wide ? 686 : 670;
+    mode.viXOrigin = (u16)std::max(0, (VI_MAX_WIDTH_NTSC - mode.viWidth) / 2 + offset - boot_offset);
+    VIDEO_Configure(&mode);
+    VIDEO_Flush();
+}
 
 // --- frames -----------------------------------------------------------------------------
 void frame_begin() {

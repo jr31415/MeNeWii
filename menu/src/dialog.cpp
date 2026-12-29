@@ -16,6 +16,10 @@ bool Dialog::load() {
         for (const char* n : {"T_BtnA", "T_BtnB"})
             if (Pane* p = lyt_->pane(n)) p->srt[Pane::Y] = 1;
         // The animations for one button also move what they do not mean to: each takes its own group.
+        plain_.reset(new Layout(s_.files.layout("dlgWdw"), "my_DialogWindow_a0", s_.files.fonts));
+        for (const char* n : {"Wait_00", "N_Prog"})                 // nothing is being waited for
+            if (Pane* p = plain_->pane(n)) p->show(false);
+        plain_in_ = plain_->anim("my_DialogWindow_a0_DialogIn");
         in_ = lyt_->anim("my_DialogWindow_a2_DialogIn");
         out_ = lyt_->anim("my_DialogWindow_a2_DialogOut");
         for (int b = 0; b < 2; b++) {
@@ -25,7 +29,7 @@ bool Dialog::load() {
             press_[b] = lyt_->anim("my_DialogWindow_a2_SelectBtn_Ac", "G_SelectBtn" + n);
         }
     } catch (const Error&) { lyt_.reset(); }
-    return lyt_ && in_ && out_;
+    return lyt_ && in_ && out_ && plain_in_;
 }
 
 void Dialog::open(const std::string& message, const std::string& left, const std::string& right) {
@@ -38,6 +42,13 @@ void Dialog::open(const std::string& message, const std::string& left, const std
     phase_ = kComing;                                 // it starts to come in the same frame, as on the console
     window_.once(in_);
     s_.play("WIPL_SE_INFO_WINDOW");
+}
+
+void Dialog::notice(const std::string& message) {
+    if (!load()) return;
+    plain_->set_text("T_Dialog", message);
+    phase_ = kNotice;
+    window_.once(plain_in_);
 }
 
 bool Dialog::step(bool input) {
@@ -74,6 +85,7 @@ bool Dialog::step(bool input) {
 void Dialog::draw() {
     if (phase_ == kAway) return;
     window_.apply();                                  // first: the buttons' own go on top of its hold on them
+    if (phase_ == kNotice) { plain_->draw(s_.proj); return; }
     for (const Play& p : button_) p.apply();
     lyt_->draw(s_.proj);
 }
