@@ -942,6 +942,7 @@ void SettingsScreen::apply_sound_mode() {
 void SettingsScreen::sound(int n) {
     static const char* const kSounds[] = {"WIPL_SE_BT_PUSH", "WIPL_SE_BT_TARGETTING", "WIPL_SE_DECIDE", "WIPL_SE_CANCEL", "WIPL_SE_CHOICE_CHG", "WIPL_SE_GRAY_BUTTON"};
     if (n >= 1 && n <= 6) s_.play(kSounds[n - 1]);
+    if (n == 2 && s_.ptr[pointer_].on) s_.shake(pointer_);
 }
 
 void SettingsScreen::log(const std::string& what) {

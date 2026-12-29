@@ -27,9 +27,33 @@ struct Shared {
     Projection proj;
     Pointer ptr[kPads];
     Clock clock;
-    std::function<void(int pad, float seconds)> rumble;
+    // A remote's motor, on or off. Empty where there is none.
+    std::function<void(int pad, bool on)> motor{};
+    // A sound in a remote's own speaker (16-bit samples at 6000 Hz; volume as the settings file has it,
+    // 0 to 127), and the speakers put away again. Empty where there are none.
+    std::function<void(int pad, std::shared_ptr<const Bytes> pcm, int volume)> speak{};
+    std::function<void()> speakers_off{};
     std::atomic<Sounds*> sounds{nullptr};             // null until they are loaded
     int play(const char* name) { Sounds* s = sounds; return s ? s->play(name) : 0; }          // starts a sound of the menu
+    // The short shake a remote gives when its pointer comes onto something, as the Wii Menu times it:
+    // 58 ms, and no other for 0.2 s (0.3 s on a channel or a day of the calendar). A cuts it short.
+    struct Buzz { float ms = -1, rest = 0; bool on = false; } buzz[kPads] = {};
+    // Call when something is newly pointed at, with the test for which pointer is on it.
+    template <class F> void hover(const char* sound, F&& over, bool long_rest = false) {
+        play(sound);
+        for (int i = 0; i < kPads; i++) if (ptr[i].on && over(ptr[i])) shake(i, long_rest);
+    }
+    void shake(int pad, bool long_rest = false) { if (set.rumble && buzz[pad].ms < 0) buzz[pad] = {0, long_rest ? 300.0f : 200.0f, buzz[pad].on}; }
+    void step_buzz() {                                // once a frame
+        for (int i = 0; i < kPads; i++) {
+            Buzz& b = buzz[i];
+            if (b.ms >= 0 && (ptr[i].down & kA)) b.rest = 300, b.ms = std::max(b.ms, 58.4f);
+            const bool on = set.rumble && b.ms >= 0 && b.ms < 58.3f;
+            if (on != b.on && motor) motor(i, on);
+            b.on = on;
+            if (b.ms >= 0 && (b.ms += frame_ms) >= b.rest) b.ms = -1;
+        }
+    }
     // Runs work beside the picture, if the machine can; otherwise at once.
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform

@@ -19,6 +19,7 @@
 #include "gfx_gx.h"
 #include "menu.h"
 #include "net.h"
+#include "remotes.h"
 #include "sound_out.h"
 
 using namespace mnw;
@@ -291,8 +292,9 @@ Chosen run() {
     open_nand();
     IsfsNand nand;
     set.dim_when_idle = Sysconf(nand).number("IPL.SSV", 1) != 0;
+    set.rumble = Sysconf(nand).number("BT.MOT", 1) != 0;
     MenuFiles files(nand, set.language);
-    Shared sh{nand, files, set, Projection(), {}, Clock(), [](int, float) {}};
+    Shared sh{nand, files, set, Projection(), {}, Clock()};
     sh.proj.wide = wide;
     sh.background = background;
     sh.save_settings = save_settings;
@@ -307,11 +309,10 @@ Chosen run() {
     sh.poll_scan = wii_poll_scan;
     sh.set_picture = gfx::gx_set_picture;
     sh.set_dimmed = set_dimmed;
-    sh.search_remotes = [](bool on) {
-        if (!on) { WPAD_StopSearch(); return; }
-        for (int i = 0; i < 4; i++) WPAD_Disconnect(i);
-        WPAD_Search();
-    };
+    sh.search_remotes = wii_search_remotes;
+    sh.motor = wii_motor;
+    sh.speak = wii_speak;
+    sh.speakers_off = wii_speakers_off;
     sh.set_mode = [&sh](bool progressive, bool rgb60) {
         gfx::gx_set_mode(progressive && VIDEO_HaveComponentCable(), rgb60);
         sh.frame_ms = VIDEO_GetCurrentTvMode() == VI_PAL ? 20 : 1000.0f / 60;
@@ -341,12 +342,14 @@ Chosen run() {
         card.poll(sh.card);
         out.play(sh.sounds);
         menu.step();
+        wii_step_remotes();
         gfx::frame_begin();
         menu.draw();
         gfx::frame_end();
     }
     gfx::gx_black(true);
     set_dimmed(false);                                // whatever comes next gets the full picture
+    wii_remotes_quiet();
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();

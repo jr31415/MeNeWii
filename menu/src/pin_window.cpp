@@ -96,7 +96,7 @@ PinWindow::Event PinWindow::step(bool input) {
         if (on != on_[b]) {
             on_[b] = on;
             button_[b].once(on ? over_[b] : off_[b]);
-            if (on) s_.play("WIPL_SE_BT_TARGETTING");
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); });
         }
         if (!s_.pressed(mnw::kA, [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); })) continue;
         button_[b].once(press_[b]);

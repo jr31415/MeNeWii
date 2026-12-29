@@ -74,7 +74,7 @@ void BoardNotes::point(int i) {
     pointed_ = i;
     if (i < 0) return;
     now_[i].play.once(in_[std::min<u32>(now_[i].letter.kind, 2)]);
-    s_.play("WIPL_SE_BOARD_FOCUS");
+    s_.hover("WIPL_SE_BOARD_FOCUS", [&](const Pointer& p) { return under(p.x, p.y) == i; });
 }
 
 void BoardNotes::hold(int i) {

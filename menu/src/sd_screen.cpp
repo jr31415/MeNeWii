@@ -158,7 +158,7 @@ bool SdScreen::under(int t, const Pointer& p) {
 void SdScreen::focus(int t, bool on) {
     over_[t] = on;
     point_p_[t].once(on ? over_anim_[t] : off_anim_[t]);
-    if (on) s_.play("WIPL_SE_BT_TARGETTING");
+    if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(t, p); });
 }
 
 void SdScreen::turn(int dir) {

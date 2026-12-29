@@ -147,7 +147,7 @@ bool Dialog::step(bool input) {
         if (on != on_[b]) {
             on_[b] = on;
             button_[b].once(on ? w_->over[b] : w_->off[b]);
-            if (on) s_.play("WIPL_SE_BT_TARGETTING");
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return w_->lyt->hit(bound, p.x, p.y, s_.proj); });
         }
         if (chosen_ < 0 && s_.pressed(kA, [&](const Pointer& p) { return w_->lyt->hit(bound, p.x, p.y, s_.proj); })) {
             chosen_ = b;

@@ -108,7 +108,8 @@ std::vector<int> MainScreen::under(const Pointer& p) {
 
 void MainScreen::focus(int t, bool on) {
     over_[t] = on;
-    if (on) s_.play(t < kPerPage ? "WIPL_SE_CH_TARGETTING" : "WIPL_SE_BT_TARGETTING");
+    if (on) s_.hover(t < kPerPage ? "WIPL_SE_CH_TARGETTING" : "WIPL_SE_BT_TARGETTING",
+                     [&](const Pointer& p) { const std::vector<int> v = under(p); return std::find(v.begin(), v.end(), t) != v.end(); }, t < kPerPage);
     auto go = [&](Btn& b) { if (on) b.p.start(b.a, b.on0, b.on1); else b.p.start(b.a, b.off0, b.off1); };
     if (t < kPerPage) { if (on) glow_p_[t].once(glow_on_); }                              // step() lets it fade once it has lit up fully
     else if (t == kArwL) go(arw_l_);

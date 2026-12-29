@@ -154,6 +154,7 @@ void Menu::watch_idle() {
 
 void Menu::step() {
     watch_idle();
+    s_.step_buzz();
     if (health_) {
         if (black_ || health_->step()) black_++;
         if (black_ < 56 || !loaded_) return;          // the console takes this long to put up the first screen

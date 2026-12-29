@@ -101,7 +101,7 @@ int ApList::step(bool input) {
         if (on != on_[r]) {
             on_[r] = on;
             row_[r].once(on ? over_[r] : off_[r]);
-            if (on) s_.play("WIPL_SE_BT_TARGETTING");
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); });
         }
         if (there && s_.pressed(kA, [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); })) {
             s_.play("WIPL_SE_DECIDE");
@@ -117,7 +117,7 @@ int ApList::step(bool input) {
         if (on != arrow_on_[a]) {
             arrow_on_[a] = on;
             arrow_[a].once(on ? arrow_over_[a] : arrow_off_[a]);
-            if (on) s_.play("WIPL_SE_BT_TARGETTING");
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); });
         }
         if (!s_.pressed(kA, [&](const Pointer& p) { return lyt_->hit(bound, p.x, p.y, s_.proj); })) continue;
         arrow_[a].once(arrow_press_[a]);

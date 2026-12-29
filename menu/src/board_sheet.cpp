@@ -146,7 +146,7 @@ void BoardSheet::step(bool input) {
         if (input) for (const Pointer& p : s_.ptr) now = now || (p.on && on_arrow(i, p));
         if (now == over_[i]) continue;
         over_[i] = now;
-        if (now) s_.play("WIPL_SE_BT_TARGETTING");
+        if (now) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return on_arrow(i, p); });
         focus_[i].once(now ? on_[i] : off_[i]);
     }
     if (!input || closing_ || moving_) return;

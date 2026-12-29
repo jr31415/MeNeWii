@@ -15,6 +15,9 @@ constexpr int kSearchFor = 30 * 60;                   // frames the remotes are 
 constexpr int kLamps = 110;
 constexpr int kDisconnecting = 100;                   // ...the first of them with "Disconnecting..."
 constexpr int kLeaveAfter = 24;                       // frames from "Yes" to the screen's darkening
+constexpr int kSpeakAfter = 30;                       // frames from a remote's chime on the TV to the one in its hand
+// The tick for a button pointed at, and for a press that changes nothing.
+const char* const kTick = "HOMESE_NOTHING_DONE";
 
 // The messages are a table of the console's own: UTF-16, a column for each language, the fields
 // in quotes and parted by tabs.
@@ -124,6 +127,8 @@ bool HomeMenu::open() {
     lyt_->set_text("T_msg_00", waiting_text_);
     lyt_->set_text("T_msg_01", disconnecting_text_);
     phase_ = kComing;
+    for (int i = 0; i < 4; i++) { connected_[i] = s_.ptr[i].connected; speak_in_[i] = 0; }
+    joined_ = false;
     panel_ = kShut;
     t_ = 0;
     menu_.start(strt_, -5, (float)(strt_->frames - 1));
@@ -159,7 +164,7 @@ void HomeMenu::point() {
             if (b == kBottomBar && panel_ == kOpen)
                 u.p.once(lyt_->anim(std::string(kName) + (on ? "_close_bar_in" : "_close_bar_out")));
             else u.p.once(on ? u.over : u.off);
-            if (on) sound("HOMESE_FOCUS");
+            if (on) s_.hover(kTick, [&](const Pointer& p) { return under(b, p); });
         }
         if (on && s_.pressed(kA, [&](const Pointer& p) { return under(b, p); })) { press(b); return; }
     }
@@ -186,7 +191,9 @@ void HomeMenu::press(int b) {
         u.p.once(u.press);
         panel_ = kSearching;
         search_t_ = 0;
+        joined_ = false;
         search_.once(search_in_);
+        sound("HOMESE_SELECT");
         sound("HOMESE_START_CONNECT_WINDOW");
         break;
     case kYes: case kNo:
@@ -204,6 +211,7 @@ void HomeMenu::close() {
     phase_ = kClosePressed;
     t_ = 0;
     save();
+    if (s_.speakers_off) s_.speakers_off();
     sound("HOMESE_RETURN_APP");
 }
 
@@ -213,7 +221,8 @@ void HomeMenu::open_panel() {
     buttons_[kBottomBar].p = Play();
     bar_play_.once(bar_in_);
     panel_play_.once(rise_);
-    sound("HOMESE_OPEN_CONTROLLER");
+    search_ = lamps_play_ = Play();
+    sound("HOMESE_SELECT");
 }
 
 void HomeMenu::close_panel() {
@@ -221,6 +230,8 @@ void HomeMenu::close_panel() {
     buttons_[kBottomBar].p = Play();
     bar_play_.once(bar_out_);
     panel_play_.once(sink_);
+    // The connection window's animation is over: applied on top, it would keep the settings in sight.
+    search_ = lamps_play_ = Play();
     save();
     sound("HOMESE_CLOSE_CONTROLLER");
 }
@@ -235,21 +246,54 @@ void HomeMenu::end_search() {
     sound("HOMESE_END_CONNECT_WINDOW");
 }
 
+// The press that reaches an end says so, one past it only ticks; the remotes beep at every press.
 void HomeMenu::set_volume(int v) {
     const bool more = v > volume_;
-    if (v < 0 || v > 10) { sound(more ? "HOMESE_VOLUME_PLUS_LIMIT" : "HOMESE_VOLUME_MINUS_LIMIT"); return; }
-    volume_ = v;
-    sound(more ? "HOMESE_VOLUME_PLUS" : "HOMESE_VOLUME_MINUS");
+    if (v < 0 || v > 10) sound(kTick);
+    else {
+        volume_ = v;
+        const bool end = v == 0 || v == 10;
+        sound(more ? end ? "HOMESE_VOLUME_PLUS_LIMIT" : "HOMESE_VOLUME_PLUS" : end ? "HOMESE_VOLUME_MINUS_LIMIT" : "HOMESE_VOLUME_MINUS");
+    }
+    for (int i = 0; i < 4; i++) if (s_.ptr[i].connected) speak(i, "volume");
+}
+
+u8 HomeMenu::speaker_level() const { return (u8)(volume_ * 12.7f); }
+
+// A sound in a remote's own speaker: the console ships these as bare 16-bit samples at 6000 Hz.
+void HomeMenu::speak(int pad, const std::string& name) {
+    if (!s_.speak || !volume_) return;
+    try {
+        const Arc a = s_.files.arc("homebutton/speakerse.arc");
+        for (const auto& f : a->files)
+            if (f.name.find(name + ".bwav") != std::string::npos) {
+                s_.speak(pad, std::make_shared<const Bytes>(f.data.p, f.data.p + f.data.n), speaker_level());
+                return;
+            }
+    } catch (const std::exception&) {}                   // without it the remote stays quiet
+}
+
+// A remote that comes back while the menu is up: its chime on the TV, then the one in its own speaker.
+void HomeMenu::watch_remotes() {
+    static const char* const kChime[4] = {"HOMESE_CONNECTED", "HOMESE_CONNECTED2", "HOMESE_CONNECTED3", "HOMESE_CONNECTED4"};
+    for (int i = 0; i < 4; i++) {
+        const bool there = s_.ptr[i].connected;
+        if (there && !connected_[i]) {
+            sound(kChime[i]);
+            speak_in_[i] = kSpeakAfter;
+            if (panel_ == kSearching) joined_ = true;
+        }
+        connected_[i] = there;
+        if (speak_in_[i] && !--speak_in_[i] && there) speak(i, fmt("connect%d", i + 1));
+    }
 }
 
 void HomeMenu::set_rumble(bool on) {
     const int now = on ? 0 : 1;
-    if (on == rumble_) rumble_play_[now].once(again_[now]);
-    else {
-        rumble_ = on;
-        rumble_play_[now].once(chosen_[now]);
-        rumble_play_[1 - now].once(unchosen_[1 - now]);
-    }
+    if (on == rumble_) { rumble_play_[now].once(again_[now]); sound(kTick); return; }
+    rumble_ = on;
+    rumble_play_[now].once(chosen_[now]);
+    rumble_play_[1 - now].once(unchosen_[1 - now]);
     s_.set.rumble = on;
     sound(on ? "HOMESE_VIBE_ON" : "HOMESE_VIBE_OFF");
 }
@@ -258,7 +302,7 @@ void HomeMenu::set_rumble(bool on) {
 void HomeMenu::save() {
     const Sysconf c(s_.nand);
     std::map<std::string, Bytes> changes;
-    const u8 speaker = (u8)(volume_ * 12.7f), motor = rumble_ ? 1 : 0;
+    const u8 speaker = speaker_level(), motor = rumble_ ? 1 : 0;
     // A volume set elsewhere may lie between two steps: it stays unless the step was changed.
     if (c.bytes("BT.SPKV").n == 1 && std::min(10, (int)std::lround(c.number("BT.SPKV", 0) / 12.7f)) != volume_) changes["BT.SPKV"] = Bytes{speaker};
     if (c.bytes("BT.MOT").n == 1 && c.number("BT.MOT", 1) != motor) changes["BT.MOT"] = Bytes{motor};
@@ -330,11 +374,13 @@ HomeMenu::Result HomeMenu::step() {
     } else if (panel_ == kSearching) {
         if (++search_t_ == kDisconnecting && s_.search_remotes) s_.search_remotes(true);
         if (search_t_ == kLamps) lamps_play_.start(lamps_);              // they blink once the words say what to press
-        if (search_t_ >= kSearchFor) end_search();
+        // The window stays up for more remotes until one that is back presses a button.
+        if (search_t_ >= kSearchFor || (joined_ && s_.down())) { end_search(); watch_remotes(); return kNothing; }
     } else if (panel_ == kSearchOver && search_.done()) {
         panel_ = kOpen;
         buttons_[kReconnect].on = false;
     }
+    watch_remotes();
     keys();
     point();
     return kNothing;
@@ -360,6 +406,8 @@ void HomeMenu::draw() {
     panel_play_.apply();
     for (Play& p : rumble_play_) p.apply();
     for (Button& b : buttons_) b.p.apply();
+    // The way out moves what pointing has moved too, such as the remote at the bottom: it has the last word.
+    if (phase_ == kGoing) menu_.apply();
     for (int i = 0; i < 10; i++)
         if (const Anim* a = i < volume_ ? lit_[i] : unlit_[i]) a->apply(0);
     players();

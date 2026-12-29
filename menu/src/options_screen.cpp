@@ -68,7 +68,7 @@ OptionsScreen::Choice OptionsScreen::step() {
         if (on == btn_[b].on) continue;
         btn_[b].on = on;
         start(b, on ? btn_[b].over : btn_[b].off, b != kBackButton);
-        if (on) s_.play("WIPL_SE_BT_TARGETTING");
+        if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(b, p); });
     }
     for (int b = 0; b < kButtons && chosen_ < 0; b++) {
         if (!s_.pressed(kA, [&](const Pointer& p) { return under(b, p); })) continue;

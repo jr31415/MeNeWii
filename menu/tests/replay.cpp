@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
     DirNand nand(argv[1]);
     Settings set;
     MenuFiles files(nand, set.language);
-    Shared sh{nand, files, set, Projection(), {}, Clock{2025, 12, 28, 0, 7, 1, 0}, [](int, float) {}};
+    Shared sh{nand, files, set, Projection(), {}, Clock{2025, 12, 28, 0, 7, 1, 0}};
     sh.proj.wide = std::getenv("WIDE") != nullptr;    // the recording is of a console set to 16:9
     std::function<void()> reading;                    // what the menu has asked to be read beside it
     if (!loaded.empty()) sh.background = [&](std::function<void()> f) { reading = f; };

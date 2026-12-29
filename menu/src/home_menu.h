@@ -46,6 +46,9 @@ private:
     void set_rumble(bool on);
     void save();
     void players();
+    void watch_remotes();
+    void speak(int pad, const std::string& name);
+    u8 speaker_level() const;                         // of the volume, as the settings file has it
 
     Shared& s_;
     std::unique_ptr<Layout> lyt_;
@@ -64,6 +67,9 @@ private:
     bool widening_ = false;                          // the second half of the panel's opening
     int volume_ = 0;                                  // 0 to 10
     bool rumble_ = true;
+    bool connected_[4] = {};                          // as last seen
+    bool joined_ = false;                             // a remote has come back to the connection window
+    int speak_in_[4] = {};                            // frames until a remote that came back chimes itself
 };
 
 }  // namespace mnw

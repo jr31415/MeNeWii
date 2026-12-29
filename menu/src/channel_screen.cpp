@@ -199,7 +199,7 @@ void ChannelScreen::buttons() {
         const bool over = !greyed && s_.any([&](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); });
         if (over == b.over) continue;
         b.over = over;
-        if (over) { b.focus.start(b.on, 0, 5); s_.play("WIPL_SE_BT_TARGETTING"); }
+        if (over) { b.focus.start(b.on, 0, 5); s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); }); }
         else b.focus.start(b.off, 0, 8);
     }
     auto on = [&](const Button& b) { return [this, &b](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); }; };

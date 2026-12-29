@@ -245,7 +245,7 @@ bool BoardScreen::under(int t, const Pointer& p) {
 
 void BoardScreen::focus(int t, bool on) {
     over_[t] = on;
-    if (on) s_.play(t >= kPlace0 ? "WIPL_SE_DATE_FOCUS" : "WIPL_SE_BT_TARGETTING");
+    if (on) s_.hover(t >= kPlace0 ? "WIPL_SE_DATE_FOCUS" : "WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(t, p); }, t >= kPlace0);
     if (t >= kPlace0) { place_p_[t - kPlace0].start(swell_, on ? 0 : 10, on ? 6 : 18); return; }
     if (t >= kMemo) { grow_p_[t - kMemo].once(on ? grow_[t - kMemo] : shrink_[t - kMemo]); return; }
     Btn& b = *button(t);
