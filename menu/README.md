@@ -2,7 +2,7 @@
 
 A replacement for the Wii Menu, to be started by Priiloader in its place. Everything it shows and plays is read, while it runs, from the Wii Menu already installed on the console. No Nintendo files are in this repository or in the built app.
 
-**Unfinished, and not yet tried on a real Wii.** Do not make it the autoboot on a console you rely on.
+**Unfinished, and only spot-checked on a real Wii.** Do not make it the autoboot on a console you rely on.
 
 ## State
 
@@ -18,7 +18,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Music and sound effects | |
 | Wii Options: the screen behind the Wii button, and the way back | |
 
-The only thing written to the console's internal memory is its settings file (SYSCONF), when a setting is changed in Wii Settings. That has not been tried on a real Wii: back up the NAND first.
+The only thing written to the console's internal memory is its settings file (SYSCONF), when a setting is changed in Wii Settings. Back up the NAND first: what gets written has been checked closely only in Dolphin.
 
 ## Build
 
