@@ -13,14 +13,15 @@ struct Sounds::Sound {
     int id = 0, player = -1, priority = 64;
     float level = 1;                                  // from the archive
     Glide fade;                                       // on top of that; counted in updates
-    bool stopping = false, held = false;
+    Glide duck;                                       // and on top of that, while everything waits
+    bool stopping = false, held = false, frozen = false;
     std::unique_ptr<Sequence> seq;                    // either written music ...
     std::shared_ptr<const Wave> wave;                 // ... or one recording
     Voice voice;
     double rate = 1;
 
     bool mix(const MixBus& bus) {                     // false once there is nothing left to hear
-        const float v = level * fade.v;
+        const float v = level * fade.v * duck.v;
         if (seq) { seq->ticks(); seq->mix(bus, v); return !seq->done(); }
         voice.env.ms(3);
         return !voice.env.silent() && voice.mix(bus, rate, v * voice.level * powf(10.f, voice.env.v / 200.f), voice.pan);
@@ -46,6 +47,7 @@ int Sounds::start(Sound* s, float v) {
     for (Sound* old; done_.get(old);) delete old;
     s->id = next_id_++;
     s->fade.set(v, 0);
+    s->duck.set(1, 0);
     if (orders_.put({Order::kStart, s->id, 0, 0, s})) return s->id;
     delete s;
     return 0;
@@ -93,6 +95,8 @@ int Sounds::play(std::shared_ptr<const Wave> w, float v) {
 void Sounds::volume(int id, float to, int frames) { if (id) orders_.put({Order::kVolume, id, to, frames, nullptr}); }
 void Sounds::stop(int id, int frames) { if (id) orders_.put({Order::kStop, id, 0, frames, nullptr}); }
 void Sounds::hold(int id, bool on) { if (id) orders_.put({Order::kHold, id, on ? 1.f : 0.f, 0, nullptr}); }
+void Sounds::freeze(bool on, int frames) { orders_.put({Order::kFreeze, next_id_ - 1, on ? 1.f : 0.f, frames, nullptr}); }
+void Sounds::clear() { orders_.put({Order::kClear, next_id_ - 1, 0, 0, nullptr}); }
 bool Sounds::playing(int id) const {
     if (!id) return false;
     if (id > obeyed_.load(std::memory_order_acquire)) return true;                             // on its way
@@ -121,6 +125,18 @@ void Sounds::obey(const Order& o) {
         obeyed_.store(o.id, std::memory_order_release);
         return;
     }
+    if (o.kind == Order::kFreeze || o.kind == Order::kClear) {   // those that were there when it was asked
+        for (int i = 0; i < count_; i++) {
+            Sound& s = *now_[i];
+            if (s.id > o.id) continue;
+            if (o.kind == Order::kClear) { s.stopping = true; s.held = s.frozen = false; s.fade.set(0, 1); }
+            else {
+                s.frozen = o.to != 0;
+                s.duck.set(s.frozen ? 0.f : 1.f, (int)std::lround(o.frames * kUpdates));
+            }
+        }
+        return;
+    }
     for (int i = 0; i < count_; i++) {
         Sound& s = *now_[i];
         if (s.id != o.id || s.stopping) continue;
@@ -138,7 +154,8 @@ void Sounds::render(s16* out) {
     const MixBus bus{main, fx, nullptr, mono};
     for (int i = 0; i < count_;) {
         Sound& s = *now_[i];
-        if (s.held) { i++; continue; }
+        if (s.held || (s.frozen && !s.duck.t)) { i++; continue; }
+        s.duck.tick();
         const bool last = s.stopping && s.fade.t <= 1;
         s.fade.tick();
         if (!s.mix(bus) || last) remove(i); else i++;

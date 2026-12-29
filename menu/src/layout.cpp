@@ -27,6 +27,11 @@ void Archive::parse(View d) {
         else files.push_back({full, a, b, a <= d.n && b <= d.n - a ? View(d.p + a, b) : View()});
     }
 }
+Archive::Archive(const Archive& first, const Archive& second) : files(first.files), own_(first.own_), also_(second.own_) {
+    for (const File& f : second.files)
+        if (!first.find(f.name)) files.push_back(f);
+}
+
 const View* Archive::find(const std::string& path) const {
     for (const auto& f : files) if (f.name == path && f.data.p) return &f.data;
     return nullptr;

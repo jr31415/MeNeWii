@@ -11,6 +11,8 @@ namespace mnw {
 struct Pointer {                                      // one Wii Remote, or the GameCube Controllers
     bool on = false;                                  // aimed at the screen
     float x = 0, y = 0, roll = 0;                     // pixels; degrees, anticlockwise
+    bool connected = false;                           // a remote is there, aimed or not
+    int battery = 0;                                  // of it: bars of four
     u32 held = 0, down = 0, up = 0;
     // What the remote's camera sees: up to four lights, as parts of its view from the left and from the
     // top, as someone behind the remote would see it.
@@ -56,6 +58,8 @@ struct Shared {
     std::function<void(bool wide, int offset)> set_picture{};
     std::function<void(bool progressive, bool rgb60)> set_mode{};     // the TV's mode; frame_ms follows
     std::function<void(bool dimmed)> set_dimmed{};    // the picture darkened against burn-in, or as it was
+    // Lets the remotes go and waits for them to be connected afresh, or stops waiting.
+    std::function<void(bool on)> search_remotes{};
     bool component_cable = false;                     // the TV can be given a progressive picture
     float frame_ms = 1000.0f / 60;                    // how long a frame is: 20 at 50 Hz
     std::int64_t clock_shift = 0;                     // seconds the settings have moved the clock by; the platform adds it

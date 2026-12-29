@@ -2,6 +2,7 @@
 #pragma once
 #include "channel_screen.h"
 #include "health.h"
+#include "home_menu.h"
 #include "main_screen.h"
 #include "options_screen.h"
 #include "settings_screen.h"
@@ -33,6 +34,8 @@ private:
     void reword();                                    // the settings left the console in another language
     void reshape();                                   // ... or changed the TV's shape
     void watch_idle();
+    void home_step();                                 // the HOME Menu is up: all else stands still
+    void restart();                                   // the menu again, as after "Wii Menu" there
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
     void grid_step(bool input);
 
@@ -42,6 +45,8 @@ private:
     std::string disc_id_;
     std::unique_ptr<HealthScreen> health_;
     std::unique_ptr<Cursors> cursors_;
+    std::unique_ptr<HomeMenu> home_;
+    bool restarting_ = false;
     std::unique_ptr<OptionsScreen> options_;
     std::unique_ptr<SettingsScreen> settings_;
     Screen screen_ = kGrid, next_ = kGrid;

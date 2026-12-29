@@ -45,6 +45,7 @@ void Menu::load() {
     language_ = s_.set.language;
     wide_ = s_.proj.wide;
     cursors_.reset(new Cursors(s_));
+    home_.reset(new HomeMenu(s_));
     slots = load_slots(s_);
     main.reset(new MainScreen(s_, slots));
     channel.reset(new ChannelScreen(s_, *main, music_));
@@ -58,6 +59,7 @@ void Menu::load() {
 void Menu::reword() {
     language_ = s_.set.language;
     s_.files.set_language(language_);
+    home_->forget();
     std::vector<Slot> fresh = load_slots(s_);
     for (int k = 0; k < kSlots; k++) {
         fresh[k].noise = slots[k].noise;
@@ -146,7 +148,6 @@ void Menu::watch_idle() {
 
 void Menu::step() {
     watch_idle();
-    if (s_.down() & kHome) leave = Leave::kHomebrew;
     if (health_) {
         if (black_ || health_->step()) black_++;
         if (black_ < 56 || !loaded_) return;          // the console takes this long to put up the first screen
@@ -158,6 +159,11 @@ void Menu::step() {
         return;
     }
     if (!fade_.len) { fade_.in(20); return; }
+    if (home_->active()) { home_step(); return; }
+    if ((s_.down() & kHome) && !switching_ && !fade_.busy()) {
+        if (home_->open()) { sounds->freeze(true, 20); return; }
+        leave = Leave::kHomebrew;                     // without it there is still a way out
+    }
     watch_disc();
     const bool clear = !fade_.busy() && !switching_;
     fade_.step();
@@ -198,6 +204,39 @@ void Menu::step() {
     }
 }
 
+void Menu::home_step() {
+    const HomeMenu::Result r = home_->step();
+    if (r == HomeMenu::kClosed) sounds->freeze(false, 20);
+    else if (r == HomeMenu::kToMenu) {
+        restarting_ = true;
+        wait_ = 12;                                   // frames of black
+        fade_.out(30);
+    }
+    if (!restarting_) return;
+    fade_.step();
+    if (!fade_.busy() && !fade_.at && wait_-- <= 0) restart();
+}
+
+// The channels' first page again, everything as when the menu has just come up.
+void Menu::restart() {
+    restarting_ = false;
+    home_->shut();
+    sounds->clear();
+    const bool card = main->sd_inserted;
+    main.reset(new MainScreen(s_, slots));
+    main->sd_inserted = card;
+    channel.reset(new ChannelScreen(s_, *main, music_));
+    options_.reset(new OptionsScreen(s_));
+    settings_.reset(new SettingsScreen(s_, music_));
+    disc_ = DiscInfo::kEmpty;
+    disc_id_.clear();
+    read_.reset();
+    screen_ = next_ = kGrid;
+    switching_ = false;
+    music_ = s_.play("WIPL_BGM_MENU");
+    fade_.in(20);
+}
+
 void Menu::go(Screen to, int black) {
     next_ = to;
     ready_ = dark_ = false;
@@ -234,7 +273,8 @@ void Menu::draw() {
     else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();
     else { main->draw(); main->draw_balloons(); }
-    if ((screen_ != kGrid || !channel->pointer_hidden()) && !(screen_ == kSettings && settings_->hides_pointer())) cursors_->draw();
+    if (home_->active()) { home_->draw(); cursors_->draw(); }
+    else if ((screen_ != kGrid || !channel->pointer_hidden()) && !(screen_ == kSettings && settings_->hides_pointer())) cursors_->draw();
     fade_.draw();                                     // over the pointers too
 }
 

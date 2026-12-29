@@ -19,6 +19,8 @@ public:
     void volume(int id, float to, int frames = 0);    // glides there; frames of the picture
     void stop(int id, int frames = 0);                // fades out; the sound is gone afterwards
     void hold(int id, bool on);                       // pauses and goes on
+    void freeze(bool on, int frames);                 // every sound there now is fades out and waits, or comes back
+    void clear();                                     // every sound there now is ends
     bool playing(int id) const;
     // ... another one asks for the next 3 ms (kMixFrame samples, stereo, kMixRate).
     void render(s16* out);
@@ -26,7 +28,7 @@ public:
     std::function<void(const char*)> on_play;         // for tests: told about every sound of the menu
 private:
     struct Sound;
-    struct Order { enum Kind : u8 { kStart, kVolume, kStop, kHold } kind; int id; float to; int frames; Sound* sound; };
+    struct Order { enum Kind : u8 { kStart, kVolume, kStop, kHold, kFreeze, kClear } kind; int id; float to; int frames; Sound* sound; };
     // Orders travel one way and finished sounds the other, so neither side ever waits and
     // the mixing side never allocates.
     template <class T, int N> struct Pipe {

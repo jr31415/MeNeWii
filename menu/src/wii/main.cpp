@@ -164,6 +164,9 @@ void read_remotes(Shared& sh) {
         // libogc's own pointer is not used: it moves less than the menu's, and after a quick movement stays short of the aim.
         aim[i].feed(p, WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && ir.smooth_valid, ir.ax, ir.ay, bar_on_top, sh.proj.wide);
         p.roll = -ir.angle;
+        p.connected = WPAD_Probe(i, nullptr) == WPAD_ERR_NONE;
+        const int charge = p.connected ? WPAD_BatteryLevel(i) : 0;      // in bars as the console counts them
+        p.battery = charge >= 85 ? 4 : charge >= 68 ? 3 : charge >= 51 ? 2 : charge >= 3 ? 1 : 0;
         p.lights = 0;                                 // the camera counts from the right and from the bottom
         for (const ir_dot_t& d : ir.dot)
             if (WPAD_Probe(i, nullptr) == WPAD_ERR_NONE && d.visible) {
@@ -272,6 +275,11 @@ Chosen run() {
     sh.poll_scan = wii_poll_scan;
     sh.set_picture = gfx::gx_set_picture;
     sh.set_dimmed = set_dimmed;
+    sh.search_remotes = [](bool on) {
+        if (!on) { WPAD_StopSearch(); return; }
+        for (int i = 0; i < 4; i++) WPAD_Disconnect(i);
+        WPAD_Search();
+    };
     sh.set_mode = [&sh](bool progressive, bool rgb60) {
         gfx::gx_set_mode(progressive && VIDEO_HaveComponentCable(), rgb60);
         sh.frame_ms = VIDEO_GetCurrentTvMode() == VI_PAL ? 20 : 1000.0f / 60;

@@ -15,11 +15,12 @@ struct Archive {                                      // U8 archive; names are l
     Archive() = default;
     explicit Archive(View d);
     explicit Archive(Bytes b);                        // keeps the bytes
+    Archive(const Archive& first, const Archive& second);      // two read as one; where both have a file, the first's
     std::vector<File> files;
     const View* find(const std::string& path) const;
 private:
     void parse(View d);
-    std::shared_ptr<Bytes> own_;
+    std::shared_ptr<Bytes> own_, also_;
 };
 using Arc = std::shared_ptr<Archive>;
 
