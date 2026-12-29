@@ -43,6 +43,9 @@ struct Shared {
     // The network. A test tries the connection the console's settings file says is used, and runs on
     // its own: polled, it says 0 while it does, 1 once through and -1 if it failed. Empty where there is none.
     std::function<bool(u8 mac[6])> mac_address{};
+    // A USB LAN adapter's: looked for when asked, and there once it is known and the link is wired.
+    std::function<void()> look_for_lan{};
+    std::function<bool(u8 mac[6])> lan_address{};
     std::function<void()> start_net_test{};
     std::function<int()> poll_net_test{};
     // A search for wireless networks, run and polled the same way: then 1 with what it found.

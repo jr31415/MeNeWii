@@ -194,6 +194,7 @@ bool SettingsScreen::open() {
     camera_ = done_ = -1;
     typed_.clear();
     clock_set_.clear();
+    if (s_.look_for_lan) s_.look_for_lan();          // its address is known by the time it is asked for
     keyboard_.load();                                 // now, so that neither has the player waiting later
     dialog_.load();
     try {
@@ -517,11 +518,15 @@ js::Value SettingsScreen::get(const std::string& name) {
     if (name == "macAddr" || name == "lanMac") {
         u8 mac[6] = {};
         if (name == "macAddr" && s_.mac_address) s_.mac_address(mac);
+        if (name == "lanMac" && s_.lan_address) s_.lan_address(mac);
         char text[18];
         std::snprintf(text, sizeof text, "%02x-%02x-%02x-%02x-%02x-%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         return js::Value(std::string(text));
     }
-    if (name == "macAvailable") return js::Value(0);                   // a LAN adapter is not looked for
+    if (name == "macAvailable") {                     // a USB LAN adapter in use
+        u8 mac[6];
+        return js::Value(s_.lan_address && s_.lan_address(mac) ? 1 : 0);
+    }
     js::Value network_value;
     if (get_network(name, network_value)) return network_value;
     // Reading these keeps a copy to go back to, or goes back to it.

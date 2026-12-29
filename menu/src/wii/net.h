@@ -5,6 +5,10 @@
 namespace mnw {
 
 bool wii_mac_address(u8 mac[6]);
+// A USB LAN adapter's address: looked for on a thread of its own, then there if the link is wired.
+void wii_look_for_lan();
+void wii_finish_look_for_lan();
+bool wii_lan_address(u8 mac[6]);
 // A test of the connection that config.dat says is used: it asks Nintendo's test server for its page, as
 // the Wii Menu does, on a thread of its own.
 void wii_start_net_test();

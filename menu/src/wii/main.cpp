@@ -264,6 +264,8 @@ Chosen run() {
     sh.save_settings = save_settings;
     sh.save_file = save_file;
     sh.mac_address = wii_mac_address;
+    sh.look_for_lan = wii_look_for_lan;
+    sh.lan_address = wii_lan_address;
     sh.start_net_test = wii_start_net_test;
     sh.poll_net_test = wii_poll_net_test;
     sh.start_scan = wii_start_scan;
@@ -305,6 +307,7 @@ Chosen run() {
     set_dimmed(false);                                // whatever comes next gets the full picture
     LWP_JoinThread(thread, nullptr);
     finish_background();
+    wii_finish_look_for_lan();
     if (!loader.problem.empty()) throw Error(loader.problem);
     return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0};
 }

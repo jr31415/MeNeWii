@@ -75,7 +75,74 @@ void* scan(void*) {
     return nullptr;
 }
 
+// A USB LAN adapter's address, asked for as the Wii Menu asks: IOS's network settings say whether the
+// link is a wired one (3), and the network stack then has its interface's address (option 0x1004).
+lwp_t looker = LWP_THREAD_NULL;
+volatile bool looked = false, lan_found = false;
+u8 lan[6];
+
+// One call with 32-byte aligned buffers to a device opened for it.
+s32 ask(const char* device, s32 number, s32 in, s32 out, ioctlv* v) {
+    alignas(32) static char name[32];
+    std::strncpy(name, device, sizeof name - 1);
+    const s32 fd = IOS_Open(name, 0);
+    if (fd < 0) return fd;
+    const s32 r = IOS_Ioctlv(fd, number, in, out, v);
+    IOS_Close(fd);
+    return r;
+}
+
+bool wired_link() {
+    alignas(32) static u32 status[8];
+    alignas(32) static ioctlv v[1];
+    std::memset(status, 0, sizeof status);
+    v[0] = {status, sizeof status};
+    return ask("/dev/net/ncd/manage", 7, 0, 1, v) >= 0 && status[1] == 3;
+}
+
+void* look(void*) {
+    alignas(32) static u32 what[8] = {0xFFFE, 0x1004}, length[8];
+    alignas(32) static u8 got[32];
+    alignas(32) static ioctlv v[3];
+    bool found = false;
+    if (wired_link()) {
+        s32 up = -EAGAIN;                             // the interface has an address once the network is up
+        for (int i = 0; i < 100 && up == -EAGAIN; i++) { up = net_init(); if (up == -EAGAIN) usleep(100 * 1000); }
+        if (up >= 0) {
+            length[0] = 6;
+            v[0] = {what, 8};
+            v[1] = {got, 6};
+            v[2] = {length, 4};
+            found = ask("/dev/net/ip/top", 0x1C, 1, 2, v) >= 0;
+            net_deinit();
+        }
+    }
+    if (found) std::memcpy(lan, got, 6);
+    lan_found = found;
+    looked = true;
+    return nullptr;
+}
+
 }  // namespace
+
+void wii_finish_look_for_lan() {
+    if (looker != LWP_THREAD_NULL) LWP_JoinThread(looker, nullptr);
+    looker = LWP_THREAD_NULL;
+}
+
+void wii_look_for_lan() {
+    if (looker != LWP_THREAD_NULL && !looked) return;
+    wii_finish_look_for_lan();
+    if ((thread != LWP_THREAD_NULL && !result) || (scanner != LWP_THREAD_NULL && !scanned)) return;    // the network is in use
+    looked = false;
+    if (LWP_CreateThread(&looker, look, nullptr, nullptr, 32 * 1024, 40) < 0) looker = LWP_THREAD_NULL;
+}
+
+bool wii_lan_address(u8 mac[6]) {
+    if (!lan_found) return false;
+    std::memcpy(mac, lan, 6);
+    return true;
+}
 
 bool wii_mac_address(u8 mac[6]) {
     u8 got[6] = {};
@@ -85,6 +152,7 @@ bool wii_mac_address(u8 mac[6]) {
 }
 
 void wii_start_net_test() {
+    wii_finish_look_for_lan();
     started = gettime();
     if (thread != LWP_THREAD_NULL) {
         if (!result) return;                          // the last one is still at it: its answer will do
@@ -101,6 +169,7 @@ int wii_poll_net_test() {
 }
 
 void wii_start_scan() {
+    wii_finish_look_for_lan();
     if (scanner != LWP_THREAD_NULL) {
         if (!scanned) return;                         // the last one is still at it: its answer will do
         LWP_JoinThread(scanner, nullptr);
