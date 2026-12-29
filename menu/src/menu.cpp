@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "mail.h"
 #include "playlog.h"
 
 namespace mnw {
@@ -174,6 +175,14 @@ void Menu::step() {
     if ((s_.down() & kHome) && !switching_ && !fade_.busy()) {
         if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out
+    }
+    // What WiiConnect24 has collected goes to the board, looked for about once a minute as by the menu.
+    if (screen_ == kGrid && !switching_ && !fade_.busy() && (mail_ms_ += s_.frame_ms) >= 60000) {
+        mail_ms_ = 0;
+        try {
+            BoardStore store;
+            if (receive_mail(s_, store)) counted_day_ = 0;
+        } catch (const Error&) {}                     // an inbox or a board that is not as understood
     }
     // The number on the envelope button: counted when the menu comes up, after the board, and at midnight.
     if (screen_ != kBoard && counted_day_ != s_.clock.day) {

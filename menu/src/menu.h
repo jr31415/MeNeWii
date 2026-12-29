@@ -50,6 +50,7 @@ private:
     std::unique_ptr<Cursors> cursors_;
     std::unique_ptr<HomeMenu> home_;
     bool restarting_ = false;
+    float mail_ms_ = 60000;                           // since the inbox was last looked at
     int counted_day_ = 0;                             // the day whose messages the envelope button numbers; 0: count anew
     std::unique_ptr<OptionsScreen> options_;
     std::unique_ptr<SettingsScreen> settings_;

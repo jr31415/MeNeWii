@@ -87,7 +87,7 @@ bool BoardStore::read(const std::string& path, Letter& out) {
         out.path = path;
         out.x = m.rf(0x04);
         out.y = m.rf(0x08);
-        out.kind = m.r32(0x0C);
+        out.kind = m.r32(0x0C) & 0xFF;                 // above it: whether its sender can be refused
         out.sent = (u32)(m.r64(0x10) / 60750000);     // in ticks of the console's clock
         out.sender = m.str(0x18, 0x100);
         const u32 title = m.r32(0x11C), body = m.r32(0x120);
@@ -156,7 +156,7 @@ Bytes BoardStore::file_of(const char* description, u32 id, u32 count, u32 stamp,
 }
 
 bool BoardStore::file(const char* description, const char* kind, u32 filed, const Bytes& message, u16 date, u16 time, const Vff::Patch& patch,
-                      std::string* where) {
+                      std::string* where, const std::string& whose) {
     // The record's number: the last one given out, plus one.
     u32 id = 0;
     Bytes counter;
@@ -169,7 +169,7 @@ bool BoardStore::file(const char* description, const char* kind, u32 filed, cons
     if (counted ? !vff_.rewrite("/cdb.conf", {{0, Bytes(next, next + 4)}}, date, time, patch) : !vff_.create("/cdb.conf", Bytes(next, next + 4), date, time, patch))
         return false;
     const Clock at = date_at(filed);
-    const std::string folder = fmt("%04d/%02d/%02d/%02d/%02d/HAEA_#1/%s", at.year, at.month - 1, at.day, at.hour, at.minute, kind);
+    const std::string folder = fmt("%04d/%02d/%02d/%02d/%02d/%s/%s", at.year, at.month - 1, at.day, at.hour, at.minute, whose.c_str(), kind);
     for (int serial = 0; serial < 1000; serial++) {
         const std::string path = folder + fmt("/%08X.%03d", (unsigned)filed, serial);
         Bytes there;
@@ -219,6 +219,60 @@ bool BoardStore::post(const std::string& body, int year, int month, int mday, fl
     // Filed under the day given, at the time it is now.
     const u32 filed = (u32)(days_from_2000(year, month, mday) * 86400 + now.hour * 3600 + now.minute * 60 + now.second);
     return file("ripl_board_record", "txt", filed, b, date, time, patch, where);
+}
+
+// The menu's record for a message (wii-ipl's iplCdbManager): after the fixed part the title, the text
+// and the Mii, each only if there is one, then from a boundary of 32 what is attached.
+bool BoardStore::deliver(const Delivery& d, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch) {
+    constexpr u32 kSum = 0x140, kAttached = 0x128, kFace = 76;
+    if (!open_ || full() || d.sender.size() > 0xFF) return false;
+    auto length = [](const std::u16string& s) { return s.empty() || !s[0] ? 0u : ((u32)(s.size() + 4) * 2) & ~7u; };
+    const u32 title = length(d.title), body = length(d.body);
+    u32 end = kRecord + title + body + (d.face.empty() ? 0 : kFace);
+    end = (end + 31) & ~31u;
+    u32 at[2] = {0, 0};
+    for (int i = 0; i < 2; i++)
+        if (!d.attached[i].empty()) { at[i] = end; end += ((u32)d.attached[i].size() + 31) & ~31u; }
+
+    Bytes b(end, 0);
+    u8* msg = b.data();
+    std::memcpy(msg, "RI_5", 4);
+    u32 place[2];
+    std::memcpy(&place[0], &x, 4);
+    std::memcpy(&place[1], &y, 4);
+    put32(msg + 4, place[0]);
+    put32(msg + 8, place[1]);
+    put32(msg + 0x0C, d.flags);
+    const u64 ticks = (u64)seconds * 60750000;
+    put32(msg + 0x10, (u32)(ticks >> 32));
+    put32(msg + 0x14, (u32)ticks);
+    std::copy(d.sender.begin(), d.sender.end(), msg + 0x18);
+    msg[0x119] = (u8)d.sender_type;
+    msg[0x11B] = d.no_reply ? 1 : 0;
+    auto text = [&](u32 offset_at, u32 from, const std::u16string& s, u32 room) {
+        if (!room) return;
+        put32(msg + offset_at, from);
+        for (size_t i = 0; i < s.size() && 2 * i + 1 < room; i++) { msg[from + 2 * i] = (u8)(s[i] >> 8); msg[from + 2 * i + 1] = (u8)s[i]; }
+    };
+    text(0x11C, kRecord, d.title, title);
+    text(0x120, kRecord + title, d.body, body);
+    if (!d.face.empty() && d.face.size() <= kFace) {
+        put32(msg + 0x124, kRecord + title + body);
+        std::copy(d.face.begin(), d.face.end(), msg + kRecord + title + body);
+    }
+    for (int i = 0; i < 2; i++) {
+        if (!at[i]) continue;
+        put32(msg + kAttached + 12 * i, d.attached_as[i]);
+        put32(msg + kAttached + 12 * i + 4, at[i]);
+        put32(msg + kAttached + 12 * i + 8, (u32)d.attached[i].size());
+        std::copy(d.attached[i].begin(), d.attached[i].end(), msg + at[i]);
+    }
+    put32(msg + kSum, (u32)crc32(0, msg, kSum));
+
+    u16 date, time;
+    fat_stamp(now, date, time);
+    const u32 filed = d.year ? (u32)(days_from_2000(d.year, d.month, d.day) * 86400 + now.hour * 3600 + now.minute * 60 + now.second) : seconds;
+    return file("ripl_board_record", d.kind.c_str(), filed, b, date, time, patch, nullptr, d.from);
 }
 
 bool BoardStore::any(int year, int month, int mday) { return open_ && !records(year, month, mday).empty(); }

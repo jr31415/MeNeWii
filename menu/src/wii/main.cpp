@@ -166,6 +166,20 @@ bool patch_file(const std::string& path, u32 off, const Bytes& data) {
     return ok;
 }
 
+// WiiConnect24 is told to leave the mail alone, or to carry on: the calls the console's own library
+// makes around every use of the mailbox (wii-ipl, NWC24Schedule.c).
+bool hold_mail(bool hold) {
+    static char name[] __attribute__((aligned(32))) = "/dev/net/kd/request";
+    static u32 in[8] __attribute__((aligned(32))), out[8] __attribute__((aligned(32)));
+    const s32 fd = IOS_Open(name, 0);
+    if (fd < 0) return true;                          // nothing there that collects mail
+    std::memset(in, 0, sizeof(in));
+    std::memset(out, 0, sizeof(out));
+    const s32 r = hold ? IOS_Ioctl(fd, 2, in, sizeof(in), out, sizeof(out)) : IOS_Ioctl(fd, 3, nullptr, 0, out, sizeof(out));
+    IOS_Close(fd);
+    return r >= 0 && (s32)out[0] >= 0;
+}
+
 // The picture dimmed, or as it was: a message to IOS's power manager, the one the Wii Menu sends
 // (read from its program).
 void set_dimmed(bool dimmed) {
@@ -332,6 +346,7 @@ Chosen run() {
     sh.save_settings = save_settings;
     sh.save_file = save_file;
     sh.patch_file = patch_file;
+    sh.hold_mail = hold_mail;
     sh.make_file = make_file;
     sh.remove_file = remove_file;
     sh.mac_address = wii_mac_address;

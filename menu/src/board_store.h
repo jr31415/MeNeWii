@@ -15,6 +15,21 @@ struct Letter {
     std::string sender, title, body;                  // UTF-8
 };
 
+// A message from someone else, as it goes on the board.
+struct Delivery {
+    std::string from = "HAEA_#1";                     // whose folder: the menu's own, or the sending program's
+    u32 flags = Letter::kLetter;                      // kind, and 0x01000000: it can be refused from then on
+    Bytes sender;                                     // a Wii's number, or an e-mail address; at most 255 bytes
+    u32 sender_type = 0;                              // 0 this console, 1 a Wii, 2 an e-mail address
+    bool no_reply = false;
+    std::u16string title, body;
+    Bytes face;                                       // a Mii's data, 74 bytes, or none
+    Bytes attached[2];
+    u32 attached_as[2] = {0, 0};                      // 1 picture, 2 data for the board, 4 other data
+    std::string kind = "txt";                         // the record's folder: txt, odh (a picture) or dat
+    int year = 0, month = 0, day = 0;                 // the day it asks to be filed under; year 0: today
+};
+
 u32 seconds_since_2000(const Clock& c);
 Clock date_at(u32 seconds);                        // the other way round (no weekday)
 std::u16string to_utf16(const std::string& utf8);
@@ -32,6 +47,8 @@ public:
     // where: the path of the new record.
     bool post(const std::string& body, int year, int month, int mday, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch,
               std::string* where = nullptr);
+    // Files a message as the Wii Menu files one it takes from the inbox. False if it could not be written.
+    bool deliver(const Delivery& d, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch);
     // Adds what a play record says (the 128 bytes of play_rec.dat) to the history of the day it was
     // played, as the Wii Menu does on coming up: a new white envelope, or one more entry in the day's.
     // text: the menu's messages by number.
@@ -49,7 +66,7 @@ private:
     // Puts it on the board with the next number, filed at the second given (since 2000) in a folder of
     // this kind.
     bool file(const char* description, const char* kind, u32 filed, const Bytes& message, u16 date, u16 time, const Vff::Patch& patch,
-              std::string* where);
+              std::string* where, const std::string& whose = "HAEA_#1");
     Vff vff_;
     Nand* nand_ = nullptr;
     bool open_ = false;
