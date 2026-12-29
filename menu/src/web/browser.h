@@ -14,6 +14,8 @@ struct Host {
     virtual void write_back() {}                                            // wii.WriteBack()
     virtual void scroll(int way) { (void)way; }                             // tra: the next page slides in from the right (1) or left (-1)
     virtual void log(const std::string& what) { (void)what; }               // a script went wrong
+    // Asked before a link or a script takes a window elsewhere: true keeps it where it is.
+    virtual bool refuses(const std::string& path) { (void)path; return false; }
 };
 
 class Browser {

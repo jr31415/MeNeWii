@@ -22,6 +22,7 @@ public:
 
     js::Value get(const std::string& name) override;
     void set(const std::string& name, const js::Value& v) override;
+    bool refuses(const std::string& path) override;
     void write_back() override;
     void scroll(int way) override { way_ = way; }
     void log(const std::string& what) override;
@@ -85,6 +86,7 @@ private:
     std::unique_ptr<Layout> spinner_;                            // the console's little dots for waiting
     Play spin_;
     bool to_menu_ = false;                                       // left for the Wii Menu itself
+    std::string back_to_;                                        // the page to go to once a refusal has been read
     int answers_[2] = {2, 1};                                    // funcResult for the pop-up's left and right buttons
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number

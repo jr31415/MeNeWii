@@ -235,7 +235,8 @@ void Browser::pending() {
         else for (auto& f : top_->frames) if (!f->go.empty()) { w = f.get(); break; }
         if (!w) return;
         const std::string to = w->go;
-        load(*w, to);
+        if (host_.refuses(to)) w->go.clear();
+        else load(*w, to);
     }
 }
 

@@ -82,6 +82,7 @@ bool SettingsScreen::open() {
     leaving_ = to_menu_ = false;
     update_ = kNoUpdate;
     country_asked_ = pin_said_ = false;
+    back_to_.clear();
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
@@ -451,6 +452,7 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
                 values_["funcResult"] = js::Value(dialog_.active() ? 1 : 2);
             }
         }
+        if (id == 100) values_["funcResult"] = js::Value(2);      // the erase itself: not done
         // A country has been confirmed: another one than the console's takes settings with it.
         if (id == 83) {
             const View place = Sysconf(s_.nand).bytes("IPL.SADR");
@@ -463,6 +465,16 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     values_[name] = v;
     if (name == "dis_pos") set_picture(false);       // moved at once, to be judged
     if (name == "soundId") { apply_sound_mode(); s_.play("WIPL_SE_OUTPUT_MODE_SELECT"); }
+}
+
+// Nothing here erases the console's memory, so the page that says it is being done is never shown,
+// nor the one after it that says it has been.
+bool SettingsScreen::refuses(const std::string& path) {
+    if (path.find("ormat_index03") == std::string::npos) return false;
+    const size_t folder = path.rfind('/', path.rfind('/') - 1);
+    dialog_.open("This menu cannot format the\nWii System Memory yet.\nNothing has been erased.", s_.files.text(46));
+    back_to_ = path.substr(0, folder) + "/index03.html";
+    return true;
 }
 
 void SettingsScreen::ask_with(const std::string& message, int left, int right, int if_left, int if_right) {
@@ -628,6 +640,10 @@ bool SettingsScreen::step(bool input_on) {
                 pin_window_.leave();
                 if (guarded_ == 78 && !Sysconf(s_.nand).number("IPL.EULA", 0)) open_wiiconnect();
             }
+        } else if (!back_to_.empty()) {              // told that nothing was formatted
+            browser_->open(back_to_);
+            back_to_.clear();
+            turned();
         } else if (update_ == kWarned) {             // accepted: on to "Testing connection"
             update_ = kTesting;
             testing_ = 0;
