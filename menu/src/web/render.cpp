@@ -24,7 +24,9 @@ namespace {
 struct Style {
     // passed on to what is inside
     u32 color = 0;                                    // 0xRRGGBB
-    bool gothic = false, bold = false, visible = true;
+    // Fixed: what a form field asks for. Gothic: what other text gets, which takes only a name the
+    // console knows; the pages' "Wii NTLG Gothic Latin" is none, so their text stays proportional.
+    bool gothic = false, fixed = false, bold = false, visible = true;
     float size = 16, line = -1, indent = 0;           // line: its height in pixels, or < 0 for the font's own
     int align = 0;                                    // 0 left, 1 centre, 2 right
     // of the element alone
@@ -189,6 +191,7 @@ public:
         if (t == "td") s.align = 0;
         if (t == "b" || t == "strong") s.bold = true;
         if (t == "center") s.align = 1;
+        if (e->field()) d["color"] = "#000000";       // a field does not take the colour of the text around it
         // the attributes of old pages
         if (e->has("width")) d["width"] = e->value("width");
         if (e->has("height")) d["height"] = e->value("height");
@@ -241,7 +244,11 @@ public:
                 place(b, s.at_y, s.px_y);
             }
             else if (k == "font-size") { if (length(x, outer.size, v)) s.size = v; }
-            else if (k == "font-family") s.gothic = lx.find("ntlg gothic") != std::string::npos && (lx.find("ntlg pgothic") == std::string::npos || lx.find("ntlg gothic") < lx.find("ntlg pgothic"));
+            else if (k == "font-family") {
+                const size_t g = lx.find("ntlg gothic"), p = lx.find("ntlg pgothic");
+                s.fixed = g != std::string::npos && (p == std::string::npos || g < p);
+                s.gothic = s.fixed && lx.compare(g + 11, 6, " latin") != 0;
+            }
             else if (k == "font-weight") s.bold = lx == "bold" || lx == "bolder" || std::atoi(lx.c_str()) >= 600;
             else if (k == "text-align") s.align = lx == "center" || lx == "middle" ? 1 : lx == "right" ? 2 : 0;
             else if (k == "text-indent") length(x, kWidth, s.indent);
@@ -435,7 +442,9 @@ public:
 
     // A field: white unless its style says otherwise, with what is in it, a password's characters as
     // stars. A line stands in the middle of its field; a text area fills from the top.
-    void input(Element* e, const Style& s, float x, float y, float w, float h, Layer& layer) {
+    void input(Element* e, const Style& own, float x, float y, float w, float h, Layer& layer) {
+        Style s = own;
+        s.gothic = own.fixed;
         if (!s.back) {
             Cmd c;
             c.kind = Cmd::kFill; c.e = e; c.x = std::floor(x); c.y = std::floor(y); c.w = w; c.h = h; c.color = 0xFFFFFFFF;

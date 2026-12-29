@@ -14,6 +14,7 @@ public:
         std::string prompt;                           // shown in grey while it is empty
         int max = 10;                                 // characters it takes
         bool digits = false;                          // a number: the keypad with just the figures
+        bool two_lines = false;                       // the console's box of two lines of smaller letters
     };
 
     explicit Keyboard(Shared& s);
@@ -49,7 +50,11 @@ private:
     std::vector<Button*> shown();                     // the buttons of the view that is up
 
     Shared& s_;
-    std::unique_ptr<Layout> back_, bar_, box_, keys_, pad_;
+    std::unique_ptr<Layout> back_, bar_, one_line_, two_line_, keys_, pad_;
+    Layout* box_ = nullptr;                           // whichever of the two boxes is in use
+    bool two_lines_ = false;
+    float line_width_ = 0;                            // of the typed text's last line...
+    int row_ = 0;                                     // ... and which line that is
     std::vector<Button> tools_, typewriter_, keypad_;
     Phase phase_ = kAway;
     int t_ = 0;                                       // frames in this phase

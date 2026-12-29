@@ -257,16 +257,31 @@ void Browser::step(float ms) {
     pending();
 }
 
+namespace {
+// Whether pointing at e or pressing it comes to anything.
+bool answers(Element* e) {
+    if (e->field()) return true;
+    for (; e; e = e->parent)
+        if ((e->tag == "a" && e->has("href")) || e->has("onclick") || e->has("onmousedown") || e->has("onmouseover")) return true;
+    return false;
+}
+}  // namespace
+
 Element* Browser::under(float x, float y, Window*& in) {
     in = nullptr;
     if (!top_ || x < 0 || x >= kWidth || y < 0 || y >= kHeight) return nullptr;
     in = top_.get();
     for (auto& f : top_->frames) if (y >= f->y && y < f->y + f->h) in = f.get();
+    // The topmost thing that does something. The console's pages lay empty table cells over their
+    // arrows and still count on the arrows being pressed.
+    Element* top = nullptr;
     for (size_t i = in->hits.size(); i-- > 0;) {
         const Hit& h = in->hits[i];
-        if (x >= h.x && x < h.x + h.w && y - in->y >= h.y && y - in->y < h.y + h.h) return h.e;
+        if (x < h.x || x >= h.x + h.w || y - in->y < h.y || y - in->y >= h.y + h.h) continue;
+        if (answers(h.e)) return h.e;
+        if (!top) top = h.e;
     }
-    return nullptr;
+    return top;
 }
 
 // The handlers of an element and of everything around it.

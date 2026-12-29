@@ -12,7 +12,8 @@ public:
     bool load();                                      // false: the console's files lack something
     void open(const std::string& message, const std::string& left, const std::string& right);
     void open(const std::string& message, const std::string& button);     // one button: chosen() is then 1
-    void notice(const std::string& message);
+    // Without a time the notice stays; with one it chimes, and leaves by itself after that many frames.
+    void notice(const std::string& message, int frames = 0);
     void drop() { phase_ = kAway; }                   // gone at once
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
     bool step(bool input);                            // one frame; true once it has gone again
@@ -20,7 +21,7 @@ public:
     void draw();
 
 private:
-    enum Phase { kAway, kComing, kUp, kPressed, kGoing, kNotice };
+    enum Phase { kAway, kComing, kUp, kPressed, kGoing, kNotice, kFading };
 
     // A window with buttons: with two of them, or with one, which the file has where the right one goes.
     struct Window {
@@ -35,7 +36,8 @@ private:
     Window* w_ = nullptr;                             // the one that is up
     int first_ = 0;                                   // its first button: 1 where there is only the right one
     std::unique_ptr<Layout> plain_;                   // the window without buttons
-    const Anim* plain_in_ = nullptr;
+    const Anim *plain_in_ = nullptr, *plain_out_ = nullptr;
+    int left_ = 0;                                    // frames a timed notice still stays
     Play window_, button_[2];
     Phase phase_ = kAway;
     int chosen_ = -1;

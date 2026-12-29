@@ -4,6 +4,7 @@
 #pragma once
 #include "dialog.h"
 #include "keyboard.h"
+#include "parental.h"
 #include "sysconf.h"
 #include "web/browser.h"
 
@@ -26,8 +27,11 @@ public:
 private:
     bool start_page(std::string& archive, std::string& page);
     void read_console();
+    void read_parental();
     std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
     void save();                                      // writes those to the file
+    void save_parental();                             // writes Parental Controls, if they may be kept
+    void set_parental(const std::string& name, const js::Value& v);      // what a page sets of them
     void set_clock();                                 // writes the date or time a page has set
     void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
     void reshape();                                   // one frame of changing the TV's shape
@@ -68,6 +72,9 @@ private:
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
     std::string pin_;                                            // a new PIN, until it has been entered again
+    Parental parental_, console_parental_;                       // as the pages have them, and as the console does
+    std::map<std::string, int> page_kept_;                       // what a page asked to have back on Cancel
+    int board_ = -1;                                             // whose ratings these pages show; -1: the console's own
 };
 
 }  // namespace mnw

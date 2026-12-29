@@ -41,7 +41,9 @@ bool Keyboard::load() {
         auto make = [&](const char* name) { return std::unique_ptr<Layout>(new Layout(a, name, s_.files.fonts)); };
         back_ = make("fs_vk_bg_a");
         bar_ = make("fs_vk_toolbar_a");
-        box_ = make("fs_vk_textbox_b");
+        one_line_ = make("fs_vk_textbox_b");
+        two_line_ = make("fs_vk_textbox_a");
+        box_ = one_line_.get();
         pad_ = make("fs_vk_cellphone_a");
         keys_ = make("fs_vk_ascii_keytop_a");
         for (const char* n : {"N_KeyChange_USEU", "N_KeyChange_JP", "N_VK_grid", "N_modeSelect_all", "N_modeSelect_kr", "P_key_41", "P_key_42", "P_key_43", "P_key_LF",
@@ -49,8 +51,11 @@ bool Keyboard::load() {
             if (Pane* p = keys_->pane(n)) p->show(false);
         for (const char* n : {"N_CP_onlyEU", "N_CP_onlyJP", "N_CP_LF_all", "W_CPkey_09", "W_CPkey_11", "P_CPkey_dakuten"})
             if (Pane* p = pad_->pane(n)) p->show(false);
-        for (const char* n : {"N_KOR", "N_CHN", "N_separateBarAll"})
-            if (Pane* p = box_->pane(n)) p->show(false);
+        for (const char* n : {"N_KOR", "N_CHN", "N_separateBarAll"}) {
+            if (Pane* p = one_line_->pane(n)) p->show(false);
+            if (Pane* p = two_line_->pane(n)) p->show(false);
+        }
+        if (Pane* p = two_line_->pane("N_txt_scrl")) p->show(false);            // nothing here is long enough to scroll
         // The console has the typed line a pixel further up and along than the file does.
         if (Pane* p = box_->pane("T_2l_TextBox")) { p->srt[Pane::X] += 1 / s_.proj.kx; p->srt[Pane::Y] += 1; }
         bar_->set_text("T_BT_cancel", s_.files.text(37));
@@ -103,6 +108,8 @@ void Keyboard::light(Button& b, bool on) {
 
 void Keyboard::open(const Field& f) {
     if (!load()) return;
+    two_lines_ = f.two_lines;
+    box_ = (two_lines_ ? two_line_ : one_line_).get();
     line_ = utf8_chars(f.text);
     max_ = f.max;
     digits_ = f.digits;
@@ -172,13 +179,29 @@ void Keyboard::letters() {
 }
 
 void Keyboard::show_text() {
-    std::string s;
+    std::string s, line;
+    row_ = 0;
+    line_width_ = 0;
     for (size_t i = 0; i < line_.size(); i++) {
         if (tap_key_ >= 0 && i + 1 == line_.size()) break;          // the letter under way is drawn in its own colour
+        std::string longer = line;
+        put_utf8(longer, line_[i]);
+        box_->set_text("T_2l_TextBox", longer);
+        if (two_lines_ && !line.empty() && box_->text_width("T_2l_TextBox") > box_->at("T_2l_TextBox").srt[Pane::W]) {
+            s += '\n';
+            row_++;
+            longer.clear();
+            put_utf8(longer, line_[i]);
+        }
         put_utf8(s, line_[i]);
+        line = longer;
     }
+    box_->set_text("T_2l_TextBox", line);
+    line_width_ = box_->text_width("T_2l_TextBox");
     box_->set_text("T_2l_TextBox", s);
-    if (Pane* p = box_->pane("N_Title_text_ALL")) { p->show(line_.empty()); p->alpha(255); }
+    Pane* prompt = box_->pane("N_Title_text_ALL");
+    if (!prompt) prompt = box_->pane("T_title_text");
+    if (prompt) { prompt->show(line_.empty()); prompt->alpha(255); }
 }
 
 void Keyboard::commit() {
@@ -385,7 +408,8 @@ void Keyboard::draw() {
 
     // After the text: the keypad's letter under way, in red, and the cursor.
     const Pane& line = box_->at("T_2l_TextBox");
-    const float width = box_->text_width("T_2l_TextBox");
+    const float width = line_width_;
+    const float down_to = row_ * line.fh;             // the line being typed is this far down
     const Mtx w = box_->world("T_2l_TextBox", s_.proj, at);
     float end = -line.srt[Pane::W] / 2 + width;
     if (tap_key_ >= 0 && !line_.empty()) {
@@ -398,13 +422,15 @@ void Keyboard::draw() {
             for (int i = 0; i < 4; i++) kept[i] = m->col[8 + i];
             m->col[8] = 200; m->col[9] = 30; m->col[10] = 30;
         }
-        box_->draw_only("T_2l_TextBox", s_.proj, at * Mtx::translate(width, 0), a);
+        box_->draw_only("T_2l_TextBox", s_.proj, at * Mtx::translate(width, -down_to), a);
         if (m) for (int i = 0; i < 4; i++) m->col[8 + i] = kept[i];
         show_text();
         end += one;
     }
-    const float x = s_.proj.cx + (w.m[0][0] * (end - 2) + w.m[0][3]) * s_.proj.kx, y = s_.proj.cy - w.m[1][3] * s_.proj.ky;
-    gfx::fill(x, y - 27, 4 * s_.proj.adjust(), 53, rgba(255, 0, 0, (int)(kBlink[blink_ % 45] * a)));
+    // The box of two lines writes from its top, the other in its middle.
+    const float high = two_lines_ ? line.fh * 0.93f : 53, lower = two_lines_ ? down_to - (line.srt[Pane::H] - line.fh) / 2 : 0;
+    const float x = s_.proj.cx + (w.m[0][0] * (end - 2) + w.m[0][3]) * s_.proj.kx, y = s_.proj.cy - (w.m[1][3] - lower) * s_.proj.ky;
+    gfx::fill(x, y - (two_lines_ ? high / 2 : 27), 4 * s_.proj.adjust(), high, rgba(255, 0, 0, (int)(kBlink[blink_ % 45] * a)));
 }
 
 }  // namespace mnw

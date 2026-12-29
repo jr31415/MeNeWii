@@ -33,6 +33,7 @@ bool Dialog::load() {
         for (const char* n : {"Wait_00", "N_Prog"})                 // nothing is being waited for
             if (Pane* p = plain_->pane(n)) p->show(false);
         plain_in_ = plain_->anim("my_DialogWindow_a0_DialogIn");
+        plain_out_ = plain_->anim("my_DialogWindow_a0_DialogOut");
     } catch (const Error&) { plain_.reset(); }
     return plain_ && plain_in_ && two_.in && two_.out && one_.in && one_.out;
 }
@@ -62,10 +63,13 @@ void Dialog::open(const std::string& message, const std::string& button) {
     open(one_, message);
 }
 
-void Dialog::notice(const std::string& message) {
+void Dialog::notice(const std::string& message, int frames) {
     if (!load()) return;
     plain_->set_text("T_Dialog", message);
     phase_ = kNotice;
+    chosen_ = -1;
+    left_ = frames;
+    if (frames) s_.play("WIPL_SE_INFO_WINDOW");
     window_.once(plain_in_);
 }
 
@@ -73,6 +77,13 @@ bool Dialog::step(bool input) {
     if (phase_ == kAway) return false;
     window_.next();
     for (Play& p : button_) p.next();
+    if (phase_ == kNotice && left_ && !--left_) {
+        window_.once(plain_out_);
+        phase_ = kFading;
+    } else if (phase_ == kFading && window_.done()) {
+        phase_ = kAway;
+        return true;
+    }
     if (phase_ == kComing && window_.done()) phase_ = kUp;
     else if (phase_ == kPressed && button_[chosen_].at >= button_[chosen_].to) {     // with the flash's last frame
         window_.once(w_->out);
@@ -103,7 +114,7 @@ bool Dialog::step(bool input) {
 void Dialog::draw() {
     if (phase_ == kAway) return;
     window_.apply();                                  // first: the buttons' own go on top of its hold on them
-    if (phase_ == kNotice) { plain_->draw(s_.proj); return; }
+    if (phase_ == kNotice || phase_ == kFading) { plain_->draw(s_.proj); return; }
     for (const Play& p : button_) p.apply();
     w_->lyt->draw(s_.proj);
 }

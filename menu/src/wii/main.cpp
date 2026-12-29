@@ -98,6 +98,22 @@ bool save_settings(const std::map<std::string, Bytes>& changes) {
     return CONF_SaveChanges() >= 0;
 }
 
+// Writes over a file of the console's, which must have the size the new contents have.
+bool save_file(const std::string& path, const Bytes& data) {
+    static char name[ISFS_MAXPATH] __attribute__((aligned(32)));
+    static fstats st __attribute__((aligned(32)));
+    if (path.size() >= ISFS_MAXPATH || data.empty()) return false;
+    std::strcpy(name, path.c_str());
+    u8* copy = (u8*)memalign(32, (data.size() + 31) & ~31u);
+    if (!copy) return false;
+    std::memcpy(copy, data.data(), data.size());
+    const s32 fd = ISFS_Open(name, ISFS_OPEN_RW);
+    const bool ok = fd >= 0 && ISFS_GetFileStats(fd, &st) >= 0 && st.file_length == data.size() && ISFS_Write(fd, copy, data.size()) == (s32)data.size();
+    if (fd >= 0) ISFS_Close(fd);
+    std::free(copy);
+    return ok;
+}
+
 // One piece of work at a time beside the picture: reading what a channel shows when it is opened.
 lwp_t worker = LWP_THREAD_NULL;
 std::function<void()> job;
@@ -226,6 +242,7 @@ Chosen run() {
     sh.proj.wide = wide;
     sh.background = background;
     sh.save_settings = save_settings;
+    sh.save_file = save_file;
     sh.set_picture = gfx::gx_set_picture;
     sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;

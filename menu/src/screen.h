@@ -37,6 +37,8 @@ struct Shared {
     // Puts new values into the console's settings file: settings the file has, each in its own size.
     // False: not saved. Empty where there is nothing to save to.
     std::function<bool(const std::map<std::string, Bytes>&)> save_settings{};
+    // Writes over another file of the console's, of the same size. False: not saved.
+    std::function<bool(const std::string& path, const Bytes& data)> save_file{};
     // The picture on the TV: its shape, and how far it is moved sideways (as IPL.DH has it). Empty
     // where there is no TV.
     std::function<void(bool wide, int offset)> set_picture{};

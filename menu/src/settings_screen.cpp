@@ -24,6 +24,8 @@ constexpr int kNotice = 1, kDarken = 183, kDark = kDarken + 20, kBrighten = kDar
 // The sensitivity page: what the remote's camera sees, in a box, once its pop-up has gone. The lights
 // blink, and after A the box stays a moment. Frames; the box in pixels of a 4:3 picture.
 constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kViewStays = 30;
+// The notice that a secret answer is too short leaves by itself.
+constexpr int kShortNotice = 208;
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
@@ -80,6 +82,7 @@ bool SettingsScreen::open() {
     turn_ = -1;
     hold_ = way_ = 0;
     asked_ = se_ = 0;
+    page_kept_.clear();
     holding_ = -1;
     reshape_ = -1;
     camera_ = done_ = -1;
@@ -96,6 +99,8 @@ bool SettingsScreen::open() {
             pgothic_.reset(new Font(font, 1));
         }
         if (!now_) { now_ = gfx::tex_page(web::kWidth, web::kHeight); before_ = gfx::tex_page(web::kWidth, web::kHeight); }
+        // The ratings are those of the pages' region; a European console keeps the ones it has.
+        board_ = archive.compare(0, 8, "html/us2") == 0 ? 1 : archive.compare(0, 8, "html/jp2") == 0 ? 0 : -1;
         read_console();
         const Arc pages = pages_;
         browser_.reset(new web::Browser(
@@ -149,6 +154,38 @@ void SettingsScreen::read_console() {
     values_["language"] = js::Value(s_.set.language);                    // as the menu runs, saved or not
     if (s_.set.sensor_bar >= 0) values_["sensorBar"] = js::Value(s_.set.sensor_bar);
     saved_ = values_;
+    read_parental();
+}
+
+void SettingsScreen::read_parental() {
+    parental_.load(Sysconf(s_.nand));
+    console_parental_ = parental_;
+    if (board_ >= 0) parental_.board = (u8)board_;
+    page_kept_.clear();
+}
+
+void SettingsScreen::save_parental() {
+    if (!parental_.complete()) return;
+    const std::map<std::string, Bytes> c = parental_.changes(Sysconf(s_.nand));
+    if (!c.empty() && !(s_.save_settings && s_.save_settings(c))) { log("Parental Controls were not saved"); return; }
+    // The messages' permission is in the network's file.
+    auto held = [](const Parental& p) { return p.on && (p.restrict & 2); };
+    Bytes file;
+    if (held(parental_) != held(console_parental_) && s_.nand.read(kNetworkFile, file) && parental_.network(file) &&
+        !(s_.save_file && s_.save_file(kNetworkFile, file)))
+        log("the network settings were not saved");
+    console_parental_ = parental_;
+}
+
+void SettingsScreen::set_parental(const std::string& name, const js::Value& v) {
+    const int n = (int)v.number();
+    if (name == "pare_flag") parental_.on = n != 0;
+    else if (name == "rate") { if (n >= 0 && n <= 0xFF) parental_.rating = (u8)n; }       // 0x100: as it is
+    else if (name == "secQ") { if (n >= 0 && n <= 5) parental_.question = (u8)n; }
+    else if (name == "rateSave") page_kept_["rate"] = parental_.rating;
+    else if (name == "secQSave") page_kept_["secQ"] = parental_.question;
+    // One bit of them at a time: with 0x80 it is lifted, without it is set.
+    else if (name == "restrictions") parental_.restrict = (u8)(n & 0x80 ? parental_.restrict & ~n : parental_.restrict | (n & 0x0F));
 }
 
 // What the pages now say that the console's file does not: the file's settings, with their new bytes.
@@ -274,7 +311,7 @@ void SettingsScreen::ask() {
     if (!browser_->field(value, most)) return;
     for (const Field& f : kFields)
         if (f.id == id) {
-            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits});
+            keyboard_.open({value, s_.files.text(f.prompt), most > 0 ? most : f.most, f.digits, f.id == 18 || f.id == 19});   // the secret answer
             editing_ = id;
         }
 }
@@ -295,7 +332,24 @@ void SettingsScreen::take(int what) {
         pin_ = typed_[15];
         if (pin_.size() != 4) result = 0;
         break;
-    case 11: result = typed_[16] == pin_ ? 1 : 2; break;
+    case 11:
+        result = typed_[16] == pin_ ? 1 : 2;
+        if (result == 1) parental_.pin = pin_;
+        break;
+    case 12: result = typed_[17] == parental_.pin ? 1 : 2; break;
+    case 13: {                                        // the secret answer
+        const std::string answer = typed_.count(18) ? typed_[18] : parental_.answer;
+        if (Parental::letters(answer) < Parental::kAnswerLeast) {
+            dialog_.notice(s_.files.text(443), kShortNotice);
+            result = 0;
+            break;
+        }
+        parental_.answer = answer;
+        page_kept_.erase("secQ");
+        break;
+    }
+    case 14: result = typed_[19] == parental_.answer ? 1 : 2; break;
+    case 15: result = 2; break;                       // the master key: not worked out here
     }
     values_["funcResult"] = js::Value(result);
 }
@@ -305,6 +359,14 @@ js::Value SettingsScreen::get(const std::string& name) {
         const Clock& c = s_.clock;
         return js::Value(name == "year" ? c.year - 2000 : name == "month" ? c.month : name == "date" ? c.day : name == "hour" ? c.hour : c.minute);
     }
+    // Parental Controls. "rateSave" and "secQSave" are what Cancel goes back to.
+    if (name == "pare_flag") return js::Value(parental_.on ? 1 : 0);
+    if (name == "rate") return js::Value((int)parental_.rating);
+    if (name == "secQ") return js::Value((int)parental_.question);
+    if (name == "secA") return js::Value(parental_.answer);
+    if (name == "restrictions") return js::Value((int)parental_.restrict);
+    if (name == "rateSave") return js::Value(page_kept_.count("rate") ? page_kept_["rate"] : (int)console_parental_.rating);
+    if (name == "secQSave") return js::Value(page_kept_.count("secQ") ? page_kept_["secQ"] : (int)console_parental_.question);
     // "languageSave": what was last confirmed, which Back goes back to.
     const bool kept = ends_with(name, "Save");
     const std::map<std::string, js::Value>& from = kept ? saved_ : values_;
@@ -319,6 +381,9 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         if (se_ == 4) {                                                          // Back: what was picked but not confirmed
             for (const char* k : kKept) values_[k] = saved_[k];
             set_picture(false);
+            if (page_kept_.count("rate")) parental_.rating = (u8)page_kept_["rate"];
+            if (page_kept_.count("secQ")) parental_.question = (u8)page_kept_["secQ"];
+            page_kept_.clear();
         }
         return;
     }
@@ -326,6 +391,9 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (of_clock(name)) { clock_set_[name] = (int)v.number(); return; }
     if (name == "formID") { asked_ = (int)v.number(); return; }
     if (name == "setstring") { take((int)v.number()); return; }
+    for (const char* p : {"pare_flag", "rate", "rateSave", "secQ", "secQSave", "restrictions"})
+        if (name == p) { set_parental(name, v); return; }
+    if (name == "flush") { write_back(); return; }
     // The Sensitivity page: its message, then the camera view, while the page waits for funcResult.
     if (name == "pageID" && v.number() == 30) {
         values_["funcResult"] = js::Value(0);
@@ -337,6 +405,18 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         // The Sound page does without the music, so that its test sounds are heard.
         const int id = (int)v.number();
         Sounds* a = s_.sounds;
+        // Parental Controls: keep them, clear them, read them afresh, take back the other restrictions.
+        if (id == 21) save_parental();
+        if (id == 22) {
+            parental_.on = false;
+            parental_.pin.clear();
+            parental_.answer.clear();
+            parental_.rating = 20;
+            parental_.question = parental_.restrict = 0;
+            save_parental();
+        }
+        if (id == 23) read_parental();
+        if (id == 25) parental_.restrict = console_parental_.restrict;
         if (id == 82 && a && music_) { a->stop(music_, 20); music_ = 0; }
         if (id == 81 && a && !music_) music_ = a->play("WIPL_BGM_MENU");
         if (id == 81) { values_["soundId"] = saved_["soundId"]; apply_sound_mode(); }
@@ -355,6 +435,8 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
 void SettingsScreen::write_back() {
     if (get("dis_wide").number() != get("dis_wideSave").number()) reshape_ = 0;
     saved_ = values_;
+    page_kept_.clear();
+    save_parental();
     s_.set.mono = get("soundId").number() == 0;
     s_.set.sensor_bar = (int)get("sensorBar").number();
     s_.set.language = (int)get("language").number();
@@ -436,7 +518,7 @@ bool SettingsScreen::step(bool input_on) {
         browser_->set_field(typed_[editing_]);
     }
     // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
-    if (asking && dialog_.step(input_on) && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
+    if (asking && dialog_.step(input_on) && dialog_.chosen() >= 0 && camera_ < 0) values_["funcResult"] = js::Value(dialog_.chosen() == 1 ? 1 : 2);
     if (input_on && !asking) camera();
     if (reshape_ >= 0) reshape();
     else if (turn_ >= 0) {
