@@ -6,6 +6,8 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 
 ## State
 
+**Data Management is for looking, not changing.** Copying, moving and erasing save data (Wii and GameCube), and copying and moving channels, say to use the regular Wii Menu: copying did not work on a console. Erasing a channel only takes it off this menu. What the rows below say about those actions describes code that is there but switched off (`DataScreen::elsewhere`).
+
 | Works | Missing |
 |---|---|
 | Health and safety notice (checked in 4:3 only) | Updating the system from a disc |

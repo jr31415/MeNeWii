@@ -88,6 +88,7 @@ private:
     void step_window(bool input);
     void open_window(int box);
     void close_window();
+    const char* elsewhere(Act act) const;             // what to say of one that is not done here; else null
     void press(Act act);                              // one of the window's three buttons
     void step_act(bool input);
     void start_work();

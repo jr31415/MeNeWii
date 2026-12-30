@@ -67,38 +67,10 @@ void open_nand() {
            access == 0xFFFFFFFF ? "yes" : "NO", files_done, identity_done, user_done);
 }
 
-// Tries each thing the console does for a copy to the SD card, and says in the log what it answered.
-void self_test(Nand& nand) {
-    static u64 title ATTRIBUTE_ALIGN(32);
-    const s32 t = ES_GetTitleID(&title);
-    report("test: running as %08x%08x (%d)", (unsigned)(title >> 32), (unsigned)title, (int)t);
-    u32 id = 0;
-    static u8 cert[0x180];
-    report("test: device id %s, device certificate %s", wii_device_id(id) ? "ok" : "FAILED", wii_device_cert(cert) ? "ok" : "FAILED");
-    const u8 iv[16] = {};
-    Bytes block(16, 0);
-    report("test: card encryption %s", wii_card_encrypt(iv, block) ? "ok" : "FAILED");
-    const u8 hash[20] = {};
-    u8 signature[60];
-    report("test: signing %s", wii_sign(hash, signature, cert) ? "ok" : "FAILED");
-    ES_GetTitleID(&title);
-    report("test: now running as %08x%08x", (unsigned)(title >> 32), (unsigned)title);
-    report("test: menu's card values %s", card_values(nand) ? "found" : "NOT FOUND");
+// Says in the log how the console has its remotes set.
+void note_settings(Nand& nand) {
     const Sysconf settings(nand);
-    report("test: remotes' rumble setting %d, speaker volume %d", (int)settings.number("BT.MOT", 1), (int)settings.number("BT.SPKV", 0x58));
-    // Somebody else's save folder, closed to all but its owner.
-    const std::vector<std::string> games = nand.list("/title/00010000");
-    int open = 0, saves = 0;
-    for (const std::string& g : games) {
-        const std::string data = "/title/00010000/" + g + "/data";
-        u32 size = 0;
-        if (nand.size(data + "/banner.bin", size)) saves++;
-        if (!nand.list(data).empty()) open++;
-    }
-    report("test: %u game folders, %d save folders readable, %d banners", (unsigned)games.size(), open, saves);
-    const s32 fd = ISFS_Open("/shared2/sys/net/02/config.dat", ISFS_OPEN_RW);
-    report("test: network settings open for writing: %d", (int)fd);
-    if (fd >= 0) ISFS_Close(fd);
+    report("remotes: rumble setting %d, speaker volume %d", (int)settings.number("BT.MOT", 1), (int)settings.number("BT.SPKV", 0x58));
 }
 
 // Each channel's picture file, put on the card once, so a picture that comes out wrong on a console can
@@ -595,7 +567,7 @@ Chosen run() {
     lwp_t thread;
     LWP_CreateThread(&thread, [](void* p) -> void* {
         Loader& j = *(Loader*)p;
-        try { j.menu.load(); self_test(j.nand); keep_banners(j.nand, j.sd, Sysconf(j.nand).number("IPL.LNG", 1)); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        try { j.menu.load(); note_settings(j.nand); keep_banners(j.nand, j.sd, Sysconf(j.nand).number("IPL.LNG", 1)); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
         j.done = true;
         return nullptr;
     }, &loader, nullptr, 256 * 1024, 40);

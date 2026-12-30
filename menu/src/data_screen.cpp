@@ -310,10 +310,19 @@ void DataScreen::say(u32 message) {
     run(said_p_, said_);
 }
 
+// Copying, moving and erasing save data are left to the Wii Menu, as are copying and moving channels:
+// they have not worked on a console. (Erasing a channel only takes it off this menu.)
+const char* DataScreen::elsewhere(Act act) const {
+    if (kind_ != kChannels) return "To manage save data, please\ngo to the regular Wii Menu.";
+    if (act != kActErase) return "To copy or move channels,\nplease go to the regular\nWii Menu.";
+    return nullptr;
+}
+
 void DataScreen::press(Act act) {
     act_ = act;
     check_.reset();
     state_ = kPress;
+    if (elsewhere(act)) return;
     if (act == kActErase && (tab_ == kWiiTab || kind_ == kGameCube)) return;
     // What stands in the way is looked into while the button flashes.
     const Save& v = saves_[boxes_[open_].save];
@@ -495,8 +504,8 @@ void DataScreen::step_act(bool input) {
     case kPress:
         if (!finished(btn_flash_p_[act_]) || (check_ && !check_->done)) break;
         run(buttons_p_, buttons_out_);
-        if (check_ && check_->note) {
-            win_.set_text("T_Message_00", s_.files.text(check_->note));
+        if (elsewhere(act_) || (check_ && check_->note)) {
+            win_.set_text("T_Message_00", elsewhere(act_) ? std::string(elsewhere(act_)) : s_.files.text(check_->note));
             bar_word_ = kMsgOk;
             bar_ = kBlink;
             state_ = kNote;
