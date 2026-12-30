@@ -31,6 +31,8 @@ std::string content_path(Nand& n, const std::string& title_dir, u32 index);
 bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found);
 
 std::vector<Channel> find_channels(Nand& n, int language);
+// The games, channels and saves there are (types 00010000, 1, 4, 6 and 7), in the order the menu has them.
+std::vector<u64> user_titles(Nand& n);
 // Titles whose code starts with a mark instead of a letter or digit are nothing but data.
 bool data_only_title(u64 id);
 // The channels Data Management lists (the ones the user added), by type of title and then as the memory

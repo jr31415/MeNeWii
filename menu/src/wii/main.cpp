@@ -74,6 +74,19 @@ struct IsfsNand : Nand {
         ISFS_Close(fd);
         return ok;
     }
+    std::vector<std::uint64_t> titles() override {
+        std::vector<std::uint64_t> v;
+        u32* num = (u32*)memalign(32, 32);
+        *num = 0;
+        if (ES_GetNumTitles(num) >= 0 && *num) {
+            const u32 n = *num;
+            u64* ids = (u64*)memalign(32, (n * sizeof(u64) + 31) & ~31);
+            if (ids && ES_GetTitles(ids, n) >= 0) v.assign(ids, ids + n);
+            std::free(ids);
+        }
+        std::free(num);
+        return v;
+    }
     std::vector<std::string> list(const std::string& p) override {
         Hold hold(lock);
         std::vector<std::string> v;
@@ -156,6 +169,11 @@ bool remove_file(const std::string& path) {
     if (path.size() >= ISFS_MAXPATH) return false;
     std::strcpy(name, path.c_str());
     return ISFS_Delete(name) >= 0;
+}
+
+// A title or its program files removed by the console's title manager, as the Wii Menu has it done.
+bool es_delete(std::uint64_t title, bool contents_only) {
+    return (contents_only ? ES_DeleteTitleContent(title) : ES_DeleteTitle(title)) >= 0;
 }
 
 // Writes into a file of the console's, within its size.
@@ -376,6 +394,7 @@ Chosen run() {
     sh.universal_time = universal_time;
     sh.make_file = make_file;
     sh.remove_file = remove_file;
+    sh.es_delete = es_delete;
     sh.mac_address = wii_mac_address;
     sh.look_for_lan = wii_look_for_lan;
     sh.lan_address = wii_lan_address;

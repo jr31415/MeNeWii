@@ -237,7 +237,12 @@ OptionsScreen::Choice OptionsScreen::step() {
             since_ = t_;
             state_ = kDataGone;
         }
-        if (front_->take_blink()) blink_ = 3;
+        switch (front_->take_bar()) {
+        case DataScreen::kBlink: blink_ = 3; break;
+        case DataScreen::kHide: start(alpha_p_, alpha_out_); break;
+        case DataScreen::kShow: start(alpha_p_, alpha_in_); bar_on_ = false; break;
+        case DataScreen::kKeep: break;
+        }
         break;
     }
 

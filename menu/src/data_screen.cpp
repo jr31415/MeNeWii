@@ -2,12 +2,16 @@
 
 #include <algorithm>
 
+#include "erase.h"
+
 namespace mnw {
 
 namespace {
 // The menu's messages.
 constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 189, kMsgBlank = 242,
-              kMsgNoCard = 289, kMsgWii = 317, kMsgSdCard = 318;
+              kMsgNoCard = 289, kMsgWii = 317, kMsgSdCard = 318,
+              kMsgEraseAsk = 247, kMsgErased = 248, kMsgErasing = 251, kMsgEraseFailed = 229, kMsgYes = 321, kMsgNo = 322;
+constexpr float kWordsAt = 20;                        // the frame of the changing over at which the new words go in
 constexpr int kZoom = 12;                             // frames the window takes to reach the middle
 constexpr float kEdge = 244;                          // name tags stay this side of the picture's edges
 
@@ -33,7 +37,7 @@ DataScreen::DataScreen(Shared& s, Kind kind)
     : s_(s), kind_(kind),
       base_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "it_ObjChannelEdit_a" : "it_ObjCubeEdit_a", s.files.fonts),
       win_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "mn_ChannelDetail_a" : "081210_sys4_mn_DataDetail_a", s.files.fonts),
-      balloons_(s) {
+      balloons_(s), ask_(s) {
     const bool channels = kind == kChannels;
     const std::string of_base = channels ? "it_ObjChannelEdit_a_" : "it_ObjCubeEdit_a_";
     const std::string of_box = channels ? "it_ObjChannelEdit_b_SaveData" : "it_ObjCubeEdit_b_SaveData";
@@ -75,6 +79,12 @@ DataScreen::DataScreen(Shared& s, Kind kind)
         btn_flash_[i] = win(b + "Flash", "G_" + b + "Flash");
     }
 
+    buttons_out_ = win("SelectOut", "G_Select");
+    said_ = win("SeenOutYes", "G_Mask");
+    said_out_ = win("SeenOutYesOk", "G_Mask");
+    wait_ = win("Wait", "G_Wait");
+    if (channels) cover_in_ = win("CoverAlphaIn", "G_Cover");
+
     base_.set_text("T_SelectWii_00", s.files.text(kMsgWii));
     base_.set_text("T_SelectWii_01", s.files.text(kMsgWii));
     base_.set_text("T_SelectSd_00", s.files.text(kMsgSdCard));
@@ -115,7 +125,15 @@ void DataScreen::open() {
     page_ = 0;
     t_ = 0;
     open_ = -1;
-    blink_ = closing_ = message_ = false;
+    bar_ = kKeep;
+    closing_ = message_ = false;
+    free_ = -1;
+    ask_.drop();
+    work_.reset();
+    s_.no_home = false;
+    for (Play* p : {&buttons_p_, &said_p_, &wait_p_, &cover_p_}) *p = Play();
+    win_.at("Mask_00").show(false);
+    win_.at("N_Window").show(false);
     saves_.clear();
     channels_.clear();
     pictures_.reset();
@@ -176,6 +194,130 @@ void DataScreen::read() {
 void DataScreen::take() {
     saves_ = std::move(job_->saves);
     channels_ = std::move(job_->channels);
+}
+
+void DataScreen::say(u32 message) {
+    saying_ = message;
+    run(said_p_, said_);
+}
+
+void DataScreen::start_erase() {
+    const u64 id = saves_[boxes_[open_].save].id;
+    std::shared_ptr<Work> work = std::make_shared<Work>();
+    work_ = work;
+    Shared* s = &s_;
+    const bool channel = kind_ == kChannels;
+    s_.no_home = true;
+    s_.play("WIPL_SE_COPYING");
+    if (Pane* q = win_.pane("N_Wait")) q->show(true);
+    if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
+    say(kMsgErasing);
+    if (channel) s_.channels_changed = true;
+    s_.background([s, work, id, channel] {
+        work->ok = channel ? erase_channel(*s, id) : erase_save(*s, id);
+        work->done = true;
+    });
+    state_ = kErasing;
+}
+
+void DataScreen::clear_window() {
+    for (const char* n : {"T_Title_00", "T_Title_01", "T_Title_02", "T_Title_03", "T_Block_00", "T_Block_02"})
+        if (win_.pane(n)) win_.set_text(n, " ");     // the channel's window has two of each
+    for (const char* n : {"Banner_00", "Banner_01", "BlockLine", "BlockLine01"})
+        if (Pane* q = win_.pane(n)) q->show(false);
+}
+
+void DataScreen::finish_erase() {
+    s_.play("WIPL_SE_COPY_FINISH");
+    wait_p_ = Play();
+    window_picture_.reset();
+    if (Pane* q = win_.pane("N_Wait")) q->show(false);
+    say(work_->ok ? kMsgErased : kMsgEraseFailed);
+    reloaded_ = false;
+    read();                                           // the grid behind, without what has gone
+    state_ = kErased;
+}
+
+void DataScreen::step_erase(bool input) {
+    if (saying_ && said_p_.at >= kWordsAt) {
+        win_.set_text("T_Message_00", s_.files.text(saying_));
+        saying_ = 0;
+    }
+    auto decline = [this] {
+        win_.set_text("T_Message_00", " ");
+        run(buttons_p_, buttons_out_, true);
+        bar_ = kShow;
+        for (int k = 0; k < 3; k++) {
+            btn_on_[k] = false;
+            btn_p_[k] = btn_flash_p_[k] = Play();
+            if (btn_off_[k]) btn_off_[k]->apply((float)(btn_off_[k]->frames - 1));
+            if (btn_flash_[k]) btn_flash_[k]->apply(0);
+        }
+        state_ = kDeclined;
+    };
+    switch (state_) {
+    case kErasePress:
+        if (!finished(btn_flash_p_[2])) break;
+        win_.set_text("T_Message_00", s_.files.text(kMsgEraseAsk));
+        run(buttons_p_, buttons_out_);
+        bar_ = kHide;
+        state_ = kAskComing;
+        break;
+    case kAskComing:
+        if (!finished(buttons_p_)) break;
+        if (!ask_.load()) { decline(); break; }
+        ask_.ask("", s_.files.text(kMsgYes), s_.files.text(kMsgNo), 1);
+        state_ = kAsking;
+        break;
+    case kAsking:
+        if (!ask_.step(input)) break;
+        if (ask_.chosen() == 0) start_erase();
+        else decline();
+        break;
+    case kDeclined:
+        if (finished(buttons_p_)) state_ = kWindow;
+        break;
+    case kErasing:
+        if (!work_->done || !finished(said_p_)) break;
+        if (kind_ == kChannels && work_->ok) {        // a cover comes over the channel's window first
+            clear_window();
+            if (Pane* q = win_.pane(s_.proj.wide ? "Cover_16x9_del" : "Cover_4x3_del")) q->show(true);
+            run(cover_p_, cover_in_);
+            state_ = kClearing;
+        } else {
+            if (work_->ok) clear_window();
+            finish_erase();
+        }
+        break;
+    case kClearing:
+        if (finished(cover_p_)) finish_erase();
+        break;
+    case kErased:
+        if (!reloaded_ && job_->done) {
+            take();
+            if (page_ && page_ * kPerPage >= (int)saves_.size()) page_--;
+            fill_page();
+            reloaded_ = true;
+        }
+        if (reloaded_ && finished(said_p_) && !saying_) {
+            run(said_p_, said_out_);
+            bar_ = kShow;
+            state_ = kDone;
+        }
+        break;
+    case kDone:
+        if (!finished(said_p_)) break;
+        win_.at("Mask_00").show(false);
+        win_.at("N_Window").show(false);
+        open_ = -1;
+        window_picture_.reset();
+        free_ = job_->free;
+        s_.no_home = false;
+        state_ = kNormal;
+        break;
+    default:
+        break;
+    }
 }
 
 void DataScreen::run(Play& p, const Anim* a, bool backwards) {
@@ -283,6 +425,13 @@ void DataScreen::open_window(int i) {
     s_.play("WIPL_SE_DECIDE");
     win_.at("Mask_00").show(true);
     win_.at("N_Window").show(true);
+    // As it was before anything was erased from it.
+    if (buttons_out_) buttons_out_->apply(0);
+    if (said_out_) said_out_->apply(0);
+    if (said_) said_->apply(0);
+    win_.set_text("T_Message_00", " ");
+    if (Pane* q = win_.pane("N_Wait")) q->show(false);
+    saying_ = 0;
     if (Pane* q = win_.pane("BaseMove_off")) q->show(s.no_move);
     if (Pane* q = win_.pane("BaseMove_off_00")) q->show(s.no_copy);
     const bool wide = kind_ == kChannels && s_.proj.wide;
@@ -314,14 +463,14 @@ void DataScreen::open_window(int i) {
     Pane& w = win_.at("N_Window");
     w.srt[Pane::X] = from_x_;
     w.srt[Pane::Y] = from_y_;
-    blink_ = true;
+    bar_ = kBlink;
     state_ = kOpening;
 }
 
 void DataScreen::close_window() {
     window_picture_.reset();
     run(win_p_, win_out_);
-    blink_ = true;
+    bar_ = kBlink;
     state_ = kClosing;
 }
 
@@ -338,6 +487,7 @@ void DataScreen::step_window(bool input) {
         if (input && s_.pressed(kA, under)) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
+            if (k == 2) { state_ = kErasePress; break; }      // Move and Copy do nothing yet
         }
     }
 }
@@ -346,7 +496,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     t_++;
     for (Play* p : {&data_p_, &select_p_, &tab_p_[0], &tab_p_[1], &text_p_, &move_p_, &loop_p_, &arrow_p_[0], &arrow_p_[1],
                     &point_p_[0], &point_p_[1], &press_p_[0], &press_p_[1], &win_p_, &btn_p_[0], &btn_p_[1], &btn_p_[2],
-                    &btn_flash_p_[0], &btn_flash_p_[1], &btn_flash_p_[2]})
+                    &btn_flash_p_[0], &btn_flash_p_[1], &btn_flash_p_[2], &buttons_p_, &said_p_, &wait_p_, &cover_p_})
         if (p->on) { p->next(); p->apply(); }
     for (Box& b : boxes_) {
         for (Play* p : {&b.fade, &b.point})
@@ -368,6 +518,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     case kIn:
         if (finished(select_p_) && job_->done) {
             take();
+            free_ = job_->free;
             boxes_in();
             state_ = kBoxesIn;
         }
@@ -383,6 +534,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
         const bool message = tab_ == kSdTab && !s_.card;
         if (!job_->done || !boxes_idle() || (message && !finished(select_p_))) break;
         take();
+        free_ = job_->free;
         if (message) {
             base_.set_text("T_Error_00", s_.files.text(kMsgNoCard));
             base_.at("N_Error").show(true);
@@ -416,6 +568,9 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     case kNormal:
     case kMessage:
     case kLeaving:
+        break;
+    default:
+        step_erase(input);
         break;
     }
 
@@ -526,11 +681,11 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     }
     arrows();
     // "Blocks Open" shows with the memory's own page.
-    const bool count = tab_ == kWiiTab && job_->free >= 0 && (state_ == kNormal || state_ == kOpening || state_ == kWindow || state_ == kClosing || state_ == kScrolling);
+    const bool count = tab_ == kWiiTab && free_ >= 0 && state_ != kComing && state_ != kIn && state_ != kBoxesIn && state_ != kTab && state_ != kMessage && state_ != kMessageGoing && state_ != kLeaving;
     if (count) {
         std::string label = s_.files.text(kMsgBlocksOpen);
         while (!label.empty() && label.back() == ' ') label.pop_back();
-        base_.set_text("T_Capa_00", label + " " + std::to_string(job_->free) + s_.files.text(kMsgBlank));
+        base_.set_text("T_Capa_00", label + " " + std::to_string(free_) + s_.files.text(kMsgBlank));
         base_.at("N_Capa_00").show(true);
         base_.at("T_Capa_00").show(true);
     }
@@ -575,12 +730,16 @@ void DataScreen::draw() {
     for (const char* n : {"N_ArwL", "N_ArwR"}) base_.draw_only(n, s_.proj);
     win_.draw(s_.proj);
     // The window's icon comes once the window has arrived, under the frame that rounds its corners.
-    if (window_picture_ && (state_ == kWindow || (state_ == kOpening && win_p_.at > 15))) {
+    const bool erasing = state_ >= kErasePress && state_ <= kClearing;
+    if (window_picture_ && (state_ == kWindow || erasing || (state_ == kOpening && win_p_.at > 15))) {
         const Mtx m = win_.world(wide ? "N_Atari16x9" : "N_Atari4x3", s_.proj);
         draw_picture(*window_picture_, m.m[0][3], m.m[1][3], 1, wide ? 85.0f : 64.0f, 48);
         gfx::scissor_off();
         win_.draw_only(wide ? "N_Mask16x9" : "N_Mask4x3", s_.proj);
+        if (state_ == kClearing)                      // the cover comes over it
+            win_.draw_only(wide ? "Cover_16x9_del" : "Cover_4x3_del", s_.proj);
     }
+    ask_.draw();
 }
 
 }  // namespace mnw

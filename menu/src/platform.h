@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include <memory>
+#include <vector>
 
 #include "util.h"
 
@@ -13,6 +14,9 @@ struct Nand {
     virtual ~Nand() {}
     virtual bool read(const std::string& path, Bytes& out, u32 off = 0, u32 len = 0xFFFFFFFF) = 0;   // short files give short results
     virtual std::vector<std::string> list(const std::string& path) = 0;
+    // The installed titles as the console's title manager counts them off, which is the order the
+    // menu goes by. Empty: there is none to ask, and the folders are read instead.
+    virtual std::vector<std::uint64_t> titles() { return {}; }
     // What a folder and all in it take up: blocks of 16 KB, and files and folders. False: cannot say.
     virtual bool usage(const std::string&, u32&, u32&) { return false; }
 };

@@ -80,6 +80,7 @@ void Menu::load() {
 // is: the same page of channels, the clock as it was.
 void Menu::reword() {
     language_ = s_.set.language;
+    s_.channels_changed = false;
     s_.files.set_language(language_);
     home_->forget();
     sd_->forget();
@@ -192,7 +193,7 @@ void Menu::step() {
     }
     if (!fade_.len) { fade_.in(20); return; }
     if (home_->active()) { home_step(); return; }
-    if ((s_.down() & kHome) && !switching_ && !fade_.busy()) {
+    if ((s_.down() & kHome) && !switching_ && !fade_.busy() && !s_.no_home) {
         if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
@@ -235,7 +236,7 @@ void Menu::step() {
             if (next_ == kSettings) { if (!settings_->open()) next_ = kOptions; }
             else if (next_ == kSd) { if (!sd_->open()) next_ = kGrid; }
             else {
-                if (s_.set.language != language_) reword();
+                if (s_.set.language != language_ || s_.channels_changed) reword();
                 if (s_.proj.wide != wide_) reshape();
             }
             ready_ = true;
@@ -289,6 +290,7 @@ void Menu::restart() {
     home_->shut();
     sounds->clear();
     const bool card = main->sd_inserted;
+    if (s_.channels_changed) { slots = load_slots(s_); s_.channels_changed = false; }
     main.reset(new MainScreen(s_, slots));
     counted_day_ = 0;
     main->sd_inserted = card;

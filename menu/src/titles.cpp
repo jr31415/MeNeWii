@@ -71,17 +71,27 @@ bool data_only_title(u64 id) {
     return c >= ' ' && c <= '~' && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9');
 }
 
+std::vector<u64> user_titles(Nand& n) {
+    static const u32 kTypes[] = {0x00010000u, 0x00010001u, 0x00010004u, 0x00010006u, 0x00010007u};
+    std::vector<u64> out;
+    for (u64 id : n.titles())
+        for (u32 type : kTypes)
+            if ((u32)(id >> 32) == type) out.push_back(id);
+    if (!out.empty()) return out;
+    for (u32 type : kTypes)
+        for (const std::string& name : n.list(fmt("/title/%08x", (unsigned)type))) {
+            if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+            out.push_back((u64)type << 32 | (u32)std::strtoul(name.c_str(), nullptr, 16));
+        }
+    return out;
+}
+
 std::vector<u64> list_user_channels(Nand& n) {
     std::vector<u64> out;
-    for (u32 type : {0x00010000u, 0x00010001u, 0x00010004u, 0x00010006u, 0x00010007u}) {
-        const std::string dir = fmt("/title/%08x", (unsigned)type);
-        for (const std::string& name : n.list(dir)) {
-            if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
-            const u64 id = (u64)type << 32 | (u32)std::strtoul(name.c_str(), nullptr, 16);
-            if (data_only_title(id)) continue;
-            try { if (installed(n, dir + "/" + name)) out.push_back(id); }
-            catch (const Error&) {}
-        }
+    for (u64 id : user_titles(n)) {
+        if (data_only_title(id)) continue;
+        try { if (installed(n, fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id))) out.push_back(id); }
+        catch (const Error&) {}
     }
     return out;
 }

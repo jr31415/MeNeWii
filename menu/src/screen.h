@@ -79,6 +79,11 @@ struct Shared {
     // Makes a file of the console's, open to all, or gives an existing one new contents; and deletes one.
     std::function<bool(const std::string& path, const Bytes& data)> make_file{};
     std::function<bool(const std::string& path)> remove_file{};
+    // Removes a title, or only its program files, through the console's title manager. False, or
+    // empty: the files are removed one by one instead.
+    std::function<bool(std::uint64_t title, bool contents_only)> es_delete{};
+    bool channels_changed = false;                    // one was erased: the menu's grid is to be made anew
+    bool no_home = false;                             // the HOME Menu stays shut while files are being changed
     // Writes part of one of the console's files; its size stays.
     std::function<bool(const std::string& path, u32 off, const Bytes& data)> patch_file{};
     // Keeps WiiConnect24 from collecting mail while the menu changes the inbox, and lets it go on.

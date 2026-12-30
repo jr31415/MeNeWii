@@ -5,6 +5,7 @@
 #pragma once
 #include <atomic>
 
+#include "dialog.h"
 #include "saves.h"
 #include "screen.h"
 
@@ -20,14 +21,19 @@ public:
     // True once the screen has gone.
     bool step(bool input, bool back, bool flashing);
     bool wants_back() const { return state_ == kNormal || (state_ == kWindow && !closing_) || state_ == kMessage; }
-    bool take_blink() { const bool b = blink_; blink_ = false; return b; }     // the Back button is to go and come again
+    // What the Back button is to do now: go and come again, go, or come.
+    enum Bar { kKeep, kBlink, kHide, kShow };
+    Bar take_bar() { const Bar b = bar_; bar_ = kKeep; return b; }
     void draw();
 
 private:
     static constexpr int kPerPage = 15;
     // The part of a box a pointer takes hold of.
     const char* bound() const { return kind_ == kChannels && s_.proj.wide ? "B_Data_01" : "B_Data_00"; }
-    enum State { kComing, kIn, kBoxesIn, kNormal, kOpening, kWindow, kClosing, kScrolling, kTab, kMessage, kMessageGoing, kLeaving };
+    enum State { kComing, kIn, kBoxesIn, kNormal, kOpening, kWindow, kClosing, kScrolling, kTab, kMessage, kMessageGoing, kLeaving,
+                 // Erasing: the button's flash, the window's buttons going, the question; then the work,
+                 // the window emptying, what it says once done, and its going.
+                 kErasePress, kAskComing, kAsking, kDeclined, kErasing, kClearing, kErased, kDone };
     enum { kWiiTab, kSdTab };
     struct Box {
         std::unique_ptr<Layout> lyt;
@@ -47,6 +53,10 @@ private:
         std::array<std::shared_ptr<Picture>, kPerPage> pictures;     // of the first page
         int free = -1;
     };
+    struct Work {                                     // as does changing them
+        std::atomic<bool> done{false};
+        bool ok = false;
+    };
     struct Pictures {                                 // a later page's icons, read likewise
         std::atomic<bool> done{false};
         std::array<std::shared_ptr<Picture>, kPerPage> at;
@@ -65,6 +75,11 @@ private:
     void step_window(bool input);
     void open_window(int box);
     void close_window();
+    void step_erase(bool input);
+    void start_erase();
+    void clear_window();                              // of what has been erased
+    void say(u32 message);                            // in the window, the words changing over
+    void finish_erase();
     int pages_after() const;
 
     Shared& s_;
@@ -77,6 +92,13 @@ private:
     const Anim *win_in_, *win_out_, *btn_over_[3], *btn_off_[3], *btn_flash_[3];
     Play data_p_, select_p_, tab_p_[2], text_p_, move_p_, arrow_p_[2], point_p_[2], press_p_[2], loop_p_;
     Play win_p_, btn_p_[3], btn_flash_p_[3];
+    const Anim *buttons_out_, *said_, *said_out_, *wait_, *cover_in_ = nullptr;
+    Play buttons_p_, said_p_, wait_p_, cover_p_;
+    Dialog ask_;
+    std::shared_ptr<Work> work_;
+    u32 saying_ = 0;                                  // the message still to be written
+    bool reloaded_ = false;
+    int free_ = -1;                                   // "Blocks Open"
     Tex banner_, broken_banner_, broken_icon_;
     std::shared_ptr<Job> job_;
     std::shared_ptr<Pictures> pictures_;
@@ -87,7 +109,8 @@ private:
     State state_ = kComing;
     int tab_ = kWiiTab, page_ = 0, t_ = 0, open_ = -1;
     bool tab_over_on_[2] = {}, arrow_shown_[2] = {}, arrow_on_[2] = {}, btn_on_[3] = {};
-    bool blink_ = false, closing_ = false, message_ = false;
+    Bar bar_ = kKeep;
+    bool closing_ = false, message_ = false;
     float from_x_ = 0, from_y_ = 0;
 };
 

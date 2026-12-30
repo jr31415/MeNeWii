@@ -29,15 +29,10 @@ bool parse(View d, Save& s) {
 
 std::vector<u64> list_saves(Nand& n) {
     std::vector<u64> out;
-    for (u32 type : {0x00010000u, 0x00010001u, 0x00010004u, 0x00010006u, 0x00010007u}) {
-        const std::string dir = fmt("/title/%08x", (unsigned)type);
-        for (const std::string& name : n.list(dir)) {
-            if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
-            const u64 id = (u64)type << 32 | (u32)std::strtoul(name.c_str(), nullptr, 16);
-            u32 blocks = 0, inodes = 0;
-            // A game or channel has save data once there is something in its data folder.
-            if (data_only_title(id) || (n.usage(dir + "/" + name + "/data", blocks, inodes) && inodes > 1)) out.push_back(id);
-        }
+    for (u64 id : user_titles(n)) {
+        u32 blocks = 0, inodes = 0;
+        // A game or channel has save data once there is something in its data folder.
+        if (data_only_title(id) || (n.usage(title_dir(id) + "/data", blocks, inodes) && inodes > 1)) out.push_back(id);
     }
     return out;
 }
