@@ -90,6 +90,9 @@ bool BoardStore::read(const std::string& path, Letter& out) {
         out.kind = m.r32(0x0C) & 0xFF;                 // above it: whether its sender can be refused
         out.sent = (u32)(m.r64(0x10) / 60750000);     // in ticks of the console's clock
         out.sender = m.str(0x18, 0x100);
+        out.number = m.r64(0x18);
+        out.from = m.r16(0x118);
+        out.no_reply = m.r8(0x11B) != 0;
         const u32 title = m.r32(0x11C), body = m.r32(0x120);
         if (title && title < m.n) out.title = utf16be(m, title, m.n - title);       // 0: there is none
         if (body && body < m.n) out.body = utf16be(m, body, m.n - body);

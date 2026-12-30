@@ -55,6 +55,10 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
     lyt_.reset(new Layout(board, name, s_.files.fonts));
     letter_to_ = to_write && name == "my_LetterL";
     in_ = lyt_->anim(name + "_SelectLetter");
+    if (!to_write && lyt_->pane("ReplyMask")) {
+        veil_ = lyt_->anim_only(name + "_Reply", {"ReplyMask"});
+        unveil_ = lyt_->anim_only(name + "_ReplyBack", {"ReplyMask"});
+    }
     out_ = lyt_->anim(name + "_ExitLetter");
     appear_ = lyt_->anim_only(name + "_Appear", {"N_ArwL_End", "N_ArwR__End"});
     loop_ = lyt_->anim(name + "_Loop", "G_ArwRoop");
@@ -109,6 +113,7 @@ void BoardSheet::reset() {
     at_ = from_ = to_ = 0;
     moving_ = t_ = 0;
     shown_ = true; closing_ = false;
+    veiled_ = quick_ = false;
     puller_ = -1;
     pulled_ = 0;
     over_[0] = over_[1] = false;
@@ -161,8 +166,15 @@ void BoardSheet::written(const std::string& body, float up, bool going) {
     else touch_p_.back(touched_);
 }
 
-void BoardSheet::leave(bool posted) {
+void BoardSheet::veil(bool on) {
+    if (!veil_ || !unveil_) return;
+    veiled_ = true;
+    veil_p_.once(on ? veil_ : unveil_);
+}
+
+void BoardSheet::leave(bool posted, bool quick) {
     closing_ = true;
+    quick_ = quick;
     puller_ = -1;
     t_ = 0;
     leave_ = posted ? letter_to_ && sent_ ? sent_->frames : kSent : kShrink;
@@ -236,7 +248,8 @@ void BoardSheet::scroll(int dir) {
 void BoardSheet::step(bool input) {
     if (!shown_) return;
     t_++;
-    for (Play* p : {&fly_, &appear_p_, &loop_p_, &touch_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1]}) p->next();
+    for (Play* p : {&fly_, &appear_p_, &loop_p_, &touch_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1], &veil_p_}) p->next();
+    if (quick_) { t_++; fly_.next(); }
     blink_++;
     if (closing_ && t_ > (writing_ ? leave_ : kFly)) shown_ = false;
     if (moving_) {
@@ -337,6 +350,10 @@ void BoardSheet::draw() {
     for (int i = 0; i < 2; i++) { focus_[i].apply(); press_p_[i].apply(); }
     for (int i = 0; i < 2; i++) lyt_->at(kArrow[i]).show(arrow_there(i));
     lyt_->draw_only("N_TopBtn", p);
+    if (veiled_) {
+        veil_p_.apply();
+        lyt_->draw_only("ReplyMask", p);
+    }
 }
 
 }  // namespace mnw

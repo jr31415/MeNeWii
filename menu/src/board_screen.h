@@ -30,7 +30,9 @@ private:
                 // A letter: the line is tried, the sheet comes, who it is for is picked, and it is sent
                 kTrying, kToLetter, kChoose, kToFriend, kFromChoose, kSending,
                 // ... or written from a friend's card, over the Address Book
-                kDropping };
+                kDropping,
+                // ... or in answer to one opened on the board
+                kReplyTry, kReply, kReplyBack, kReplied };
     // What a pointer can be on; the calendar's 42 places follow.
     enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -66,6 +68,12 @@ private:
     BoardSheet* writer_ = &write_;                    // the one being written on
     Friend to_;                                       // who the letter is for
     bool from_card_ = false;                          // the sheet lies over the book, not the book over it
+    bool replyable_ = false;                          // the opened letter has a "Reply" button
+    bool replying_ = false;                           // ... and the sheet over it is the answer
+    bool stranger_ = false;                           // ... to someone no longer in the Address Book
+    bool quick_bar_ = false;                          // the bar at twice its pace, until this change is over
+    bool note_mode() const { return (mode_ >= kToNote && mode_ <= kFromAsk); }
+    bool find_sender(const Letter& l);                // among the friends who have answered; into to_
     Keyboard keys_;
     AddressBook book_;
     bool cards_shown_ = false;                        // the three, while the book comes and goes

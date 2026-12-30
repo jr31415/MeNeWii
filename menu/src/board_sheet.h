@@ -24,7 +24,11 @@ public:
     void address(const std::string& name);
     // What stands on it. up: how far up the keyboard is, 0 to 1; going: on its way down.
     void written(const std::string& body, float up, bool going);
-    void leave(bool posted);                          // back into its card, or away onto the board
+    // Back into its card, or away: a memo onto the board, a letter in its envelope. Quick: at twice the
+    // pace, as a reply goes.
+    void leave(bool posted, bool quick = false);
+    // An opened letter pales while its answer is written over it, and comes back.
+    void veil(bool on);
     bool on_paper(const Pointer& p);                  // where pressing brings up the keyboard
     // One frame. Pointing: the arrows answer the pointers and the direction keys.
     void step(bool input);
@@ -51,6 +55,9 @@ private:
     Play touch_p_;
     bool writing_ = false, touched_up_ = false;
     bool letter_to_ = false;                          // a letter being written: it has its own send-off
+    const Anim *veil_ = nullptr, *unveil_ = nullptr;
+    Play veil_p_;
+    bool veiled_ = false, quick_ = false;
     std::vector<std::string> text_;                   // the lines written ...
     std::vector<bool> ended_;                         // ... and which of them were ended by hand
     float up_ = 0, base_ = 0;                         // the keyboard, and how far scrolled it leaves and returns to

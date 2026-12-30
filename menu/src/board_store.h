@@ -15,6 +15,9 @@ struct Letter {
     float x = 0, y = 0;                               // where it lies on the board; centre 0, y up
     u32 kind = kMemo;
     std::string sender, title, body;                  // UTF-8
+    u32 from = 0;                                     // 0 this console or nobody, 1 a Wii, 2 an e-mail address
+    u64 number = 0;                                   // ... the Wii's
+    bool no_reply = false;
 };
 
 // A message from someone else, as it goes on the board.
