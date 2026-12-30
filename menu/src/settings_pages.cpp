@@ -202,10 +202,18 @@ bool own_page(const std::string& folder, const ListPage& page, const File& file,
     if (page.right.empty()) drop(out, "a", "Rbtn", 0);
     else retarget(out, "Rbtn", page.right, "_commonRightScroll()");
     retarget(out, "UnderL", page.back, "_commonSetSE(4)");
-    const size_t script = out.rfind("<script>");        // the console's page sets itself up with this
+    // The console's page sets itself up in a script at its end; ours only has - and + to see to,
+    // which turn the pages as the arrows do.
+    const size_t script = out.rfind("<script>");
     if (script != std::string::npos) {
         const size_t end = out.find("</script>", script);
-        if (end != std::string::npos) out.erase(script, end + 9 - script);
+        if (end != std::string::npos) {
+            std::string keys = "<script>\nfunction mnwKey()\n{\n";
+            if (!page.right.empty()) keys += "if (event.keyCode == 39) { location.href = \"" + page.right + "\"; _commonRightScroll(); }\n";
+            if (!page.left.empty()) keys += "if (event.keyCode == 37) { location.href = \"" + page.left + "\"; _commonLeftScroll(); }\n";
+            keys += "}\nwindow.document.onkeydown = mnwKey;\n</script>";
+            out.replace(script, end + 9 - script, keys);
+        }
     }
     return true;
 }

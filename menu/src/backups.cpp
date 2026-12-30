@@ -1,6 +1,8 @@
 #include "backups.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 
 #include "aes.h"
 #include "titles.h"
@@ -13,6 +15,9 @@ namespace {
 
 constexpr u32 kDiscMagic = 0x5D1C9EA3;                // at 0x18 of a Wii disc
 constexpr u32 kCluster = 0x8000, kClusterData = 0x7C00;
+// The two sizes a Wii disc comes in, and where d2x looks to tell them apart: it takes a list that
+// reaches that far for a dual-layer disc.
+constexpr u64 kOneLayer = 143432ull * kCluster, kTwoLayers = 2 * kOneLayer, kLayerProbe = 0x11C000000ull;
 constexpr u32 kBannerRoom = 24u << 20;
 
 // A disc's image: one file as the disc is, or a WBFS file, which keeps only the parts the disc uses
@@ -116,6 +121,7 @@ public:
                 if (!image_.read(data_ + cluster * kCluster, kCluster, raw)) throw Error("a cut-off disc image");
                 plain_.assign(raw.begin() + 0x400, raw.end());
                 key_.cbc(raw.data() + 0x3D0, plain_.data(), plain_.size());
+                check(raw);
                 held_ = cluster;
             }
             out.insert(out.end(), plain_.begin() + within, plain_.begin() + within + n);
@@ -125,7 +131,7 @@ public:
         return out;
     }
 
-private:
+public:
     static u64 find(Image& image) {
         Bytes groups;
         if (!image.read(0x40000, 32, groups)) throw Error("no partitions");
@@ -139,6 +145,19 @@ private:
         }
         throw Error("no game partition");
     }
+
+private:
+    // The head of a cluster has the SHA-1 of each KB of its data, as the drive checks them.
+    void check(const Bytes& raw) const {
+        Bytes head(raw.begin(), raw.begin() + 0x270);
+        const u8 iv[16] = {};
+        key_.cbc(iv, head.data(), head.size());
+        for (size_t i = 0; i < 31; i++) {
+            u8 sum[20];
+            sha1(plain_.data() + i * 0x400, 0x400, sum);
+            if (std::memcmp(sum, head.data() + i * 20, 20)) throw Error("the file is damaged");
+        }
+    }
     static AesDecrypt ticket(Image& image, u64 at, const u8 common_key[16]) {
         Bytes b;
         if (!image.read(at, 0x2A4, b)) throw Error("a cut-off disc image");
@@ -150,6 +169,21 @@ private:
     AesDecrypt key_;
     Bytes plain_;
 };
+
+// Whether all of the disc the file says it has is there: not a copy cut short, or with a part missing.
+void check_whole(Volume& v, Image& image, const std::string& path) {
+    u64 bytes = 0;
+    if (image.table().empty()) {                      // a plain image reaches the end of the game's partition
+        const u64 at = Partition::find(image);
+        Bytes b;
+        if (!v.size(path, bytes) || !image.read(at + 0x2B8, 8, b) || at + (((u64)View(b).r32(0) + View(b).r32(4)) << 2) > bytes)
+            throw Error("the file is incomplete");
+        return;
+    }
+    for (const auto& part : image.parts()) bytes += part.second;
+    for (const u16 block : image.table())
+        if (block && ((u64)block << image.block_shift()) >= bytes) throw Error("the file is incomplete");
+}
 
 // opening.bnr, from the root of the partition's table of files.
 Bytes disc_banner(Partition& p) {
@@ -201,24 +235,32 @@ bool wad_layout(Volume& v, const std::string& path, Wad& w) {
     return true;
 }
 
-// The content numbered 0 is the banner. `most`: no more than this of it, from its start.
-Bytes wad_banner(Volume& v, const std::string& path, const u8 common_key[16], u32 most) {
+// The content numbered 0 is the banner.
+Bytes wad_banner(Volume& v, const std::string& path, const u8 common_key[16]) {
     Wad w;
     Bytes ticket, tmd;
     if (!wad_layout(v, path, w) || !v.read(path, w.ticket_at, w.ticket_len, ticket) || !v.read(path, w.tmd_at, w.tmd_len, tmd)) throw Error("not a WAD");
     const View t(tmd);
-    u64 at = w.data_at;
+    u64 at = w.data_at, end = w.data_at, bytes = 0;
+    for (u32 i = 0; i < t.r16(0x1DE); i++) {
+        end = ((end + 63) & ~63ull) + t.r64(0x1E4 + i * 36 + 8);
+    }
+    if (!v.size(path, bytes) || end > bytes) throw Error("the file is incomplete");
     for (u32 i = 0; i < t.r16(0x1DE); i++) {
         const size_t o = 0x1E4 + i * 36;
         const u64 size = t.r64(o + 8), padded = (size + 63) & ~63ull;
         if (t.r16(o + 4) != 0) { at += padded; continue; }
         if (size > kBannerRoom) break;
-        const u32 want = (u32)std::min<u64>(size, most), whole = (want + 15) & ~15u;
+        const u32 want = (u32)size, whole = (want + 15) & ~15u;
         Bytes b;
         if (!v.read(path, at, whole, b)) throw Error("a cut-off WAD");
         u8 iv[16] = {};                               // the content's index, which is 0
         title_key_of(View(ticket), common_key).cbc(iv, b.data(), b.size());
         b.resize(want);
+        u8 sum[20];
+        sha1(b.data(), b.size(), sum);
+        t.need(o + 16, 20);
+        if (std::memcmp(sum, t.p + o + 16, 20)) throw Error("the file is damaged");
         return b;
     }
     throw Error("no banner in the WAD");
@@ -235,6 +277,13 @@ std::string code_of(u64 title) {
     return c;
 }
 
+// One that is named as a backup and cannot be read as one: listed, so that it is known why.
+bool damaged(Backup& b) {
+    b.damaged = true;
+    b.key = fmt("bad:%d:", b.volume) + b.path;
+    return true;
+}
+
 // One file, if it is a backup of a kind the menu can show.
 bool look_at(Volume& v, int which, const std::string& path, const std::string& file, Backup& b) {
     const std::string l = lower(file);
@@ -242,29 +291,31 @@ bool look_at(Volume& v, int which, const std::string& path, const std::string& f
     b.volume = which;
     b.path = path;
     b.name = file.substr(0, file.rfind('.'));
+    const bool wad = ends_with(l, ".wad"), wbfs = ends_with(l, ".wbfs");
+    // Names starting with a dot are what a computer leaves beside files (macOS: "._Game.wbfs").
+    if (file[0] == '.' || (!wad && !wbfs && !ends_with(l, ".iso"))) return false;
+    b.disc = !wad;
     try {
-        if (ends_with(l, ".wad")) {
+        if (wad) {
             Wad w;
-            if (!wad_layout(v, path, w)) return false;
+            if (!wad_layout(v, path, w)) return damaged(b);
             const u32 type = (u32)(w.title >> 32);
             if (type != 0x00010001 && type != 0x00010004 && type != 0x00010008) return false;    // channels
-            b.disc = false;
             b.code = code_of(w.title);
             b.key = fmt("wad:%016llx", (unsigned long long)w.title);
             return true;
         }
-        if (!ends_with(l, ".wbfs") && !ends_with(l, ".iso")) return false;
         Image image(v, path);
         Bytes head;
-        if (!image.read(0, 0x60, head) || View(head).r32(0x18) != kDiscMagic) return false;      // not a Wii disc
+        if (!image.read(0, 0x60, head) || View(head).r32(0x18) != kDiscMagic) return wbfs && damaged(b);      // not a Wii disc
         const std::string id((const char*)head.data(), 6);
-        for (const char c : id) if (c <= ' ' || c > '~') return false;
+        for (const char c : id) if (c <= ' ' || c > '~') return damaged(b);
         const std::string title = without_spaces(View(head).str(0x20, 0x40));
         if (!title.empty()) b.name = title;
         b.code = id.substr(0, 4);
         b.key = "game:" + id;
         return true;
-    } catch (const Error&) { return false; }
+    } catch (const std::exception&) { return damaged(b); }
 }
 
 void look_in(Volume& v, int which, const std::string& dir, int deeper, std::vector<Backup>& out) {
@@ -287,8 +338,9 @@ std::vector<Backup> find_backups(Volume& v, int which) {
 }
 
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]) {
-    if (!b.disc) return wad_banner(v, b.path, common_key, kBannerRoom);
+    if (!b.disc) return wad_banner(v, b.path, common_key);
     Image image(v, b.path);
+    check_whole(v, image, b.path);
     Partition p(image, common_key);
     return disc_banner(p);
 }
@@ -296,7 +348,10 @@ Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]) {
 bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std::string& why) {
     out = DiscMap();
     try {
-        const Image image(v, path);
+        u64 size = 0;
+        if (!v.size(path, size)) { why = "the file is no longer there"; return false; }
+        Image image(v, path);
+        check_whole(v, image, path);
         // The file's own sectors, its parts one after another.
         FileMap whole;
         u64 bytes = 0;
@@ -329,17 +384,29 @@ bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std:
                 count -= n;
             }
         };
+        // How long a disc d2x is told it has matters: a game reads past the end of a single-layer
+        // disc to see that the drive refuses, and says the drive is not a real one if it does not.
+        bool two_layers;
+        u64 end;                                      // of what the list covers, in the disc's sectors
         if (image.table().empty()) {
             put(0, 0, sectors);
-            out.size = (u32)sectors;
+            two_layers = bytes > kLayerProbe;
+            end = sectors;
         } else {
             const u64 block = (1ull << image.block_shift()) / ssize;
+            u64 last = 0;
             for (size_t i = 0; i < image.table().size(); i++) {
                 const u64 from = image.table()[i] * block;
-                if (image.table()[i] && from < sectors) put(i * block, from, std::min(block, sectors - from));
+                if (!image.table()[i] || from >= sectors) continue;
+                put(i * block, from, std::min(block, sectors - from));
+                last = i;
             }
-            out.size = (u32)(143432ull * 2 * kCluster / ssize);       // the biggest disc there is
+            two_layers = last * block * ssize >= kOneLayer;
+            end = std::min((last + 1) * block, kTwoLayers / ssize);
         }
+        out.size = (u32)(two_layers ? end : kOneLayer / ssize);
+        while (!out.runs.empty() && out.runs.back().at >= out.size) out.runs.pop_back();
+        if (!out.runs.empty()) out.runs.back().count = std::min(out.runs.back().count, out.size - out.runs.back().at);
         if (out.runs.empty()) { why = "there is nothing in it"; return false; }
         if (out.runs.size() > kMostRuns) { why = "it is in too many pieces on the drive"; return false; }
         return true;
@@ -353,41 +420,179 @@ std::shared_ptr<const Bytes> BackupSource::banner(const Backup& b) {
     u8 key[16];
     if (!v || !common_key || !common_key(key)) return nullptr;
     try { last_ = std::make_shared<const Bytes>(read_banner(*v, b, key)); }
-    catch (const Error&) { return nullptr; }
+    catch (const std::exception&) { return nullptr; }
     last_key_ = of;
     return last_;
 }
 
+namespace {
+std::string cache_file(const std::string& key, const char* kind) {
+    std::string name = key;
+    for (char& c : name) if (!std::isalnum((unsigned char)c)) c = '_';
+    return "/menewii/cache/" + name + kind;
+}
+constexpr u32 kCacheTag = 0x4D4E5743, kCacheVersion = 1, kCacheHead = 0x44;     // "MNWC"
+void put32(Bytes& b, u32 v) { for (int k = 24; k >= 0; k -= 8) b.push_back((u8)(v >> k)); }
+
+bool read_whole(Volume& card, const std::string& path, u32 most, Bytes& out) {
+    std::uint64_t size = 0;
+    return card.size(path, size) && size && size <= most && card.read(path, 0, (u32)size, out);
+}
+
+// The head of the small file: 'MNWC', version, language, the source's size (two words), where the icon,
+// banner and sound are in the banner file, that file's length and SHA-1; then the two names with their
+// lengths, the icon, and the SHA-1 of all that is before it.
+struct Kept {
+    u32 language;
+    std::uint64_t size;
+    Channel::Part icon, banner, sound;
+    u32 whole;                                        // of the banner file
+    u8 sum[20];
+    std::string name, line2;
+    Bytes picture;
+};
+bool read_kept(Volume& card, const std::string& key, Kept& k) {
+    Bytes file;
+    if (!read_whole(card, cache_file(key, ".ico"), kBannerRoom, file)) return false;
+    if (file.size() < kCacheHead + 20) return false;
+    u8 sum[20];
+    sha1(file.data(), file.size() - 20, sum);
+    if (std::memcmp(sum, file.data() + file.size() - 20, 20)) return false;
+    try {
+        const View v(file.data(), file.size() - 20);
+        if (v.r32(0) != kCacheTag || v.r32(4) != kCacheVersion) return false;
+        k.language = v.r32(8);
+        k.size = v.r64(12);
+        k.icon = {v.r32(20), v.r32(24)};
+        k.banner = {v.r32(28), v.r32(32)};
+        k.sound = {v.r32(36), v.r32(40)};
+        k.whole = v.r32(44);
+        v.need(48, 20);
+        std::memcpy(k.sum, v.p + 48, 20);
+        size_t at = kCacheHead;
+        for (std::string* s : {&k.name, &k.line2}) {
+            const u32 n = v.r32(at);
+            v.need(at + 4, n);
+            s->assign((const char*)v.p + at + 4, n);
+            at += 4 + n;
+        }
+        v.need(at, k.icon.len);
+        k.picture.assign(v.p + at, v.p + at + k.icon.len);
+        return true;
+    } catch (const Error&) { return false; }
+}
+}  // namespace
+
+bool BackupSource::from_cache(const Backup& b, int language, std::uint64_t size, Channel& c) {
+    Volume* card = volume ? volume(0) : nullptr;
+    Kept k;
+    if (!card || !read_kept(*card, b.key, k) || k.language != (u32)language || k.size != size) return false;
+    std::uint64_t whole = 0;
+    if (!card->size(cache_file(b.key, ".bnr"), whole) || whole != k.whole) return false;
+    c.name = k.name;
+    c.line2 = k.line2;
+    c.icon = k.icon;
+    c.banner = k.banner;
+    c.sound = k.sound;
+    c.icon_data = std::make_shared<const Bytes>(std::move(k.picture));
+    return true;
+}
+
+void BackupSource::to_cache(const Backup& b, int language, std::uint64_t size, const Channel& c, const Bytes& data) {
+    if (!store || !volume || !volume(0) || c.icon.off > data.size() || c.icon.len > data.size() - c.icon.off) return;
+    auto write = [this](const std::string& path, const Bytes& bytes) {
+        if (!store->create(path)) return false;
+        const bool ok = store->write(0, bytes.data(), bytes.size());
+        return store->close() && ok;
+    };
+    Bytes small;
+    for (const u32 v : {kCacheTag, kCacheVersion, (u32)language, (u32)(size >> 32), (u32)size, c.icon.off, c.icon.len, c.banner.off, c.banner.len, c.sound.off, c.sound.len, (u32)data.size()})
+        put32(small, v);
+    u8 sum[20];
+    sha1(data.data(), data.size(), sum);
+    small.insert(small.end(), sum, sum + 20);
+    for (const std::string* s : {&c.name, &c.line2}) {
+        put32(small, (u32)s->size());
+        small.insert(small.end(), s->begin(), s->end());
+    }
+    small.insert(small.end(), data.begin() + c.icon.off, data.begin() + c.icon.off + c.icon.len);
+    sha1(small.data(), small.size(), sum);
+    small.insert(small.end(), sum, sum + 20);
+    // The whole first: the small one says that both are there.
+    if (write(cache_file(b.key, ".bnr"), data)) write(cache_file(b.key, ".ico"), small);
+}
+
+void BackupSource::forget(const std::string& key) {
+    if (!store || !volume || !volume(0)) return;
+    store->remove(cache_file(key, ".ico"));
+    store->remove(cache_file(key, ".bnr"));
+    last_key_.clear();
+    last_.reset();
+}
+
+std::string BackupSource::kept_name(const std::string& key) {
+    Volume* card = volume ? volume(0) : nullptr;
+    Kept k;
+    return card && read_kept(*card, key, k) ? k.name : "";
+}
+
 bool BackupSource::load(const Backup& b, int language, Channel& c) {
-    const std::shared_ptr<const Bytes> data = banner(b);
-    if (!data) return false;
+    // A file that has gone (or a drive that is not there) is not shown, whatever the card still has of it.
+    Volume* v = volume ? volume(b.volume) : nullptr;
+    std::uint64_t size = 0;
+    if (!v || !v->size(b.path, size)) return false;
     c.key = b.key;
     c.code = b.code;
     c.path = b.path;
     c.startable = b.disc && can_play;                 // nothing can start a WAD yet
-    try { if (!parse_banner(View(*data), language, c)) return false; }
-    catch (const Error&) { return false; }
-    if (c.name.empty()) c.name = b.name;
+    if (!from_cache(b, language, size, c)) {
+        const std::shared_ptr<const Bytes> data = banner(b);
+        if (!data) return false;
+        try { if (!parse_banner(View(*data), language, c)) return false; }
+        catch (const Error&) { return false; }
+        if (c.name.empty()) c.name = b.name;
+        to_cache(b, language, size, c, *data);
+    }
     const Backup copy = b;
-    c.load = [this, copy] { return banner(copy); };
+    c.load = [this, copy]() -> std::shared_ptr<const Bytes> {
+        const std::string of = "kept:" + copy.key;
+        if (of == last_key_ && last_) return last_;
+        Volume* card = volume ? volume(0) : nullptr;
+        Bytes whole;
+        Kept k;
+        u8 sum[20];
+        bool good = card && read_kept(*card, copy.key, k) && read_whole(*card, cache_file(copy.key, ".bnr"), kBannerRoom, whole);
+        if (good) { sha1(whole.data(), whole.size(), sum); good = !std::memcmp(sum, k.sum, 20); }
+        if (!good) {                                  // gone bad on the card: made again next time
+            if (store) store->remove(cache_file(copy.key, ".ico"));
+            return banner(copy);
+        }
+        last_ = std::make_shared<const Bytes>(std::move(whole));
+        last_key_ = of;
+        return last_;
+    };
     return true;
+}
+
+Backup backup_of(const Library::Added& a) {
+    Backup b;
+    b.disc = a.key.compare(0, 5, "game:") == 0;
+    b.volume = a.volume;
+    b.path = a.path;
+    b.key = a.key;
+    b.code = b.disc && a.key.size() >= 9 ? a.key.substr(5, 4) : "????";
+    if (!b.disc && a.key.size() == 20) b.code = code_of(std::strtoull(a.key.c_str() + 4, nullptr, 16));
+    b.name = a.path.substr(a.path.rfind('/') + 1);
+    return b;
 }
 
 std::vector<Channel> BackupSource::channels(Nand&, int language) {
     std::vector<Channel> out;
     if (!library) return out;
     for (const Library::Added& a : library->added()) {
-        Backup b;
-        b.disc = a.key.compare(0, 5, "game:") == 0;
-        b.volume = a.volume;
-        b.path = a.path;
-        b.key = a.key;
-        b.code = b.disc && a.key.size() >= 9 ? a.key.substr(5, 4) : "????";
-        if (!b.disc && a.key.size() == 20) b.code = code_of(std::strtoull(a.key.c_str() + 4, nullptr, 16));
-        const size_t slash = a.path.rfind('/');
-        b.name = a.path.substr(slash + 1);
         Channel c;
-        if (load(b, language, c)) out.push_back(std::move(c));     // a drive that is not there: nothing
+        try { if (load(backup_of(a), language, c)) out.push_back(std::move(c)); }     // a drive that is not there: nothing
+        catch (const std::exception&) {}
     }
     return out;
 }

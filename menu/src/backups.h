@@ -19,7 +19,11 @@ struct Backup {
     std::string key;                                  // "game:RMCE01", "wad:0001000148414241"
     std::string code;                                 // "RMCE", "HABA"
     std::string name;                                 // the disc's or the file's, until the banner is read
+    bool damaged = false;                             // named as a backup, and cannot be read as one
 };
+
+// The one the menu's record says was added.
+Backup backup_of(const Library::Added& a);
 
 // Those on a volume: discs in /wbfs and /games, WADs in /wad, and in folders there. Only their first
 // bytes are read, so no key is needed.
@@ -50,9 +54,16 @@ struct BackupSource : ChannelSource {
     std::vector<Channel> channels(Nand& console, int language) override;
     // One of them as a channel, its banner read now and again whenever a part of it is wanted.
     bool load(const Backup& b, int language, Channel& c);
+    // What is kept on the card of each, so that the menu does not have to open every image each time:
+    // in /menewii/cache, its name and icon in one file and its whole banner in another.
+    CardStore* store = nullptr;
+    void forget(const std::string& key);              // removes both
+    std::string kept_name(const std::string& key);    // "" if there is none
 
 private:
     std::shared_ptr<const Bytes> banner(const Backup& b);
+    bool from_cache(const Backup& b, int language, std::uint64_t size, Channel& c);
+    void to_cache(const Backup& b, int language, std::uint64_t size, const Channel& c, const Bytes& data);
     std::string last_key_;                            // the banner read last is kept: icon, picture and
     std::shared_ptr<const Bytes> last_;               // sound are asked for one after another
 };

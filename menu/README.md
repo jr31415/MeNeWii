@@ -45,7 +45,13 @@ Each channel's picture file is also copied once to `menewii/banners/` on the car
 
 ## Backups
 
-**MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` (folders inside them too) on the SD card and on a USB drive: `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`.
+**MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` (folders inside them too) on the SD card and on a USB drive: `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`. + and - turn the pages of a long list.
+
+So that the menu does not open every image at each start, each added channel's name, picture and banner are copied to `menewii/cache/` on the SD card. A copy is made again if the file's size or the console's language changes, or if the copy itself has gone bad, and is removed with the channel.
+
+**A file that has gone** (deleted, or its drive unplugged) is left off the menu but stays added, so it returns with the drive; the list shows it as `(missing)`, and pressing it takes it off for good. One moved to another of the folders is found again when the list is opened.
+
+**A damaged file** (cut short, a part of a split file gone, or contents that do not match the check sums discs and WADs carry) is not put on the menu, and is listed as `(damaged)` once it is known to be. Only the parts holding the banner are checked against check sums, and that a disc's image is all there: the whole game is not read through.
 
 A USB drive can be FAT32, NTFS or ext2, 3 or 4, with an MBR or GPT table or none (`src/disk_fs.h`, read only). The SD card stays FAT32, which the Homebrew Channel needs anyway. Not read: exFAT, and files NTFS has compressed or encrypted.
 

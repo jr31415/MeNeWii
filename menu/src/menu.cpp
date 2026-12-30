@@ -19,6 +19,7 @@ std::vector<Slot> load_slots(Shared& s) {
         source->common_key = s.common_key;
         source->library = &s.library;
         source->can_play = find_cios(s.nand) != 0;
+        source->store = s.card_store;
         s.library.sources.push_back(std::move(source));
     }
     const std::vector<Channel> all = s.library.channels(s);
@@ -62,7 +63,7 @@ void fit_language(Picture& p, const Channel& c, int language) {
 std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
     std::shared_ptr<Picture> icon;
     try { icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
-    catch (const Error&) {}                           // the channel stays usable without its picture
+    catch (const std::exception&) {}                  // the channel stays usable without its picture
     if (icon) fit_language(*icon, c, s.set.language);
     if (Picture* p = icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
         bool intro = ends_with(p->layout.anim_files().back(), "_start");

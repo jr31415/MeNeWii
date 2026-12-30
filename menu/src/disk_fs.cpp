@@ -22,6 +22,7 @@ public:
     virtual u64 root() = 0;
     virtual bool list(u64 folder, std::vector<Item>& out) = 0;
     virtual bool locate(u64 file, FileMap& out) = 0;
+    virtual bool length(u64 file, u64& bytes) = 0;    // without following where it all lies
 
     // The entry at `path`.
     bool find(const std::string& path, Item& out) {
@@ -31,14 +32,26 @@ public:
             const std::string name = lower(path.substr(a, b - a));
             a = b + 1;
             if (name.empty()) continue;
-            std::vector<Item> items;
-            if (!out.folder || !list(out.id, items)) return false;
+            if (!out.folder) return false;
+            const std::vector<Item>& items = folder(out.id);
             const auto it = std::find_if(items.begin(), items.end(), [&](const Item& i) { return lower(i.name) == name; });
             if (it == items.end()) return false;
             out = *it;
         }
         return true;
     }
+
+    // A folder's entries, read once: many files are looked up in the same few folders.
+    const std::vector<Item>& folder(u64 id) {
+        const auto known = folders_.find(id);
+        if (known != folders_.end()) return known->second;
+        std::vector<Item> items;
+        if (!list(id, items)) items.clear();
+        return folders_[id] = std::move(items);
+    }
+
+private:
+    std::map<u64, std::vector<Item>> folders_;
 
 protected:
     // Sectors counted from the partition's start; false if they are beyond what can be numbered.
@@ -163,6 +176,7 @@ public:
         return true;
     }
 
+    bool length(u64 file, u64& bytes) override { bytes = file >> 32; return true; }
     bool locate(u64 file, FileMap& out) override {
         out = FileMap();
         out.size = file >> 32;
@@ -208,6 +222,7 @@ public:
         inode_size_ = le32(super + 0x4C) ? le16(super + 0x58) : 128;
         desc_size_ = incompat & 0x80 ? std::max(32u, le16(super + 0xFE)) : 32;
         table_ = le32(super + 0x14) + 1ull;
+        typed_ = (incompat & 0x2) != 0;              // a folder's entries say what each is
         // Known: file types, a journal not yet played back, extents, 64 bits, groups laid out flexibly,
         // the larger folders' index, a checksum seed. Anything else may move things: left alone.
         if (incompat & ~(0x2u | 0x4u | 0x40u | 0x80u | 0x200u | 0x2000u | 0x4000u)) return false;
@@ -226,7 +241,11 @@ public:
                 const std::string name((const char*)&d[at + 8], name_length);
                 if (name != "." && name != "..") {
                     u8 node[128];
-                    if (read_inode(inode, node)) {
+                    const u8 type = d[at + 7];
+                    if (typed_ && (type == 1 || type == 2)) out.push_back({name, type == 2, inode});
+                    else if (typed_ && type) {}       // neither a file nor a folder
+                    else
+if (read_inode(inode, node)) {
                         const u32 kind = le16(node) & 0xF000;
                         if (kind == 0x4000 || kind == 0x8000) out.push_back({name, kind == 0x4000, inode});
                     }
@@ -237,6 +256,12 @@ public:
         return true;
     }
 
+    bool length(u64 file, u64& bytes) override {
+        u8 node[128];
+        if (!read_inode((u32)file, node)) return false;
+        bytes = le32(node + 4) | (u64)le32(node + 0x6C) << 32;
+        return true;
+    }
     bool locate(u64 file, FileMap& out) override {
         out = FileMap();
         u8 node[128];
@@ -306,6 +331,7 @@ private:
         return true;
     }
     u32 block_ = 0, per_group_ = 0, inode_size_ = 0, desc_size_ = 0;
+    bool typed_ = false;
     u64 table_ = 0;
 };
 
@@ -351,6 +377,13 @@ public:
         return walk(index, &root->data[0x10], root->data.size() - 0x10, 0, out);
     }
 
+    bool length(u64 file, u64& bytes) override {
+        std::vector<Attribute> all;
+        if (!gather(file, all)) return false;
+        for (const Attribute& a : all)
+            if (a.type == 0x80 && a.name.empty() && (a.resident || !a.first)) { bytes = a.size; return true; }
+        return false;
+    }
     bool locate(u64 file, FileMap& out) override {
         out = FileMap();
         return stream(file, 0x80, "", out);
@@ -637,10 +670,11 @@ const FileMap* Disk::cached(const std::string& path) {
 }
 
 bool Disk::size(const std::string& path, std::uint64_t& bytes) {
-    const FileMap* m = cached(path);
-    if (!m) return false;
-    bytes = m->size;
-    return true;
+    for (const auto& fs : parts_) {
+        Filesystem::Item item;
+        if (fs->find(path, item) && !item.folder) return fs->length(item.id, bytes);
+    }
+    return false;
 }
 
 bool Disk::read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) {

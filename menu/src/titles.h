@@ -14,6 +14,7 @@ struct Channel {
     std::string path;                                 // file with icon, banner and sound
     std::shared_ptr<const Bytes> data;                // that file, when it is not in internal memory (a disc's)
     std::function<std::shared_ptr<const Bytes>()> load;           // ... or how to get it, when it is too big to keep
+    std::shared_ptr<const Bytes> icon_data;           // the icon's part alone, when it is kept by itself
     struct Part { u32 off = 0, len = 0; } icon, banner, sound;
     std::array<u8, 16> ratings{};                     // the age ratings, one for each board
     bool temporary = false;                           // the SD Card Menu's copy (temporary_title)

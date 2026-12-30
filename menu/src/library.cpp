@@ -73,6 +73,11 @@ void Library::remove(const std::string& key) {
     added_.erase(std::remove_if(added_.begin(), added_.end(), [&](const Added& a) { return a.key == key; }), added_.end());
 }
 
+void Library::moved(const std::string& key, int volume, const std::string& path) {
+    for (Added& a : added_)
+        if (a.key == key) { a.volume = volume; a.path = path; }
+}
+
 void Library::load(Shared& s) {
     if (loaded_ || !s.open_card) return;
     Nand* card = s.open_card();

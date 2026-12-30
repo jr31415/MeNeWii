@@ -80,6 +80,7 @@ std::uint64_t WiiCard::room() {
 
 bool WiiCard::create(const std::string& path) {
     close();
+    files_.forget();                                  // it may be the one last read
     if (!mounted_) return false;
     const std::string f = std::string(kName) + ":" + path;
     for (size_t i = f.find('/', std::strlen(kName) + 2); i != std::string::npos; i = f.find('/', i + 1)) mkdir(f.substr(0, i).c_str(), 0777);
@@ -115,6 +116,7 @@ bool WiiCard::append(const std::string& path, const std::string& text) {
 }
 
 bool WiiCard::remove(const std::string& path) {
+    files_.forget();
     close();
     return mounted_ && !std::remove((std::string(kName) + ":" + path).c_str());
 }

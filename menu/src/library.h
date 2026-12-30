@@ -29,6 +29,7 @@ public:
     bool is_added(const std::string& key) const;
     void add(const std::string& key, int volume, const std::string& path);
     void remove(const std::string& key);
+    void moved(const std::string& key, int volume, const std::string& path);      // the same one, elsewhere
 
     void load(Shared& s);                             // reads the record, once there is a card to read it from
     bool loaded() const { return loaded_; }

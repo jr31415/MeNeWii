@@ -931,7 +931,9 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
             for (int k = 0; k < 28; k++) put_utf8(label, letters[k]);
             label += "...";
         }
-        if (s_.library.is_added(b.key)) label = "\xe2\x97\x8f " + label;       // a dot: on the menu
+        if (b.path.empty()) label = "(missing) " + label;
+        else if (b.damaged) label = "(damaged) " + label;
+        else if (s_.library.is_added(b.key)) label = "\xe2\x97\x8f " + label;  // a dot: on the menu
         page.rows.push_back({label, "", fmt("wii.menewii = %d", of[i])});
     }
     if (of.empty()) page.rows.push_back({games ? "No games found" : "No WAD files found", "", "wii.menewii = -1"});
@@ -950,6 +952,41 @@ void SettingsScreen::scan_backups() {
             for (Backup& b : find_backups(*v, i))
                 // One copy of each: the card's, where the drive has it too.
                 if (std::none_of(backups_.begin(), backups_.end(), [&](const Backup& o) { return o.key == b.key; })) backups_.push_back(std::move(b));
+    // What was put on the menu and is not where it was: followed if it turned up elsewhere, and
+    // listed if it did not, so that it can be taken off. So is one that can no longer be read.
+    BackupSource source;
+    source.volume = s_.open_volume;
+    source.common_key = s_.common_key;
+    source.store = s_.card_store;
+    u8 key[16];
+    const bool can_read = s_.common_key && s_.common_key(key);
+    const int language = Sysconf(s_.nand).number("IPL.LNG", 1);
+    bool moved = false;
+    const std::vector<Library::Added> added = s_.library.added();
+    for (const Library::Added& a : added) {
+        std::uint64_t size = 0;
+        Volume* v = s_.open_volume ? s_.open_volume(a.volume) : nullptr;
+        auto found = std::find_if(backups_.begin(), backups_.end(), [&](const Backup& b) { return b.key == a.key; });
+        const bool there = v && v->size(a.path, size);
+        if (!there && found != backups_.end()) {
+            s_.library.moved(a.key, found->volume, found->path);
+            moved = true;
+            continue;
+        }
+        Backup gone = backup_of(a);
+        if (there) {
+            Channel c;
+            if (!can_read || source.load(gone, language, c)) continue;
+            // In the place of what was listed for it, or for the file.
+            backups_.erase(std::remove_if(backups_.begin(), backups_.end(), [&](const Backup& b) { return b.key == a.key || (b.damaged && b.volume == a.volume && b.path == a.path); }), backups_.end());
+            gone.damaged = true;
+        }
+        const std::string name = source.kept_name(a.key);
+        if (!name.empty()) gone.name = name;
+        if (!there) gone.path.clear();
+        backups_.push_back(std::move(gone));
+    }
+    if (moved) { s_.library.save(s_); s_.channels_changed = true; }
 }
 
 void SettingsScreen::tell(const std::string& message) {
@@ -962,23 +999,29 @@ void SettingsScreen::backup_pressed(int i) {
     if (i < 0) { tell("Put .wbfs or .iso files in /wbfs or\n/games, and .wad files in /wad, on an\nSD card or a USB drive."); return; }
     if (i >= (int)backups_.size()) return;
     const bool there = s_.library.is_added(backups_[i].key);
-    dialog_.open(there ? "Take this off the Wii Menu?\n(The file is not deleted.)" : "Put this on the Wii Menu?", std::string("Yes"), std::string("No"));
+    if (backups_[i].damaged && !there) { tell("That file is damaged or incomplete."); return; }
+    dialog_.open(backups_[i].damaged ? "The file is damaged or incomplete.\nTake it off the Wii Menu?" : backups_[i].path.empty() ? "The file is not there. Take it off\nthe Wii Menu?" : there ? "Take this off the Wii Menu?\n(The file is not deleted.)" : "Put this on the Wii Menu?",
+                 std::string("Yes"), std::string("No"));
     if (dialog_.active()) backup_asked_ = i;
 }
 
 void SettingsScreen::backup_toggle(int i) {
     const Backup b = backups_[i];
-    if (s_.library.is_added(b.key)) s_.library.remove(b.key);
-    else {
+    BackupSource source;
+    source.volume = s_.open_volume;
+    source.common_key = s_.common_key;
+    source.store = s_.card_store;
+    if (s_.library.is_added(b.key)) {
+        s_.library.remove(b.key);
+        source.forget(b.key);
+        if (b.path.empty() || b.damaged) scanned_ = false;       // the list is made again
+    } else {
         // Only what can be shown is added.
         u8 key[16];
         if (!s_.common_key || !s_.common_key(key)) { tell("This console's key could not be\nread, so the file cannot be opened."); return; }
         Volume* v = s_.open_volume ? s_.open_volume(b.volume) : nullptr;
-        BackupSource source;
-        source.volume = s_.open_volume;
-        source.common_key = s_.common_key;
         Channel c;
-        if (!v || !source.load(b, s_.set.language, c)) { tell("This file could not be read."); return; }
+        if (!v || !source.load(b, s_.set.language, c)) { tell("This file could not be read. It\nmay be damaged or incomplete."); return; }
         s_.library.add(b.key, b.volume, b.path);
     }
     s_.channels_changed = true;
