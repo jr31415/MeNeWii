@@ -2,9 +2,11 @@
 
 #include <cmath>
 
+#include "backups.h"
 #include "board_store.h"
 #include "channel_notice.h"
 #include "parental.h"
+#include "settings_screen.h"
 
 namespace mnw {
 
@@ -22,6 +24,39 @@ constexpr float kWideTile = 170.0f * 608 / 832 / 128; // on a 16:9 TV: how wide 
 
 float smooth(float t) { t = clamp01(t); return t * t * (3 - 2 * t); }
 
+constexpr int kGearSize = 56;                         // of the settings button's picture
+constexpr float kGearX = 576, kGearY = 56;            // its middle on the screen
+const char* const kRiivolution = "/apps/riivolution";
+
+// A round button in the menu's manner with a cogwheel on it, drawn here: the console has no such picture.
+Tex gear_picture() {
+    Bytes texels((size_t)kGearSize * kGearSize * 4);
+    for (int y = 0; y < kGearSize; y++)
+        for (int x = 0; x < kGearSize; x++) {
+            float sum[4] = {};
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++) {
+                    const float dx = x + (sx + 0.5f) / 4 - kGearSize / 2, dy = y + (sy + 0.5f) / 4 - kGearSize / 2, r = std::sqrt(dx * dx + dy * dy);
+                    if (r > 27) continue;
+                    float c[3];
+                    if (r > 23.5f) { c[0] = 52; c[1] = 190; c[2] = 237; }             // the blue rim
+                    else { const float g = 250 - (dy + 24) * 0.7f; c[0] = c[1] = c[2] = g; }
+                    const float tooth = std::cos(8 * std::atan2(dy, dx)) > 0.2f ? 16.0f : 12.5f;
+                    if (r < tooth && r > 5.5f) { c[0] = 105; c[1] = 110; c[2] = 115; }
+                    for (int k = 0; k < 3; k++) sum[k] += c[k];
+                    sum[3] += 1;
+                }
+            // As the graphics chip keeps such a picture: squares of 4 by 4, their alpha and red first.
+            const size_t at = (size_t)((y / 4) * (kGearSize / 4) + x / 4) * 64 + (size_t)((y % 4) * 4 + x % 4) * 2;
+            const float n = std::max(sum[3], 1.0f);
+            texels[at] = (u8)(sum[3] * 255 / 16 + 0.5f);
+            texels[at + 1] = (u8)(sum[0] / n);
+            texels[at + 32] = (u8)(sum[1] / n);
+            texels[at + 33] = (u8)(sum[2] / n);
+        }
+    return gfx::tex_native(6, kGearSize, kGearSize, View(texels));
+}
+
 Wave parse_sound(View d) {
     if (d.tag(0, "BNS ")) return parse_bns(d);
     if (d.tag(0, "RIFF")) return parse_wav(d);
@@ -31,7 +66,7 @@ Wave parse_sound(View d) {
 }  // namespace
 
 ChannelScreen::ChannelScreen(Shared& s, MainScreen& main, int& music)
-    : s_(s), main_(main), music_(music), lyt_(s.files.layout("chanTtl"), kScreen, s.files.fonts), gate_(s), disc_(s), picture_(gfx::tex_target(gfx::kW, gfx::kH)) {
+    : s_(s), main_(main), music_(music), lyt_(s.files.layout("chanTtl"), kScreen, s.files.fonts), gate_(s), disc_(s), picture_(gfx::tex_target(gfx::kW, gfx::kH)), dialog_(s), gear_(gear_picture()) {
     lyt_.set_text("T_BtnA", s.files.text(16));
     lyt_.set_text("T_BtnB", s.files.text(2));
     lyt_.at("Change").show(false);                    // the noise between channels
@@ -45,6 +80,8 @@ ChannelScreen::ChannelScreen(Shared& s, MainScreen& main, int& music)
     grey_ = lyt_.anim(std::string(kScreen) + "_OffBtn", "G_OnOffBtnB");
     usable_ = lyt_.anim(std::string(kScreen) + "_OnBtn", "G_OnOffBtnB");
 }
+
+ChannelScreen::~ChannelScreen() = default;
 
 // Reading a channel's banner and sound takes the console a moment; so does a disc's. The drive's own screens are at hand.
 std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
@@ -95,6 +132,8 @@ void ChannelScreen::open(const Slot& what, int slot) {
     t_ = 0; from_ = age_ = -1; voice_ = 0;
     changed_ = false;
     waiting_ = false;
+    gear_over_ = riivolution_ = told_ = false;
+    dialog_.drop();
     fade_ = Fade();
     for (Button& b : btn_) { b.over = false; b.focus = Play(); b.press = Play(); b.select->apply(20); b.off->apply(8); }
     show(read(what), what);                           // the camera waits for it
@@ -125,7 +164,7 @@ void ChannelScreen::disc_reading() {
 }
 
 void ChannelScreen::disc_changed(const Slot& what) {
-    if (state_ == kOpening || state_ == kAsking) { drive_ = what; waiting_ = true; return; }
+    if (state_ == kOpening || state_ == kAsking || state_ == kWindow || state_ == kMods) { drive_ = what; waiting_ = true; return; }
     if (state_ != kShown) return;
     const bool spinning = how_ == DiscScreen::kSpinning;
     if (spinning && what.disc == DiscInfo::kEmpty) {      // taken out again while being read
@@ -206,6 +245,45 @@ Mtx ChannelScreen::camera(float e) const {
     return Mtx::scale(s, s) * Mtx::translate(-tx * e, -ty * e);
 }
 
+bool ChannelScreen::has_settings() const {
+    return parts_ && parts_->disc == DiscInfo::kWii && turn_ < 0 && !coming_ && !next_ && age_ >= 0;
+}
+
+Mtx ChannelScreen::settings_place() const {
+    const float k = gear_over_ ? 1.12f : 1;
+    return Mtx::translate(kGearX, kGearY) * Mtx::scale(k * (s_.proj.wide ? s_.proj.adjust() : 1), k);
+}
+
+bool ChannelScreen::on_settings(const Pointer& p) const {
+    const float w = (s_.proj.wide ? s_.proj.adjust() : 1) * 30, dx = (p.x - kGearX) / w, dy = (p.y - kGearY) / 30;
+    return dx * dx + dy * dy <= 1;
+}
+
+void ChannelScreen::draw_settings() {
+    if (!has_settings() || (state_ != kShown && state_ != kWindow)) return;
+    const Mtx m = settings_place();
+    const float w = kGearSize * m.m[0][0], h = kGearSize * m.m[1][1];
+    gfx::image(*gear_, m.m[0][3] - w / 2, m.m[1][3] - h / 2, w, h, rgba(255, 255, 255, (int)(255 * clamp01(age_ / 15.0f))));
+}
+
+void ChannelScreen::settings_done() {
+    state_ = kShown;
+    main_.show_arrows(true, true);
+    gear_over_ = false;
+    if (waiting_) { waiting_ = false; disc_changed(drive_); }
+}
+
+void ChannelScreen::open_mods() {
+    if (!mods_) mods_.reset(new SettingsScreen(s_, music_));
+    if (mods_->open_mods({s_.disc.id, s_.disc.number, s_.disc.version})) {
+        state_ = kMods;
+        mods_at_ = 0;
+        return;
+    }
+    told_ = true;
+    dialog_.open("The list could not be shown.", std::string("OK"));
+}
+
 void ChannelScreen::buttons() {
     if (next_ || (changed_ && age_ <= kSwitchSoundAge)) return;   // nothing answers until a frame after the new channel is heard
     for (Button& b : btn_) {
@@ -215,6 +293,18 @@ void ChannelScreen::buttons() {
         b.over = over;
         if (over) { b.focus.start(b.on, 0, 5); s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); }); }
         else b.focus.start(b.off, 0, 8);
+    }
+    const bool gear = has_settings() && s_.any([&](const Pointer& p) { return on_settings(p); });
+    if (gear && !gear_over_) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return on_settings(p); });
+    gear_over_ = gear;
+    if (gear && s_.pressed(kA, [&](const Pointer& p) { return on_settings(p); })) {
+        if (!dialog_.load()) return;
+        s_.play("WIPL_SE_DECIDE");
+        told_ = false;
+        dialog_.open("Disc Settings\n\nRiivolution starts the game with\nthe mods on your SD card.", std::string("Riivolution"), std::string("Back"));
+        state_ = kWindow;
+        main_.show_arrows(false, false);
+        return;
     }
     auto on = [&](const Button& b) { return [this, &b](const Pointer& p) { return lyt_.hit(b.hit, p.x, p.y, s_.proj); }; };
     if (s_.pressed(kA, on(btn_[0]))) close();
@@ -277,6 +367,31 @@ ChannelScreen::Event ChannelScreen::step() {
     if (t_ == 1 && (state_ == kClosing || state_ == kStarting || state_ == kAsking)) { Button& b = btn_[state_ != kClosing]; b.press.start(b.select); }
 
     if (state_ == kShown) buttons();
+    else if (state_ == kWindow) {
+        if (dialog_.step(true)) {
+            if (told_ || dialog_.chosen() != 0 || waiting_) settings_done();      // or the disc has changed
+            else {
+                Volume* card = s_.open_volume ? s_.open_volume(0) : nullptr;
+                if (!card || !app_program(*card, kRiivolution, nullptr)) {
+                    told_ = true;
+                    dialog_.open("Riivolution is not on the SD card.\nPut it in its apps/riivolution\nfolder.", std::string("OK"));
+                } else open_mods();
+            }
+        }
+    }
+    else if (state_ == kMods) {
+        mods_at_++;
+        // A disc changed under the list takes it away: it was that disc's.
+        if (mods_->step(true) || waiting_) {
+            const bool launch = mods_->launch() && !waiting_;
+            mods_.reset();                            // its pages and typeface are not kept about
+            settings_done();
+            if (launch) {
+                riivolution_ = true;
+                if (!guard(*parts_)) start_channel();
+            }
+        }
+    }
     else if (state_ == kAsking) {
         const PinGate::Result r = gate_.step(true);
         const bool gone = r != PinGate::kAsking && waiting_;        // the disc was changed under the window
@@ -286,6 +401,7 @@ ChannelScreen::Event ChannelScreen::step() {
             btn_[1].press = Play();
         } else if (r != PinGate::kAsking) {
             state_ = kShown;
+            riivolution_ = false;
             btn_[1].press = Play();
             btn_[1].over = false;
             btn_[1].off->apply(8);
@@ -309,7 +425,7 @@ ChannelScreen::Event ChannelScreen::step() {
         if (t_ == 21) { btn_[1].focus.start(btn_[1].off, 0, 8); }
         if (t_ == 104) { fade_.out(20); if (a) a->stop(voice_, 20); }
         else fade_.step();
-        if (t_ == 127) return parts_->disc >= 0 ? kStartDisc : kStart;
+        if (t_ == 127) return parts_->disc < 0 ? kStart : riivolution_ ? kStartRiivolution : kStartDisc;
     }
     return kNone;
 }
@@ -329,7 +445,12 @@ void ChannelScreen::screen() {
 
 void ChannelScreen::draw() {
     const Projection& p = s_.proj;
-    if (state_ == kShown || state_ == kAsking || state_ == kStarting || (state_ == kClosing && !t_)) screen();
+    if (state_ == kMods) {
+        gfx::fill(0, 0, gfx::kW, gfx::kH, rgba(0, 0, 0));
+        mods_->draw(clamp01(mods_at_ / 15.0f));
+        return;
+    }
+    if (state_ == kShown || state_ == kAsking || state_ == kStarting || state_ == kWindow || (state_ == kClosing && !t_)) screen();
     else {                                            // the camera is moving, or about to
         const float e = zoom(t_);
         if (e > 0) {                                  // the channel's screen goes into a picture first
@@ -355,7 +476,9 @@ void ChannelScreen::draw() {
         }
     }
     main_.draw_arrows();
+    draw_settings();
     if (state_ == kAsking) gate_.draw();
+    if (state_ == kWindow) dialog_.draw();
     fade_.draw();
 }
 

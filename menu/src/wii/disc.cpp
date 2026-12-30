@@ -87,6 +87,8 @@ DiscInfo DiscDrive::read_disc() {
     }
     if (!got) return d;
     d.id.assign((const char*)head, 6);
+    d.number = head[6];
+    d.version = head[7];
     if (di::word(head + 0x1C) == di::kGameCubeMagic) {
         drive.no_audio_streaming();
         if (!drive.read_plain(head, 0x2000, 0x440)) return d;

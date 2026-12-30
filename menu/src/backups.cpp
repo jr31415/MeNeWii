@@ -432,6 +432,53 @@ bool is_program(const u8* head, u64 size) {
     return entered;
 }
 
+bool to_program(Bytes& file) {
+    try {
+        const View e(file);
+        if (file.size() > kMostProgram) return false;
+        if (!(file.size() > 0x34 && e.tag(0, "\x7F" "ELF"))) return file.size() >= 0x100 && is_program(file.data(), file.size());
+        if (e.r8(4) != 1 || e.r8(5) != 2) return false;          // 32 bits, big-endian
+        const u32 table = e.r32(0x1C), each = e.r16(0x2A), count = e.r16(0x2C);
+        u32 head[64] = {};                                       // the .dol's: offsets, places, lengths, noughts, entry
+        int code = 0, data = 7;
+        u32 low = ~0u, high = 0;
+        Bytes out(0x100, 0);
+        for (u32 i = 0; i < count; i++) {
+            const size_t o = table + (size_t)i * each;
+            if (e.r32(o) != 1) continue;                         // only what is loaded
+            const u32 off = e.r32(o + 4), at = e.r32(o + 8), len = e.r32(o + 16), all = e.r32(o + 20);
+            if (all > len) { low = std::min(low, at + len); high = std::max(high, at + all); }
+            if (!len) continue;
+            int slot;
+            if ((e.r32(o + 24) & 1) && code < 7) slot = code++;
+            else if (data < 18) slot = data++;
+            else return false;
+            e.need(off, len);
+            head[slot] = (u32)out.size();
+            head[18 + slot] = at;
+            head[36 + slot] = len;
+            out.insert(out.end(), file.begin() + off, file.begin() + off + len);
+            out.resize((out.size() + 31) & ~(size_t)31);
+        }
+        if (high > low) { head[54] = low; head[55] = high - low; }
+        head[56] = e.r32(0x18);
+        for (int i = 0; i < 57; i++)
+            for (int k = 0; k < 4; k++) out[i * 4 + k] = (u8)(head[i] >> (24 - 8 * k));
+        file = std::move(out);
+        return is_program(file.data(), file.size());
+    } catch (const Error&) { return false; }
+}
+
+bool app_program(Volume& card, const std::string& folder, Bytes* dol) {
+    for (const char* name : {"/boot.dol", "/boot.elf"}) {
+        const std::string path = folder + name;
+        std::uint64_t size = 0;
+        if (!card.size(path, size)) continue;
+        return !dol || (size <= kMostProgram && card.read(path, 0, (u32)size, *dol) && to_program(*dol));
+    }
+    return false;
+}
+
 bool wad_program(Volume& v, const std::string& path, const u8 common_key[16], Bytes* dol) {
     try {
         Wad w;

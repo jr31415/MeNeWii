@@ -61,6 +61,12 @@ Reading the banners needs the console's common key, which is read from the conso
 
 The only times channels are written to or removed from the console are the SD card's: Move to the card, and Copy or Move from it.
 
+## Riivolution
+
+With a game disc in the drive, the Disc Channel's screen has a settings button in its corner (the cogwheel is drawn by MeNeWii: the console has no such picture). Its **Riivolution** lists the disc's mods as Riivolution's own menu does: from the XML files in `riivolution/` and `apps/riivolution/` on the SD card that are meant for this disc, a page for each section, each press moving an option to its next choice, "Disabled" among them. **Launch** writes the choices to `riivolution/config/<first four letters of the game's ID>.xml`, where Riivolution keeps them, and starts `apps/riivolution` (`boot.dol` or `boot.elf`). **There you press Launch once more:** Riivolution has no way to be told to skip its own menu.
+
+Riivolution is not included. Only the SD card's XML files are listed, not those on a USB drive or the network. It is for discs only: backups do not have the button. Tried on the computer and in Dolphin with made-up XML files and a stand-in program, **never with Riivolution itself**.
+
 ## Build
 
 `./build.sh` needs devkitPPC, libogc and ppc-zlib, either in `$DEVKITPRO` or in `../toolchain.nosync/devkitpro`. The result is `dist/apps/menewii`.

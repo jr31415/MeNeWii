@@ -5,18 +5,22 @@
 #include <atomic>
 
 #include "audio.h"
+#include "dialog.h"
 #include "disc_screen.h"
 #include "main_screen.h"
 #include "pin_gate.h"
 
 namespace mnw {
 
+class SettingsScreen;
+
 class ChannelScreen {
 public:
     static constexpr int kSwitchSoundAge = 10;        // frames after a change until the channel is heard
     ChannelScreen(Shared& s, MainScreen& main, int& music);          // music: the menu's, stopped and started again here
+    ~ChannelScreen();
     void open(const Slot& what, int slot);            // what: a channel or the disc drive
-    enum Event { kNone, kClosed, kStart, kStartDisc };
+    enum Event { kNone, kClosed, kStart, kStartDisc, kStartRiivolution };
     Event step();                                     // one frame, after main.step()
     bool shown() const { return state_ == kShown; }
     bool changing() const { return next_ || (changed_ && age_ < kSwitchSoundAge); }   // the arrows do not answer
@@ -53,6 +57,13 @@ private:
     float zoom(int t) const;                          // how far the camera has gone, t frames after the press
     Mtx camera(float e) const;
     void screen();                                    // the channel's screen, full size
+    // The settings of a disc's game: a button of our own in the screen's corner, and what it opens.
+    bool has_settings() const;
+    Mtx settings_place() const;                       // its middle, on the screen
+    bool on_settings(const Pointer& p) const;
+    void draw_settings();
+    void settings_done();                             // the window has gone
+    void open_mods();                                 // Riivolution's mods for the disc, over its screen
 
     Shared& s_;
     MainScreen& main_;
@@ -63,7 +74,12 @@ private:
     Tex picture_;                                     // the channel's screen, while the camera moves
     Button btn_[2];                                   // "Wii Menu", "Start"
     const Anim *grey_, *usable_;                      // "Start" with nothing to start, and as it was
-    enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting } state_ = kOff;
+    enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting, kWindow, kMods } state_ = kOff;
+    Dialog dialog_;
+    std::unique_ptr<SettingsScreen> mods_;            // the list of mods, in the console's own pages
+    int mods_at_ = 0;                                 // frames it has been up
+    Tex gear_;
+    bool gear_over_ = false, riivolution_ = false, told_ = false;     // told: the window only says something
     int t_ = 0;                                       // frames since the press that led here
     int from_ = -1, age_ = -1;                        // the frame the camera set off in; frames since it arrived
     bool changed_ = false;                            // an arrow has led here: the age counts from the cut

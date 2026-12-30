@@ -2,7 +2,7 @@
 """Runs the real Wii Menu, or MeNeWii, in Dolphin with scripted remote input and keeps every
 frame and the sound. Used to compare the two. Pictures that stay the same are kept too, so frame n is always the same moment of the sound.
 
-  capture.py <Wii folder> <script> <out folder> [--dol menu.dol] [--set IPL.LNG=3 ...] [--speed 1.0] [--disc gc.iso] [--sd folder]
+  capture.py <Wii folder> <script> <out folder> [--dol menu.dol] [--set IPL.LNG=3 ...] [--speed 1.0] [--disc gc.iso] [--sd folder] [--keep-sd image]
   --disc is in the drive from the start (disc/make.py builds two of our own); the script line "eject" takes it out
   --set changes console settings: IPL.LNG language (0 ja 1 en 2 de 3 fr 4 es 5 it 6 nl 9 ko), IPL.AR 1 for 16:9
 
@@ -25,7 +25,7 @@ def ini(path, sections):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("nand"); ap.add_argument("script"); ap.add_argument("out")
-    ap.add_argument("--dol"); ap.add_argument("--disc"); ap.add_argument("--sd");             # a folder the SD card starts with
+    ap.add_argument("--dol"); ap.add_argument("--disc"); ap.add_argument("--sd"); ap.add_argument("--keep-sd")   # a folder the SD card starts with; a file to keep its image in
     ap.add_argument("--log", nargs="*", default=[]); ap.add_argument("--xfb-ram", action="store_true");   # also shows what a program writes straight to the screen buffer
     ap.add_argument("--set", nargs="*", default=[]); ap.add_argument("--speed", default="0")                          # 0 = as fast as possible
     ap.add_argument("--patience", type=float, default=25)        # seconds without a new frame before giving up
@@ -126,6 +126,7 @@ def main():
     if os.path.isdir(u + "/Dump"): os.rename(u + "/Dump", a.out + "/dump") if os.stat(u).st_dev == os.stat(a.out).st_dev else shutil.move(u + "/Dump", a.out + "/dump")
     if os.path.isdir(u + "/Logs"): shutil.move(u + "/Logs", a.out + "/logs")
     if a.keep_nand: shutil.move(u + "/Wii", a.keep_nand)
+    if a.keep_sd and os.path.isfile(u + "/Load/WiiSD.raw"): shutil.move(u + "/Load/WiiSD.raw", a.keep_sd)
     open(a.out + "/events.txt", "w").write("\n".join(log) + "\n")
     shutil.rmtree(t)
     d = a.out + "/dump/Frames"

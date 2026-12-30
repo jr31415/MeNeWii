@@ -45,6 +45,11 @@ constexpr u32 kProgramLow = 0x80003400, kProgramHigh = 0x81330000, kProgramLow2 
 constexpr u32 kMostProgram = 16u << 20;
 // Whether these first 0x100 bytes are those of a program (a .dol) of `size` bytes that can be run so.
 bool is_program(const u8* head, u64 size);
+// Makes a program's file one that can be run: a .dol stays as it is, an .elf is laid out as a .dol.
+bool to_program(Bytes& file);
+// The app in a folder of the card, as the Homebrew Channel has them (boot.dol or boot.elf). `dol` null:
+// only asked whether there is one.
+bool app_program(Volume& card, const std::string& folder, Bytes* dol);
 
 // Where a disc's image lies on its card or drive, as the d2x cIOS takes it: which sectors of the
 // device hold which of the disc. What no run covers, up to `size`, reads as noughts.

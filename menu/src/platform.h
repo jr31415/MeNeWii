@@ -123,6 +123,7 @@ struct Clock { int year = 2006, month = 11, day = 19, weekday = 0, hour = 12, mi
 struct DiscInfo {
     enum State { kEmpty, kReading, kWii, kGameCube, kUnreadable } state = kEmpty;
     std::string id;                                   // "RMGE01"
+    int number = 0, version = 0;                      // of a set of discs, and of the pressing
     int region = -1;                                  // the disc's: 0 Japan, 1 America, 2 Europe, 4 Korea
     std::shared_ptr<const Bytes> banner;              // a Wii disc's opening.bnr
     std::array<u8, 16> ratings{};                     // ... and its age ratings
@@ -137,6 +138,6 @@ struct Settings {
     bool vwii = false;                                // a Wii U's Wii mode, whose menu has no Wii Settings
 };
 
-enum class Leave { kNone, kTitle, kDisc, kBackup, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
+enum class Leave { kNone, kTitle, kDisc, kBackup, kRiivolution, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
 
 }  // namespace mnw

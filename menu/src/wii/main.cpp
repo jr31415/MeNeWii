@@ -477,6 +477,15 @@ struct Chosen {
     std::string problem;                              // ... or why it cannot be started
 };
 
+// A program as the booter takes it.
+std::shared_ptr<Bytes> for_booter(const Bytes& dol) {
+    std::shared_ptr<Bytes> out = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size());
+    const backup::Program head{backup::kProgram, (u32)dol.size(), {}};
+    std::memcpy(out->data(), &head, sizeof head);
+    std::memcpy(out->data() + sizeof head, dol.data(), dol.size());
+    return out;
+}
+
 // Where a disc backup lies, for d2x to read it from.
 void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard& sd, WiiUsb& usb) {
     if (!which.key.compare(0, 4, "wad:")) {           // its program, read from the file
@@ -484,10 +493,7 @@ void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard&
         u8 key[16];
         Bytes dol;
         if (!v || !wii_common_key(key) || !wad_program(*v, which.path, key, &dol)) { c.problem = "The channel's program could not be read from the file."; return; }
-        c.program = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size());
-        const backup::Program head{backup::kProgram, (u32)dol.size(), {}};
-        std::memcpy(c.program->data(), &head, sizeof head);
-        std::memcpy(c.program->data() + sizeof head, dol.data(), dol.size());
+        c.program = for_booter(dol);
         report("backup: %s is run, %u bytes", which.key.c_str(), (unsigned)dol.size());
         return;
     }
@@ -643,6 +649,11 @@ Chosen run() {
     wii_finish_look_for_lan();
     Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, ""};
     if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
+    if (chosen.leave == Leave::kRiivolution) {        // the app reads the disc and the card itself
+        Bytes dol;
+        if (sd.ready() && app_program(sd, "/apps/riivolution", &dol)) chosen.program = for_booter(dol);
+        else chosen.problem = "Riivolution could not be read from the SD card.";
+    }
     write_log();
     write_log = nullptr;
     if (!loader.problem.empty()) throw Error(loader.problem);
@@ -664,15 +675,15 @@ int main(int, char**) {
     try { chosen = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
-    if (chosen.leave == Leave::kBackup && !chosen.backup && !chosen.program) problem = chosen.problem;
-    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || (chosen.leave == Leave::kBackup && (chosen.backup || chosen.program))) {   // everything of the menu is shut down by now
+    if ((chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) && !chosen.backup && !chosen.program) problem = chosen.problem;
+    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || ((chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) && (chosen.backup || chosen.program))) {   // everything of the menu is shut down by now
         WPAD_Shutdown();
         ISFS_Deinitialize();
         if (chosen.leave == Leave::kTitle) {
             WII_Initialize();
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
-        } else if (chosen.leave == Leave::kBackup) {
+        } else if (chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) {
             if (chosen.program) {                     // it will want the card and drives afresh
                 __io_usbstorage.shutdown();
                 USB_Deinitialize();

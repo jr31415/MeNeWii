@@ -35,6 +35,7 @@ constexpr int kBeforeView = 2, kFirstBlink = 81, kBlink = 60, kBlinkDark = 5, kV
 constexpr int kShortNotice = 208;
 constexpr int kBeforeAgreement = 96;    // the page stays this long after "Yes" to the user agreement
 constexpr int kTestShown = 120;         // ...and a connection test is on the screen at least this long
+constexpr int kModRows = 3;             // options of a mod's page; "Launch" takes the fourth row
 constexpr float kViewX = 160, kViewY = 69, kViewW = 320, kViewH = 228, kLight = 4.5f, kLightHigh = 4.3f;
 
 // The fields, by the numbers the pages give them: the prompt shown while one is empty (a message of the
@@ -127,7 +128,26 @@ bool SettingsScreen::start_page(std::string& archive, std::string& page) {
 }
 
 bool SettingsScreen::open() {
+    mods_shown_ = launch_ = false;
+    return open_browser(nullptr);
+}
+
+bool SettingsScreen::open_mods(const riiv::Disc& disc) {
+    disc_ = disc;
+    launch_ = false;
+    mods_ = riiv::Mods();
+    if (Volume* card = s_.open_volume ? s_.open_volume(0) : nullptr) mods_ = riiv::read(*card, disc_);
+    // A section to a page, and as many pages as its options need: three of them, under them "Launch".
+    mod_pages_.clear();
+    for (int i = 0; i < (int)mods_.sections.size(); i++)
+        for (int at = 0; at < (int)mods_.sections[i].options.size(); at += kModRows) mod_pages_.push_back({i, at});
+    mods_shown_ = true;
+    return open_browser("mnw_mods0.html");
+}
+
+bool SettingsScreen::open_browser(const char* own) {
     browser_.reset();
+    changed_ = false;
     leaving_ = to_menu_ = false;
     title_ = 0;
     title_wait_ = 0;
@@ -178,7 +198,7 @@ bool SettingsScreen::open() {
                 return settings_page(path, out, file, [this](const std::string& name, ListPage& p) { return list_page(name, p); });
             },
             {gothic_.get(), pgothic_.get()}, *this));
-        browser_->open(page);
+        browser_->open(own ? page.substr(0, page.rfind('/') + 1) + own : page);
     } catch (const Error& e) { log(e.what()); browser_.reset(); return false; }
     loads_ = browser_->loads();
     way_ = 0;
@@ -497,7 +517,7 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
     if (name == "se" || name == "excse") {
         // Heard once, however often a press asks for it (a link's handler and its script both do).
         se_ = (int)v.number();
-        if (se_ == 4) {                                                          // Back: what was picked but not confirmed
+        if (se_ == 4 && !mods_shown_) {                                          // Back: what was picked but not confirmed
             for (const char* k : kKept) values_[k] = saved_[k];
             set_picture(false);
             if (page_kept_.count("rate")) parental_.rating = (u8)page_kept_["rate"];
@@ -506,7 +526,11 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         }
         return;
     }
-    if (name == "menewii") { backup_pressed((int)v.number()); return; }
+    if (name == "menewii") {
+        if (mods_shown_) mod_pressed((int)v.number());
+        else backup_pressed((int)v.number());
+        return;
+    }
     if (name == "finish") { leaving_ = true; return; }
     if (of_clock(name)) { clock_set_[name] = (int)v.number(); return; }
     if (name == "formID") { asked_ = (int)v.number(); return; }
@@ -765,6 +789,7 @@ int SettingsScreen::take_network(int what) {
 }
 
 bool SettingsScreen::refuses(const std::string& path) {
+    if (mods_shown_ && ends_with(path, "mnwexit.html")) { leaving_ = true; return true; }
     // These two are left to the Wii Menu: their pages would claim to have done it.
     static const struct { const char* page; const char* said; } kElsewhere[] = {
         {"ommon0201", "To use the Nintendo Wi-Fi\nUSB Connector, please go to\nthe regular Wii Menu."},
@@ -863,6 +888,7 @@ void SettingsScreen::change_country() {
 }
 
 void SettingsScreen::write_back() {
+    if (mods_shown_) return;                          // nothing of the console's is shown, and nothing written
     auto changed = [this](const char* name) { return get(name).number() != get(std::string(name) + "Save").number(); };
     if (changed("dis_wide") || changed("progressive") || changed("pal")) {
         reshape_ = 0;
@@ -903,6 +929,7 @@ void SettingsScreen::sound(int n) {
 
 // MeNeWii's own pages: what is on the card and on a drive, and what of it is on the menu.
 bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
+    if (mods_shown_) return mods_page(name, page);
     if (name == "mnw.html") {
         scanned_ = false;                             // looked for afresh each time from here
         page.title = "MeNeWii Settings";
@@ -941,6 +968,62 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
     if (n + 1 < pages) page.right = stem + std::to_string(n + 1) + ".html";
     page.back = "mnw.html";
     return true;
+}
+
+// A section of Riivolution's mods, or a part of one: each option with its choice.
+bool SettingsScreen::mods_page(const std::string& name, ListPage& page) {
+    if (name.compare(0, 8, "mnw_mods")) return false;
+    const int pages = std::max(1, (int)mod_pages_.size());
+    const int n = std::max(0, std::min(pages - 1, std::atoi(name.c_str() + 8)));
+    auto shortened = [](const std::string& s, size_t most) {
+        const std::vector<u32> letters = utf8_chars(s);
+        if (letters.size() <= most) return s;
+        std::string out;
+        for (size_t k = 0; k + 2 < most; k++) put_utf8(out, letters[k]);
+        return out + "...";
+    };
+    page.title = "Riivolution";
+    if (mod_pages_.empty())
+        page.rows.push_back({mods_.unread ? "The XML files could not be read" : "No mods found for this game", "", "wii.menewii = -2"});
+    else {
+        const riiv::Section& section = mods_.sections[mod_pages_[n].first];
+        page.title = shortened(section.name, 24);
+        if (pages > 1) page.title += fmt("  %d/%d", n + 1, pages);
+        const int from = mod_pages_[n].second;
+        for (int i = from; i < (int)section.options.size() && i < from + kModRows; i++) {
+            const riiv::Option& o = section.options[i];
+            const std::string choice = o.chosen ? o.choices[o.chosen - 1] : "Disabled";
+            page.rows.push_back({shortened(o.name, 18) + ": " + shortened(choice, 13), "", fmt("wii.menewii = %d", i)});
+        }
+    }
+    page.rows.push_back({"Launch", "", "wii.menewii = -1"});
+    // Round from the last page to the first, as in Riivolution.
+    if (pages > 1) {
+        page.left = "mnw_mods" + std::to_string((n + pages - 1) % pages) + ".html";
+        page.right = "mnw_mods" + std::to_string((n + 1) % pages) + ".html";
+    }
+    page.back = "mnwexit.html";
+    return true;
+}
+
+// A press moves an option on to its next choice, and from the last back to disabled.
+void SettingsScreen::mod_pressed(int i) {
+    s_.play("WIPL_SE_BT_PUSH");
+    if (i == -1) {
+        if (!mod_pages_.empty() && (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_))) {
+            tell("The choices could not be saved\nto the SD card.");
+            return;
+        }
+        launch_ = leaving_ = true;
+        return;
+    }
+    const std::string at = browser_->path();
+    const int n = std::atoi(at.c_str() + at.rfind("mnw_mods") + 8);
+    if (i < 0 || n < 0 || n >= (int)mod_pages_.size()) return;
+    std::vector<riiv::Option>& options = mods_.sections[mod_pages_[n].first].options;
+    if (i >= (int)options.size()) return;
+    options[i].chosen = (options[i].chosen + 1) % ((int)options[i].choices.size() + 1);
+    changed_ = true;                                  // the page is made anew once its script has finished
 }
 
 void SettingsScreen::scan_backups() {
@@ -1184,6 +1267,17 @@ bool SettingsScreen::step(bool input_on) {
         }
     } else if (hold_) hold_--;
     else if (input_on && !leaving_ && !title_ && !typing && !asking && !guarded) input();
+    if (changed_) {                                   // the same page with the new choice: no turn, no sound
+        changed_ = false;
+        const std::string at = browser_->path();
+        browser_->open(at);
+        loads_ = browser_->loads();
+        shown_ = ~0u;
+        const Pointer& p = s_.ptr[pointer_];
+        const int heard = se_;
+        browser_->pointer(p.on, page_x(p.x), p.y);
+        se_ = heard;
+    }
     if (title_wait_ && !--title_wait_) leaving_ = true;
     sound(se_);
     se_ = 0;
