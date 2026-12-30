@@ -342,6 +342,16 @@ std::vector<Backup> find_backups(Volume& v, int which) {
     return out;
 }
 
+bool disc_header(Volume& v, const std::string& path, u8 head[8]) {
+    try {
+        Image image(v, path);
+        Bytes b;
+        if (!image.read(0, 8, b) || b.size() != 8) return false;
+        std::memcpy(head, b.data(), 8);
+        return true;
+    } catch (const Error&) { return false; }
+}
+
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]) {
     if (!b.disc) return wad_banner(v, b.path, common_key);
     Image image(v, b.path);

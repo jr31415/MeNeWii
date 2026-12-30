@@ -29,6 +29,9 @@ Backup backup_of(const Library::Added& a);
 // bytes are read, so no key is needed.
 std::vector<Backup> find_backups(Volume& v, int which);
 
+// A disc image's first eight bytes: the game, then which disc and which revision it is.
+bool disc_header(Volume& v, const std::string& path, u8 head[8]);
+
 // The banner file of one (a disc's opening.bnr, a WAD's first content), decrypted. `common_key` is
 // the console's. Throws Error if the file is not what it should be.
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]);

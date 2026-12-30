@@ -427,7 +427,15 @@ void Menu::grid_step(bool input) {
             note_start(what);
         }
         else if (e == ChannelScreen::kStartDisc) { leave = Leave::kDisc; note_start(slots[channel->slot()]); }
-        else if (e == ChannelScreen::kStartRiivolution) { leave = Leave::kRiivolution; note_start(slots[channel->slot()]); }
+        else if (e == ChannelScreen::kStartRiivolution) {      // the disc in the drive, or a backup
+            const Slot& what = slots[channel->slot()];
+            leave = Leave::kRiivolution;
+            backup = {};
+            if (what.ch && !what.ch->key.compare(0, 5, "game:"))
+                for (const Library::Added& a : s_.library.added())
+                    if (a.key == what.ch->key) backup = a;
+            note_start(what);
+        }
         if ((choice == MainScreen::kEarlier || choice == MainScreen::kLater) && channel->shown()) {   // not one being left
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
             main->choose(at);

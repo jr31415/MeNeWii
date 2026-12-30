@@ -16,6 +16,7 @@
 
 #include "backup.h"
 #include "di.h"
+#include "patcher.h"
 
 namespace {
 
@@ -286,6 +287,19 @@ int main() {
         left->magic = 0;
         DCFlushRange(left, 32);
     }
+    // Mods for the game, if the menu left an order for any: taken up too, into memory of our own.
+    u8* mods = nullptr;
+    u32 mods_size = 0;
+    u8* order_left = (u8*)backup::kAt + patch::kOrderOffset;
+    DCInvalidateRange(order_left, 32);
+    if (patch::get32(order_left) == patch::kOrderMagic && patch::get32(order_left + 4) <= patch::kOrderMost) {
+        mods_size = patch::get32(order_left + 4);
+        DCInvalidateRange(order_left, mods_size);
+        mods = new u8[mods_size];
+        std::memcpy(mods, order_left, mods_size);
+        patch::set32(order_left, 0);                  // so that they are applied once
+        DCFlushRange(order_left, 32);
+    }
     CONF_Init();
     // A backup is played under the cIOS from the start, and stays under it.
     if (is_backup()) need(IOS_ReloadIOS((int)order.slot) >= 0, "the custom IOS is not installed");
@@ -311,6 +325,12 @@ int main() {
     std::memcpy((void*)0x80000000, buf, 0x20);        // the disc's name, where the game looks for it
     DCFlushRange((void*)0x80000000, 0x20);
     need(drive.open_partition(partition, tmd_bytes), "its game partition could not be opened");
+    if (mods) {
+        const char* why = "";
+        starting = "game with its mods";
+        need(patch::prepare(drive, mods, mods_size, is_backup(), why), why);
+        starting = "disc";
+    }
 
     u32 tv;
     GXRModeObj* mode = picture(pal, tv);
@@ -339,12 +359,13 @@ int main() {
     void* to;
     int n, at;
     while (next(&to, &n, &at)) {                      // one read at a time; places on the disc are in words
-        need(drive.command(0x71, (u32)n, (u32)at, to, (u32)n), "the game could not be read");
+        need(mods ? patch::read(to, (u32)n, (u32)at) : drive.command(0x71, (u32)n, (u32)at, to, (u32)n), "the game could not be read");
         DCFlushRange(to, n);
         ICInvalidateRange(to, n);
     }
     void (*game)() = (void (*)())finish();
     need(game != nullptr, "the game could not be read");
+    if (mods) patch::finish();                        // memory patches, and what stays with the game
 
     drive.close();                                    // the partition stays open: the game reads from it
     u32 keep[64];                                     // shutting down wipes words the apploader set, such

@@ -9,7 +9,6 @@
 #include "netconfig.h"
 #include "parental.h"
 #include "pin_window.h"
-#include "riivolution.h"
 #include "settings_pages.h"
 #include "sysconf.h"
 #include "web/browser.h"
@@ -20,10 +19,6 @@ class SettingsScreen : public web::Host {
 public:
     SettingsScreen(Shared& s, int& music);            // music: the menu's, which the Sound page stops
     bool open();                                      // the first page; false: the console's files lack something
-    // Instead of the settings: Riivolution's mods for this disc, to choose among. Left by Back, or by
-    // "Launch", which keeps the choices on the card.
-    bool open_mods(const riiv::Disc& disc);
-    bool launch() const { return launch_; }
     bool step(bool input);                            // one frame; true once the player has left
     void draw(float light);                           // light: 0 black to 1 as it is
     bool hides_pointer() const;                       // the remote's camera view is up
@@ -40,8 +35,6 @@ public:
 private:
     bool start_page(std::string& archive, std::string& page);
     bool open_browser(const char* own);               // the first page, or one of MeNeWii's own; null: the first
-    bool mods_page(const std::string& name, ListPage& page);
-    void mod_pressed(int i);                          // an option of the page's section; -1: Launch; -2: nothing
     void read_console();
     void read_parental();
     std::map<std::string, Bytes> changes();           // what the pages have and the console's file has not
@@ -142,10 +135,6 @@ private:
     Parental parental_, console_parental_;                       // as the pages have them, and as the console does
     std::map<std::string, int> page_kept_;                       // what a page asked to have back on Cancel
     int board_ = -1;                                             // whose ratings these pages show; -1: the console's own
-    bool mods_shown_ = false, launch_ = false, changed_ = false;  // opened for the mods; "Launch"; a choice to be shown
-    riiv::Disc disc_;
-    riiv::Mods mods_;
-    std::vector<std::pair<int, int>> mod_pages_;                 // each page's section and first option
 };
 
 }  // namespace mnw

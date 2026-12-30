@@ -5,14 +5,12 @@
 #include <atomic>
 
 #include "audio.h"
-#include "dialog.h"
 #include "disc_screen.h"
+#include "game_settings.h"
 #include "main_screen.h"
 #include "pin_gate.h"
 
 namespace mnw {
-
-class SettingsScreen;
 
 class ChannelScreen {
 public:
@@ -43,6 +41,7 @@ private:
         u64 id = 0;                                   // the channel's title, and its ratings or the disc's
         std::array<u8, 16> ratings{};
         std::atomic<bool> done{false};
+        std::string game;                             // a disc backup's game, "RMCE01"
         bool own() const { return disc >= 0 && disc != DiscInfo::kWii; }            // the menu's own screen and tune
         bool greyed() const { return dead || (own() && disc != DiscInfo::kGameCube); }        // there is nothing to start
         DiscInfo::State state() const { return (DiscInfo::State)disc; }
@@ -62,8 +61,10 @@ private:
     Mtx settings_place() const;                       // its middle, on the screen
     bool on_settings(const Pointer& p) const;
     void draw_settings();
-    void settings_done();                             // the window has gone
-    void open_mods();                                 // Riivolution's mods for the disc, over its screen
+    void settings_done();                             // the panel has gone
+    riiv::Disc modded() const;
+    void open_settings();                             // the panel over the screen
+    void blur();
 
     Shared& s_;
     MainScreen& main_;
@@ -74,12 +75,12 @@ private:
     Tex picture_;                                     // the channel's screen, while the camera moves
     Button btn_[2];                                   // "Wii Menu", "Start"
     const Anim *grey_, *usable_;                      // "Start" with nothing to start, and as it was
-    enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting, kWindow, kMods } state_ = kOff;
-    Dialog dialog_;
-    std::unique_ptr<SettingsScreen> mods_;            // the list of mods, in the console's own pages
-    int mods_at_ = 0;                                 // frames it has been up
+    enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting, kSettings } state_ = kOff;
+    std::unique_ptr<GameSettings> settings_;
+    Tex small_[3];                                    // the screen made small, for its blur
+    int blurred_ = 0;                                 // ... and which of them has it
     Tex gear_;
-    bool gear_over_ = false, riivolution_ = false, told_ = false;     // told: the window only says something
+    bool gear_over_ = false, riivolution_ = false;
     int t_ = 0;                                       // frames since the press that led here
     int from_ = -1, age_ = -1;                        // the frame the camera set off in; frames since it arrived
     bool changed_ = false;                            // an arrow has led here: the age counts from the cut

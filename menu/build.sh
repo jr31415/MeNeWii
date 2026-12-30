@@ -21,8 +21,16 @@ done
 # The program that starts a Wii game. It is linked where the Wii Menu itself runs, so that a game
 # can load over the rest of memory, and is carried inside the menu.
 if [[ ! -e build/booter_dol.o || -n $(find src/boot src/wii/di.h build.sh -newer build/booter_dol.o) ]]; then
-    powerpc-eabi-g++ "${flags[@]}" -Isrc/wii -fno-exceptions -fno-rtti src/boot/booter.cpp "${mach[@]}" -Wl,--section-start,.init=0x81330000 \
-        -L"$DEVKITPRO/libogc/lib/wii" -logc -lm -o build/booter.elf
+    # The part of the mod patcher that stays in memory with a game: built by itself to lie in the low
+    # memory (src/boot/resident.ld), and carried in the booter as bytes.
+    powerpc-eabi-g++ -DGEKKO -DHW_RVL -Os -Wall -Wextra -mcpu=750 -meabi -msoft-float -mno-sdata -G 0 -mmultiple \
+        -ffreestanding -fno-exceptions -fno-rtti -fno-tree-loop-distribute-patterns -fno-jump-tables -fno-asynchronous-unwind-tables \
+        -I"$DEVKITPRO/libogc/include" -nostdlib -T src/boot/resident.ld src/boot/resident.cpp -o build/resident.elf -lgcc
+    powerpc-eabi-objcopy -O binary build/resident.elf build/resident.bin
+    (cd build && { bin2s -a 32 -H resident_bin.h resident.bin; echo; } > resident_bin.S)
+    powerpc-eabi-gcc "${mach[@]}" -c build/resident_bin.S -o build/resident_bin.o
+    powerpc-eabi-g++ "${flags[@]}" -Isrc/wii -Ibuild -fno-exceptions -fno-rtti src/boot/{booter,patcher,patch_disc}.cpp build/resident_bin.o \
+        "${mach[@]}" -Wl,--section-start,.init=0x81330000 -L"$DEVKITPRO/libogc/lib/wii" -logc -lm -o build/booter.elf
     elf2dol build/booter.elf build/booter.dol
     (cd build && { bin2s -a 32 booter.dol; echo; } > booter_dol.S)
     powerpc-eabi-gcc "${mach[@]}" -c build/booter_dol.S -o build/booter_dol.o

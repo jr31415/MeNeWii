@@ -63,13 +63,21 @@ Reading the banners needs the console's common key, which is read from the conso
 
 The only times channels are written to or removed from the console are the SD card's: Move to the card, and Copy or Move from it.
 
-## Riivolution
+## Game settings and patches
 
-With a game disc in the drive, the Disc Channel's screen has a settings button in its corner (the cogwheel is drawn by MeNeWii: the console has no such picture). Its **Riivolution** lists the disc's mods as Riivolution's own menu does: from the XML files in `riivolution/` on the SD card that are meant for this disc, a page for each section, each press moving an option to its next choice, "Disabled" among them. **Launch** starts the game with those mods, with no other menu on the way.
+With a disc in the drive, or on a disc backup's channel, the channel's screen has a settings button in its corner. It opens a panel over the blurred screen with the settings there are (MeNeWii's own, drawn with the console's dialog window and buttons; the cogwheel is drawn by MeNeWii). For now there is one:
 
-MeNeWii does not apply the mods itself: [RiftWii](https://github.com/KakarottoCake/Riftwii) does, and has to be on the SD card in `apps/riftwii/` (it is not included). Launch writes the choices to `riftwii/choices/menewii.txt`, and to `riivolution/config/<first four letters of the game's ID>.xml` where Riivolution keeps them, then starts RiftWii told to boot the disc from that file (`--launch game=<ID> from=disc choices=menewii.txt`). RiftWii shows its progress as text while it does.
+**Launch with patches** lists the game's [Riivolution](https://wiibrew.org/wiki/Riivolution) mods, from the XML files in `riivolution/` on the SD card that are meant for it: a page for each section (more than one where a section has more than three options), each press moving an option to its next choice, "No" among them. **Launch** saves the choices where Riivolution keeps them (`riivolution/config/<first four letters of the game's ID>.xml`) and starts the game.
 
-Only XML files in the SD card's `riivolution/` are listed, not those on a USB drive or the network. It is for discs only: backups do not have the button. Tried on the computer and in Dolphin with made-up XML files and a stand-in program that records how it was started, **never with RiftWii itself**.
+MeNeWii applies the mods itself; nothing else is needed on the card. What it does:
+
+- **Files and folders** of the mods replace or add to the game's own. The changed files are read from the SD card while the game runs, everything else from the disc or backup.
+- **Memory patches** (by address, with a check of what was there, or found by searching) are made in the game's first program before it starts.
+- Games that start a second program from a launcher (Wii Sports + Wii Sports Resort does) keep their mods in it.
+
+Not done: **a mod's own save game** (`<savegame>`) is ignored, so **the mod saves over the game's ordinary save**; code injection (`ocarina`); mods on a USB drive or the network (the XML files and their files have to be on the SD card, which must be FAT32).
+
+Tried in Dolphin with Wii Sports + Wii Sports Resort and made-up mods (part of a file, whole files, a folder, a program and a memory patch). **Never yet on a console**, and backups with mods need d2x, which Dolphin does not have. How it works is in `src/boot/`: `patch_disc.cpp` builds the new file table, `patcher.cpp` finds each program's disc reads, and `resident.cpp` is the part that stays beside the game and answers them.
 
 ## Build
 

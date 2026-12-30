@@ -21,6 +21,7 @@
 #include "card.h"
 #include "cios.h"
 #include "../boot/backup.h"
+#include "../boot/patch.h"
 #include "gc_cards.h"
 #include "log.h"
 #include "save_store.h"
@@ -436,10 +437,15 @@ void read_clock(Clock& c, std::int64_t shift) {
     u32 level;
     _CPU_ISR_Disable(level);
     (void)level;
-    // Left where the booter looks: a backup's place on the card or drive, a program, or nothing.
+    // Left where the booter looks: a backup's place on the card or drive, a program, or nothing; and
+    // past a backup's place, the order for a game's mods (boot/patch.h), already part of `what`.
     if (what) std::memmove((void*)backup::kAt, what, bytes);    // the menu's memory may be there
     else *(u32*)backup::kAt = 0;
     DCFlushRange((void*)backup::kAt, what ? bytes : 32);
+    if (bytes <= patch::kOrderOffset) {               // no mods: nothing of an earlier time is taken for them
+        *(u32*)(backup::kAt + patch::kOrderOffset) = 0;
+        DCFlushRange((void*)(backup::kAt + patch::kOrderOffset), 32);
+    }
     for (int i = 0; i < 18; i++) {
         if (!d.len[i]) continue;
         std::memcpy((void*)d.to[i], booter_dol + d.from[i], d.len[i]);
@@ -475,6 +481,7 @@ struct Chosen {
     bool progressive = false;                         // the console's setting as the menu left it
     std::shared_ptr<backup::Order> backup;            // for kBackup: a disc's image
     std::shared_ptr<Bytes> program;                   // ... or a WAD's program, after the words that say so
+    std::shared_ptr<Bytes> modded;                    // for kRiivolution: what the booter is left, mods and all
     std::string problem;                              // ... or why it cannot be started
 };
 
@@ -537,6 +544,32 @@ void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard&
         for (size_t i = 0; i < map.runs.size(); i++) o.list.runs[i] = {map.runs[i].at, map.runs[i].sector, map.runs[i].count};
         report("backup: %s with IOS%d, %u pieces", which.key.c_str(), slot, (unsigned)map.runs.size());
     }
+}
+
+// The chosen mods as the order the booter takes, after the backup's place on the card or drive if it
+// is one (else noughts there: the disc in the drive).
+void prepare_mods(Chosen& c, const riiv::Disc& disc, WiiCard& sd) {
+    static_assert(sizeof(backup::Order) <= patch::kOrderOffset, "the mods' order would lie over the backup's");
+    if (!sd.ready()) { c.problem = "The SD card with the mods could not be read."; return; }
+    const std::unique_ptr<Disk> card = wii_card_disk();
+    if (!card || card->sector_size() != 512) { c.problem = "The SD card must be FAT32, NTFS or ext for mods."; return; }
+    const riiv::Sectors sectors = [&](const std::string& path, std::vector<patch::Run>& runs) {
+        FileMap map;
+        if (!card->map(path, map)) return false;
+        for (const FileMap::Run& r : map.runs) runs.push_back({r.sector, r.count});
+        return true;
+    };
+    u32 console = 0;
+    ES_GetDeviceID(&console);
+    const riiv::Plan plan = riiv::plan(sd, sectors, disc, riiv::read(sd, disc), fmt("%08X", (unsigned)console));
+    report("mods: %d files, %d changes in memory, %d missing%s%s%s", plan.files, plan.memory, plan.missing,
+           plan.saves ? ", wants its own saves" : "", plan.codes ? ", wants code injection" : "", plan.problem.c_str());
+    if (!plan.problem.empty()) { c.problem = plan.problem; return; }
+    const size_t bytes = plan.order.empty() ? (c.backup ? sizeof(backup::Order) : 0) : patch::kOrderOffset + plan.order.size();
+    if (!bytes) return;                               // nothing is chosen: the disc as it is
+    c.modded = std::make_shared<Bytes>(bytes, 0);
+    if (c.backup) std::memcpy(c.modded->data(), c.backup.get(), sizeof(backup::Order));
+    if (!plan.order.empty()) std::memcpy(c.modded->data() + patch::kOrderOffset, plan.order.data(), plan.order.size());
 }
 
 Chosen run() {
@@ -666,14 +699,19 @@ Chosen run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();
-    Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, ""};
+    Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, nullptr, ""};
     if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
-    if (chosen.leave == Leave::kRiivolution) {        // RiftWii starts the disc with the mods, showing no menu
-        Bytes dol;
-        if (sd.ready() && app_program(sd, "/apps/riftwii", &dol))
-            chosen.program = for_booter(dol, {"sd:/apps/riftwii/boot.dol", "--launch", "game=" + chosen.disc.id, "from=disc",
-                                              std::string("choices=") + riiv::kRiftChoices, "return_to=menu"});
-        else chosen.problem = "RiftWii could not be read from the SD card.";
+    if (chosen.leave == Leave::kRiivolution) {        // the disc in the drive or a backup, with mods
+        riiv::Disc disc{chosen.disc.id, chosen.disc.number, chosen.disc.version};
+        if (!menu.backup.key.empty()) {
+            prepare_backup(chosen, menu.backup, nand, sd, usb);
+            Volume* v = menu.backup.volume ? (usb.ready() ? (Volume*)&usb : nullptr) : (sd.ready() ? &sd : nullptr);
+            u8 head[8] = {};
+            if (chosen.backup && v && disc_header(*v, menu.backup.path, head)) disc = {menu.backup.key.substr(5), head[6], head[7]};
+            else if (chosen.problem.empty()) chosen.problem = "The game could not be read.";
+        }
+        if (chosen.problem.empty()) prepare_mods(chosen, disc, sd);
+        if (!chosen.problem.empty()) chosen.backup = nullptr;    // not without the mods it was asked for
     }
     write_log();
     write_log = nullptr;
@@ -696,8 +734,9 @@ int main(int, char**) {
     try { chosen = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
-    if ((chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) && !chosen.backup && !chosen.program) problem = chosen.problem;
-    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || ((chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) && (chosen.backup || chosen.program))) {   // everything of the menu is shut down by now
+    if (!chosen.problem.empty()) problem = chosen.problem;
+    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || (chosen.leave == Leave::kRiivolution && chosen.problem.empty()) ||
+        (chosen.leave == Leave::kBackup && (chosen.backup || chosen.program))) {   // everything of the menu is shut down by now
         WPAD_Shutdown();
         ISFS_Deinitialize();
         if (chosen.leave == Leave::kTitle) {
@@ -705,12 +744,13 @@ int main(int, char**) {
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
         } else if (chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) {
+            if (chosen.modded) start_wii_disc(chosen.modded->data(), chosen.modded->size());
             if (chosen.program) {                     // it will want the card and drives afresh
                 __io_usbstorage.shutdown();
                 USB_Deinitialize();
                 start_wii_disc(chosen.program->data(), chosen.program->size());
             }
-            start_wii_disc(chosen.backup.get(), sizeof *chosen.backup);
+            start_wii_disc(chosen.backup.get(), chosen.backup ? sizeof *chosen.backup : 0);      // or the disc, no mods chosen
         } else if (chosen.disc.state == DiscInfo::kGameCube) {
             problem = start_gamecube(chosen.disc.region, chosen.progressive);
         } else {

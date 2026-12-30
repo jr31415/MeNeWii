@@ -19,3 +19,9 @@ keys.bin
 
 .DS_Store
 __pycache__/
+
+# Disc images and backups for testing: never committed
+*.rvz
+*.iso
+*.wbfs
+*.wad
