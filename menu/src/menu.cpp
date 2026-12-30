@@ -179,6 +179,14 @@ void Menu::watch_idle() {
 // second, so every fifth frame takes two, and what is drawn after a step is drawn that much further
 // on than the step left it.
 int Menu::frame() {
+    // Shutting down, as the menu does it: files being worked on are finished first; then every sound
+    // ends and nothing more is acted on, while the picture goes to black in 20 frames of the TV.
+    if (shutting_ && (shut_ || !(loaded_ && options_->working()))) {
+        if (!shut_++ && s_.speakers_off) s_.speakers_off();
+        if (Sounds* all = s_.sounds) all->clear();
+        for (Pointer& p : s_.ptr) p.down = p.up = p.held = 0;
+        s_.typed.clear();
+    }
     due_ += s_.frame_ms / Shared::kStepMs;
     int steps = 0;
     for (; due_ > 0.999f && leave == Leave::kNone; due_ -= 1, steps++) {
@@ -376,6 +384,11 @@ void Menu::grid_step(bool input) {
 }
 
 void Menu::draw() {
+    draw_screen();
+    if (shut_) gfx::fill(0, 0, gfx::kW, gfx::kH, std::min(shut_ - 1, 20) * 255 / 20);
+}
+
+void Menu::draw_screen() {
     gfx::scene_begin(0xFF);
     if (back_) { back_->draw(); return; }
     if (health_) { if (!black_) health_->draw(); return; }

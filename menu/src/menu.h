@@ -21,6 +21,8 @@ public:
     void step();                                      // a 60th of a second: acts on the inputs and moves everything on
     int frame();                                      // one frame of the TV: the steps its length calls for, and how many
     void draw();                                      // the picture, pointers and all
+    void shut_down() { shutting_ = true; }            // the power or Reset button was pressed
+    bool shut() const { return shut_ >= 22; }         // ... and the picture has faded out
     Leave leave = Leave::kNone;                       // set when the menu is done
     u64 title = 0;                                    // the channel to start, when leaving for one
     std::unique_ptr<Sounds> sounds;
@@ -44,6 +46,7 @@ private:
     void restart();                                   // the menu again, as after "Wii Menu" there
     void show_loading();                              // puts up the loading screen, if the console has one
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
+    void draw_screen();                               // all but what lies over everything
     void grid_step(bool input);
     void note_start(const Slot& what);                // writes the play record
 
@@ -76,6 +79,8 @@ private:
     int black_ = 0, before_ = 0;                      // frames since the notice went away; since the music began
     int music_ = 0;
     float due_ = 0;                                   // steps, and parts of one, not yet taken
+    bool shutting_ = false;
+    int shut_ = 0;                                    // frames of the TV since the fade of shutting down began
     float idle_ms_ = 0;                               // since anyone last touched anything
     bool dimmed_ = false;
     float rest_x_[kPads] = {}, rest_y_[kPads] = {}, rest_roll_[kPads] = {};   // where a pointer last moved from

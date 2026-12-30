@@ -8,6 +8,7 @@ namespace mnw {
 
 class OptionsScreen {
 public:
+    bool working() const { return front_ && front_->working(); }
     enum Choice { kNothing, kBack, kSettings };
     explicit OptionsScreen(Shared& s);
     void open();                                      // as the screen begins to show

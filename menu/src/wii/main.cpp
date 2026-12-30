@@ -474,7 +474,9 @@ Chosen run() {
         return nullptr;
     }, &loader, nullptr, 256 * 1024, 40);
     gfx::gx_black(false);
-    while (menu.leave == Leave::kNone && !power_pressed && !reset_pressed && loader.problem.empty()) {
+    // The power and Reset buttons are acted on once the picture has faded out.
+    while (!menu.shut() && (menu.leave == Leave::kNone || power_pressed || reset_pressed) && loader.problem.empty()) {
+        if (power_pressed || reset_pressed) menu.shut_down();
         read_remotes(sh);
         keyboard.read(sh);
         read_clock(sh.clock, sh.clock_shift);
@@ -488,6 +490,8 @@ Chosen run() {
         gfx::frame_end();
     }
     gfx::gx_black(true);
+    VIDEO_WaitVSync();
+    VIDEO_WaitVSync();
     set_dimmed(false);                                // whatever comes next gets the full picture
     wii_remotes_quiet();
     LWP_JoinThread(thread, nullptr);
@@ -535,6 +539,7 @@ int main(int, char**) {
         std::printf("\n  MeNeWii cannot start.\n\n  %s\n\n  Press HOME to go back.\n", problem.c_str());
         for (;;) { WPAD_ScanPads(); if (WPAD_ButtonsDown(0) & WPAD_BUTTON_HOME || power_pressed || reset_pressed) break; VIDEO_WaitVSync(); }
     }
-    if (power_pressed) SYS_ResetSystem(SYS_POWEROFF, 0, 0);
+    if (power_pressed) SYS_ResetSystem(SYS_POWEROFF, 0, 0);     // to standby, or on with WiiConnect24, as set
+    if (reset_pressed) SYS_ResetSystem(SYS_RESTART, 0, 0);      // the console starts over
     return 0;
 }

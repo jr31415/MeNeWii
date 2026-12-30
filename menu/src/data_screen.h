@@ -21,6 +21,7 @@ public:
     // One frame. back: the bar's Back was pressed in this one; flashing: that button is still at it.
     // True once the screen has gone.
     bool step(bool input, bool back, bool flashing);
+    bool working() const { return state_ == kWorking; }  // files are being copied or erased
     bool wants_back() const { return state_ == kNormal || (state_ == kWindow && !closing_) || state_ == kMessage || state_ == kNote; }
     // What the Back button is to do now: go and come again, go, or come.
     enum Bar { kKeep, kBlink, kHide, kShow };
