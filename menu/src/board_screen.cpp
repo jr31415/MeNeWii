@@ -131,6 +131,9 @@ void BoardScreen::load() {
     auto make = [&](const Arc& a, const char* name) { return std::unique_ptr<Layout>(new Layout(a, name, s_.files.fonts)); };
     std::unique_ptr<Layout> bar = make(board, "my_IplTop_c");
     btn_ = make(buttons, kBtn);
+    // The file has the chooser's longer half of the bar 7 units into the other half and 5 units off its line.
+    // The Wii Menu draws the two joined and level, as the calendar's pair (a4) is.
+    if (Pane* q = btn_->pane("BtnL_a6_1")) { q->srt[Pane::X] = -33; q->srt[Pane::Y] = 0; }
     back_ = make(board, "my_BbsMask_a");
     cal_ = make(calendar, "my_IplTop_g");
     place_ = make(calendar, "my_IplTop_f");
