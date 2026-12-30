@@ -30,6 +30,13 @@ struct Network {
 // information elements after it. A name is listed once, with its strongest signal; hidden ones are not.
 std::vector<Network> parse_scan(const u8* data, size_t size);
 
+// The number the Wii Menu puts with a connection test that failed, and which of its messages goes
+// with it (its NETGetStartupErrorCodeEx and Setting::getErrorNum). failure: the console's network
+// error (small and negative), or what was wrong with the server's answer: -52100, its name was not
+// found; -52200, anything else. Europe has messages of its own.
+int network_error_code(int failure, int kind);
+int network_error_message(int code, bool europe);
+
 class NetConfig {
 public:
     static constexpr int kSlots = 3;
@@ -41,6 +48,7 @@ public:
 
     Type type(int slot) const;
     int used() const;                                 // the connection the console uses, or -1
+    int kind(int slot) const;                         // as error codes number it: 20 wired, 30 or 40 wireless, and the slot
     Connection get(int slot) const;                   // one not set up: a new wireless one, all automatic
     void put(int slot, const Connection& c);          // as edited: it has not passed a test since
     void use(int slot);                               // does nothing for one that is not set up
@@ -54,7 +62,7 @@ private:
     static constexpr u8 kCable = 0x01, kAutoDns = 0x02, kAutoIp = 0x04, kProxy = 0x10, kTested = 0x20, kUsed = 0x80;
     // Where things are within a connection. The proxy is there twice.
     static constexpr size_t kIp = 4, kMask = 8, kGateway = 12, kDns1 = 16, kDns2 = 20, kMtu = 26, kProxy1 = 0x24, kProxy2 = 0x16C,
-                            kSsid = 0x7C4, kSsidLength = 0x7E5, kSecurity = 0x7E9, kKeyLength = 0x7ED, kKey = 0x7F0;
+                            kMethod = 0x7C2, kSsid = 0x7C4, kSsidLength = 0x7E5, kSecurity = 0x7E9, kKeyLength = 0x7ED, kKey = 0x7F0;
     static constexpr size_t kServer = 4, kServerSize = 255, kPort = 260, kUser = 262, kPassword = 295, kNameSize = 32;
     u8 flags(int slot) const { return ok() && slot >= 0 && slot < kSlots ? file_[kHeader + slot * kEach] : 0; }
     u8& flags_of(int slot) { return file_[kHeader + slot * kEach]; }

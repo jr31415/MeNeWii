@@ -19,14 +19,36 @@ lwp_t thread = LWP_THREAD_NULL;
 volatile int result = -1;                             // 0 while the thread is at work
 u64 started = 0;
 
-bool through() {
+s32 ask(const char* device, s32 number, s32 in, s32 out, ioctlv* v);
+
+// Why the network did not come up, asked of IOS as the console's own library asks: the state of the
+// link, then what its network stack says is wrong with the settings (option 0x1003).
+int why_down() {
+    alignas(32) static u32 status[8], what[8] = {0xFFFE, 0x1003}, length[8];
+    alignas(32) static s32 error[8];
+    alignas(32) static ioctlv v[3];
+    std::memset(status, 0, sizeof status);
+    v[0] = {status, sizeof status};
+    if (ask("/dev/net/ncd/manage", 7, 0, 1, v) >= 0 && !status[0]) {
+        if (status[1] == 1) return -121;              // still trying to connect
+        if (status[1] == 2) return -45;               // there is no link to make
+    }
+    std::memset(error, 0, sizeof error);
+    length[0] = 4;
+    v[0] = {what, 8};
+    v[1] = {error, 4};
+    v[2] = {length, 4};
+    return ask("/dev/net/ip/top", 0x1C, 1, 2, v) >= 0 && error[0] < 0 && error[0] > -30000 ? error[0] : -1;
+}
+
+int through() {
     s32 up = -EAGAIN;
     for (int i = 0; i < 100 && up == -EAGAIN; i++) { up = net_init(); if (up == -EAGAIN) usleep(100 * 1000); }
-    if (up < 0) return false;
+    if (up < 0) return why_down();
     const hostent* host = net_gethostbyname(kServer);
-    if (!host || !host->h_addr_list || !host->h_addr_list[0]) return false;
+    if (!host || !host->h_addr_list || !host->h_addr_list[0]) return -52100;
     const s32 s = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (s < 0) return false;
+    if (s < 0) return -52200;
     sockaddr_in to;
     std::memset(&to, 0, sizeof to);
     to.sin_len = 8;
@@ -42,13 +64,13 @@ bool through() {
         good = got == 12 && !std::memcmp(answer, "HTTP/1.", 7) && !std::memcmp(answer + 9, "200", 3);
     }
     net_close(s);
-    return good;
+    return good ? 1 : -52200;
 }
 
 void* test(void*) {
-    const bool good = through();
+    const int how = through();
     net_deinit();                                     // so that the next test reads the settings anew
-    result = good ? 1 : -1;
+    result = how;
     return nullptr;
 }
 

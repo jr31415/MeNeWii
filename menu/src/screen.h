@@ -116,7 +116,7 @@ struct Shared {
     std::function<void()> look_for_lan{};
     std::function<bool(u8 mac[6])> lan_address{};
     std::function<void()> start_net_test{};
-    std::function<int()> poll_net_test{};
+    std::function<int()> poll_net_test{};             // 0 at work, 1 through, else how it failed (netconfig.h)
     // A search for wireless networks, run and polled the same way: then 1 with what it found.
     std::function<void()> start_scan{};
     std::function<int(std::vector<Network>&)> poll_scan{};

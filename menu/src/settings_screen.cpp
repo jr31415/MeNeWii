@@ -710,8 +710,9 @@ void SettingsScreen::step_test() {
         test_ = kThrough;                              // the page notices within a second
         values_["funcResult"] = js::Value(1);
     } else {
+        const int code = network_error_code(result, network().kind(profile_));
         save_network(NetConfig(before_test_));
-        dialog_.open(s_.files.text(411), s_.files.text(46));
+        dialog_.open(s_.files.text(400) + std::to_string(code) + "\n" + s_.files.text(network_error_message(code, s_.set.region == 2)), s_.files.text(46));
         test_ = dialog_.active() ? kFailed : kNoTest;
         if (test_ == kNoTest) values_["funcResult"] = js::Value(2);
     }

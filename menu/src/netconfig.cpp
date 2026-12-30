@@ -14,6 +14,37 @@ int NetConfig::used() const {
     return -1;
 }
 
+int NetConfig::kind(int slot) const {
+    if (type(slot) == kWired) return 20 + slot;
+    return (type(slot) == kWireless && file_[kHeader + slot * kEach + kMethod] == 1 ? 40 : 30) + slot;
+}
+
+int network_error_code(int failure, int kind) {
+    if (failure <= -30000) return kind - failure;
+    const bool wired = kind >= 20 && kind < 30;
+    int base = 50100;
+    switch (failure) {
+        case -45: base = 50200; break;
+        case -28: base = 50300; break;
+        case -62: base = 50400; break;
+        case -100: case -101: case -102: base = 52000; break;
+        case -111: base = 52700; break;
+        case -121: base = wired ? 51400 : 51000; break;
+        case -39: case -48: case -76: case -112: base = wired ? 51400 : 51300; break;
+    }
+    return base + kind;
+}
+
+int network_error_message(int code, bool europe) {
+    static const int kBelow[] = {33000, 50200, 50300, 50400, 50500, 51040, 51050, 51100, 51400, 51500, 52100, 52200, 52300, 52500,
+                                 52600, 52700, 52800, 55000};
+    static const int kMessage[] = {404, 405, 406, 407, 408, 409, 420, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419};
+    const int own = europe ? 20 : 0;
+    if (code >= 32001 && code <= 32003) return code - 32001 + 401 + own;
+    for (int i = 0; i < 18; i++) if (code < kBelow[i]) return kMessage[i] + own;
+    return 453;
+}
+
 Connection NetConfig::get(int slot) const {
     Connection c;
     if (type(slot) == kNone) return c;
