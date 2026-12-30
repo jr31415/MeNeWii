@@ -103,7 +103,6 @@ BoardScreen::BoardScreen(Shared& s)
              [this](bool shown) { arrows(shown); },
              [this](bool back) {
                  mail_p_.once(back ? from_book_ : to_book_);
-                 cards_shown_ = back;
                  grow_p_[2] = Play();                        // the card's swelling would hold it back
              },
              [this](const std::string& back, const std::string& right) {
@@ -436,7 +435,6 @@ void BoardScreen::press(int t) {
     if (t == kAddress && book_.load(s_.files.layout("board"))) {
         s_.play("WIPL_SE_DECIDE");
         over_[t] = false;
-        cards_shown_ = true;
         book_.open();
         enter(kBook);
         return;
@@ -866,7 +864,7 @@ bool BoardScreen::step(bool input) {
         if (t_ == kReplyVeil) { read_->veil(true); post_.write(true); post_.address(""); book_right_ = false; }
         if (t_ == kPhotoOn) post_.attach(notes_.letter(opening_).photo);
         if (t_ == kPhotoBarGoes) change_p_.start(change_, 3660, 3673);
-        if (t_ == kPhotoBook) { book_.choose(true); cards_shown_ = false; enter(kChoose); }
+        if (t_ == kPhotoBook) { book_.choose(true); enter(kChoose); }
         break;
     case kPhotoFromBook:                              // "Back" from the book: the sheet goes, the photo is clear
         if (t_ == kNoneBarGoes) change_p_.start(change_, 4513, 4528);
@@ -912,7 +910,7 @@ bool BoardScreen::step(bool input) {
             btn_->set_text("T_CalAdd_R", "");
             change_p_.start(change_, 4700, 4715);
         }
-        if (t_ == kBookComes) { book_.choose(); cards_shown_ = false; enter(kChoose); }
+        if (t_ == kBookComes) { book_.choose(); enter(kChoose); }
         break;
     case kChoose:
         if (photo_send_ && t_ == kPhotoBookBack) {
@@ -1065,7 +1063,8 @@ void BoardScreen::draw() {
     if (mode_ == kChooser || mode_ == kToChooser || (mode_ == kFromChooser && !mail_p_.done()) || (mode_ == kToWrite && (t_ < kCardsGo || !mail_p_.done())) ||
         (mode_ == kFromWrite && t_ >= kCardsReturn) || mode_ == kTrying || (mode_ == kToLetter && (t_ < kCardsGo || !mail_p_.done())) ||
         (mode_ == kFromChoose && t_ >= kNoneCards) ||
-        (mode_ == kBook && (cards_shown_ || !mail_p_.done()))) {
+        // The cards leave for the book, but the layout's shaded strip stays behind it.
+        mode_ == kBook || (from_card_ && (mode_ == kDropping || mode_ == kWrite || mode_ == kKeys))) {
         mail_p_.apply();
         for (const Play& g : grow_p_) g.apply();
         mail_->draw(p);

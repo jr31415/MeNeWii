@@ -91,7 +91,6 @@ private:
     bool find_sender(const Letter& l);                // among the friends who have answered; into to_
     Keyboard keys_;
     AddressBook book_;
-    bool cards_shown_ = false;                        // the three, while the book comes and goes
     bool book_right_ = false;                         // the bar has a right button for it
     std::string text_;                                // of the memo being written
     std::string posted_;                              // the path of the one just posted
