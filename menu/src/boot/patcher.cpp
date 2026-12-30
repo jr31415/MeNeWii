@@ -4,8 +4,10 @@
 #include <ogc/lwp_heap.h>
 #include <ogc/machine/processor.h>
 #include <sdcard/wiisd_io.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
@@ -142,6 +144,73 @@ void apply(u32 word, u32 len, u8* out) {
 
 bool fail(const char*& why, const char* what) { why = what; return false; }
 
+// ---- The part that stays, tried before the game depends on it: a read is put to it with this
+// program's own IOS calls, and what comes back compared with the booter's own way of reading.
+typedef int (*Hook)(int fd, int cmd, void* in, int in_len, void* out, int out_len, Callback cb, void* context);
+volatile int answered;
+int answer(int result, void*) { answered = result ? result : -1; return 0; }
+
+constexpr u32 kMost = 0x2000;
+struct Trial { u32 word, len; u8* want; };            // what to ask for, and what should come back
+Trial trials[2];
+int trials_count;
+
+// Read the booter's way, while the booter still has the card: the start of a stretch from the card and
+// of one from the disc.
+bool prepare_trials(const char*& why) {
+    alignas(32) static u8 want[2][kMost];
+    trials_count = 0;
+    for (const u32 kind : {(u32)kSd, (u32)kDisc})
+        for (u32 i = 0; i < resident->segments_count; i++) {
+            const Segment& s = resident->segments[i];
+            if (s.kind != kind) continue;
+            Trial& t = trials[trials_count];
+            t = {kVirtualWord + s.at / 4, std::min(di::round32(s.len + (s.at & 3)), kMost), want[trials_count]};
+            if (!read_any(t.word, t.want, t.len)) return fail(why, kind == kSd ? "the SD card could not be read" : "the disc could not be read");
+            trials_count++;
+            break;
+        }
+    return true;
+}
+
+bool try_read(const Trial& t, const char*& why) {
+    alignas(32) static u32 block[8];
+    alignas(32) static u8 got[kMost];
+    static char said[96];
+    std::memset(block, 0, sizeof block);
+    block[0] = 0x71u << 24;
+    block[1] = t.len;
+    block[2] = t.word;
+    DCFlushRange(block, sizeof block);
+    std::memset(got, 0xA5, t.len);
+    DCFlushRange(got, t.len);
+    answered = 0;
+    ((Hook)kCodeAt)(drive_->fd, 0x71, block, sizeof block, got, (int)t.len, answer, nullptr);
+    for (int ms = 0; ms < 8000 && !answered; ms += 2) usleep(2000);
+    const char* wrong = !answered ? "did not answer" : answered != 1 ? "could not read" : std::memcmp(got, t.want, t.len) ? "read something else" : nullptr;
+    if (!wrong) return true;
+    std::snprintf(said, sizeof said, "the part that stays with it %s (step %u)", wrong, (unsigned)(answered ? resident->wrong_at : resident->state));
+    return fail(why, said);
+}
+
+bool try_resident(const char*& why) {
+    Resident& r = *resident;
+    static Site sites[kSites];
+    const u32 count = r.sites_count;
+    std::memcpy(sites, r.sites, sizeof sites);
+    r.sites[0] = {0xFFFFFFFF, 0, (u32)IOS_IoctlAsync, (u32)IOS_OpenAsync, (u32)IOS_CloseAsync, (u32)IOS_IoctlvAsync, 0};
+    r.sites_count = 1;                                // none that a read could meet
+    r.site = 0;
+    bool good = true;
+    for (int i = 0; i < trials_count && good; i++) good = try_read(trials[i], why);
+    std::memcpy(r.sites, sites, sizeof sites);
+    r.sites_count = count;
+    r.site = 0;
+    r.known = 0;                                      // the game's first read starts the card, as was just tried
+    DCFlushRange(resident, sizeof *resident);
+    return good;
+}
+
 }  // namespace
 
 bool prepare(di::Drive& drive, const u8* order, u32 order_size, bool d2x, const char*& why) {
@@ -226,7 +295,7 @@ bool read(void* to, u32 len, u32 word) {
     return true;
 }
 
-void finish() {
+bool finish(const char*& why) {
     // The changes to the program in memory.
     const u32 files = get32(order_ + 8), memories = get32(order_ + 12);
     u32 at = 16;
@@ -253,8 +322,9 @@ void finish() {
         DCFlushRange((void*)where, len);
         ICInvalidateRange((void*)where, len);
     }
+    if (!prepare_trials(why)) return false;
     if (sd_fd >= 0) IOS_Close(sd_fd);
-    if (!d2x_) __io_wiisd.shutdown();
+    if (!d2x_) __io_wiisd.shutdown();                 // the part that stays starts it for itself
     DCFlushRange(resident, (u32)(*(volatile u32*)0x80003128) - (u32)resident);
     std::memcpy((void*)kCodeAt, resident_bin, resident_bin_size);
     *(Resident**)kPointerAt = resident;
@@ -263,6 +333,7 @@ void finish() {
     ICInvalidateRange((void*)kCodeAt, resident_bin_size);
     *(volatile u32*)0x80003128 = (u32)resident;       // the second memory ends below what stays
     DCFlushRange((void*)0x80003128, 4);
+    return try_resident(why);
 }
 
 }  // namespace patch

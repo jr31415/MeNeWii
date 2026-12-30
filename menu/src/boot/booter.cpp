@@ -365,7 +365,11 @@ int main() {
     }
     void (*game)() = (void (*)())finish();
     need(game != nullptr, "the game could not be read");
-    if (mods) patch::finish();                        // memory patches, and what stays with the game
+    if (mods) {                                       // memory patches, and what stays with the game
+        const char* why = "";
+        starting = "game with its mods";
+        need(patch::finish(why), why);
+    }
 
     drive.close();                                    // the partition stays open: the game reads from it
     u32 keep[64];                                     // shutting down wipes words the apploader set, such

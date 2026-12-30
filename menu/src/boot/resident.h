@@ -34,7 +34,9 @@ struct alignas(32) Resident {
     void* context;
     u8* out;
     u32 word, len, pos, end;                          // pos, end: in the virtual space
-    u32 state, chunk, skip, bounced, failed, retried, waited;
+    u32 state, chunk, skip, bounced, failed, retried;
+    u32 wrong_at;                                     // the step that last failed (resident.cpp), for the booter to say
+    u32 step, last, since, widening;                  // of starting the card: the next step, the one to stop at
     u32 site;                                         // whose program's IOS calls are being used
     int di, sd;                                       // open files; sd: -1 when not open
     u32 rca, known, sdhc, ready;                      // of the SD card
