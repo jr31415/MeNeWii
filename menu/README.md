@@ -41,8 +41,6 @@ Wii Settings uses the console's own fonts, a Korean console's included. Erasing 
 
 The menu keeps its own record of its channels on the SD card, in `menewii/menu.txt`: where each is on the grid, which have been erased from the menu, and whether the SD Card Menu's welcome has been read. The first time a card without that file is in, the Wii Menu's layout is copied into it, and from then on the card's copy is the one used. The Wii Menu's own record (`iplsave.bin`) is only ever read. There are 8 pages of channels (the Wii Menu has 4; `kPages` in `menu/src/main_screen.h`). So arranging channels and erasing them from the menu change nothing on the console: an erased channel stays installed (and keeps its space), the real Wii Menu still shows it, and it comes back here by copying it from an SD card, or by removing its `erased` line from `menu.txt`. Without an SD card, what is moved or erased lasts only until the menu is left.
 
-Each channel's picture file is also copied once to `menewii/banners/` on the card, for looking into pictures that come out wrong on a console. They are Nintendo's and the channel makers' files: don't commit or share them.
-
 ## Backups
 
 **MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` (folders inside them too) on the SD card and on a USB drive: `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`. + and - turn the pages of a long list.

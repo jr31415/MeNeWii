@@ -75,25 +75,6 @@ void note_settings(Nand& nand) {
     report("remotes: rumble setting %d, speaker volume %d", (int)settings.number("BT.MOT", 1), (int)settings.number("BT.SPKV", 0x58));
 }
 
-// Each channel's picture file, put on the card once, so a picture that comes out wrong on a console can
-// be looked at. It is the owner's own, and is never read back.
-void keep_banners(Nand& nand, WiiCard& sd, int language) {
-    if (!__io_wiisd.isInserted() || !sd.mount()) return;
-    int kept = 0;
-    for (const Channel& c : find_channels(nand, language)) {
-        const std::string to = "/menewii/banners/" + fmt("%08x%08x.app", (unsigned)(c.id >> 32), (unsigned)c.id);
-        Bytes file;
-        u32 there = 0;
-        if (!nand.read(c.path, file) || file.empty() || (sd.size(to, there) && there == file.size())) continue;
-        if (!sd.create(to)) return;
-        const bool ok = sd.write(0, file.data(), file.size());
-        if (!sd.close() || !ok) { sd.remove(to); return; }   // a full card, most likely
-        report("banner: %08x%08x %s (%u bytes)", (unsigned)(c.id >> 32), (unsigned)c.id, c.name.c_str(), (unsigned)file.size());
-        kept++;
-    }
-    if (kept) report("banner: %d put in menewii/banners", kept);
-}
-
 // Read-only.
 struct IsfsNand : Nand {
     static constexpr u32 kChunk = 128 * 1024;
@@ -570,6 +551,8 @@ Chosen run() {
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
     read_clock(sh.clock, 0);
     Menu menu(sh);
+    // As whatever started MeNeWii left the audio hardware, for reports of bad sound.
+    report("audio: interface %08x, sound setting %d", (unsigned)*(volatile u32*)0xCD006C00, (int)Sysconf(nand).number("IPL.SND", 1));
     SoundOut out;
     DiscDrive drive(set.region);
     UsbKeyboard keyboard;
@@ -603,16 +586,18 @@ Chosen run() {
         unwritten += wii_log_take();
         if (!unwritten.empty() && sd.append("/menewii/log.txt", unwritten)) unwritten.clear();
     };
-    struct Loader { Menu& menu; Nand& nand; WiiCard& sd; std::string problem; volatile bool done; } loader{menu, nand, sd, "", false};
+    struct Loader { Menu& menu; Nand& nand; std::string problem; volatile bool done; } loader{menu, nand, "", false};
     lwp_t thread;
     LWP_CreateThread(&thread, [](void* p) -> void* {
         Loader& j = *(Loader*)p;
-        try { j.menu.load(); note_settings(j.nand); keep_banners(j.nand, j.sd, Sysconf(j.nand).number("IPL.LNG", 1)); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        try { j.menu.load(); note_settings(j.nand); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
         j.done = true;
         return nullptr;
     }, &loader, nullptr, 256 * 1024, 40);
     gfx::gx_black(false);
     int frames = 0;
+    const u64 started = gettime();
+    u64 last = started;
     // The power and Reset buttons are acted on once the picture has faded out.
     while (!menu.shut() && (menu.leave == Leave::kNone || power_pressed || reset_pressed) && loader.problem.empty()) {
         if (power_pressed || reset_pressed) menu.shut_down();
@@ -627,6 +612,9 @@ Chosen run() {
         gfx::frame_begin();
         menu.draw();
         gfx::frame_end();
+        const u64 now = gettime();                    // a picture that stood still is noted, and when
+        if (diff_msec(last, now) > 250) report("stall: %u ms, %u ms after the start, loading %s", (unsigned)diff_msec(last, now), (unsigned)diff_msec(started, last), loader.done ? "over" : "going on");
+        last = now;
         if (loader.done && !working && !(++frames % 120)) write_log();
     }
     gfx::gx_black(true);
