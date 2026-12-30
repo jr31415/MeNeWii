@@ -32,6 +32,30 @@ bool header(Nand& card, const CardDecrypt& decrypt, const std::string& code, con
 
 }  // namespace
 
+std::string card_channel_path(u64 id) {
+    const u32 low = (u32)id;
+    return content_file(fmt("%c%c%c%c", low >> 24, (low >> 16) & 255, (low >> 8) & 255, low & 255));
+}
+
+std::vector<CardChannel> SdChannels::list(Nand& card, Nand& console, const CardDecrypt& decrypt, int language) {
+    std::vector<CardChannel> out;
+    const CardValues* values = nullptr;
+    for (const std::string& code : card.list(kRoot)) {
+        u32 size = 0;
+        if (code.size() != 4 || !card.size(content_file(code), size) || size <= kHead) continue;
+        if (!values) values = card_values(console);
+        CardChannel c;
+        c.bytes = size;
+        c.channel.id = 0x0001000100000000ull | code_of(code);
+        c.channel.code = code;
+        Bytes head;
+        c.broken = !values || !header(card, decrypt, code, *values, head) || !banner_names(View(head), 0x80, language, c.channel);
+        if (!c.broken) c.channel.id = View(head).r64(0);
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
 std::vector<std::shared_ptr<Channel>> SdChannels::read(Nand& card, Nand& console, const CardDecrypt& decrypt, int language) {
     std::vector<std::shared_ptr<Channel>> places(kSdPlaces), there;
     try {

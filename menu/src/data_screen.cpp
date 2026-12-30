@@ -4,6 +4,7 @@
 
 #include "erase.h"
 #include "save_card.h"
+#include "sd_channels.h"
 
 namespace mnw {
 
@@ -29,7 +30,7 @@ bool finished(const Play& p) { return !p.on || p.at == p.to; }
 // The icon of a channel; the console's own stand-in for one that cannot be read.
 std::shared_ptr<Picture> picture_of(Shared& s, const Channel& c, bool broken) {
     if (!broken) return channel_icon(s, c);
-    try { return std::make_shared<Picture>(s.files.layout("corrupt_icon"), "icon", s.set.language, s.files.fonts); }
+    try { return std::make_shared<Picture>(s.files.arc("corrupt_icon.ash"), "icon", s.set.language, s.files.fonts); }
     catch (const Error&) { return nullptr; }
 }
 
@@ -195,11 +196,25 @@ void DataScreen::read() {
             } else if (!card) {
                 for (u64 id : list_saves(s->nand)) job->saves.push_back(load_save(s->nand, id));
                 job->free = free_blocks(s->nand);
-            } else if (!channels) {                   // the channels on a card are not listed yet
-                if (Nand* sd = s->open_card ? s->open_card() : nullptr) {
-                    job->saves = list_card_saves(*s, *sd);
-                    job->free = card_free_blocks(*s);
+            } else if (Nand* sd = s->open_card ? s->open_card() : nullptr) {
+                if (!channels) job->saves = list_card_saves(*s, *sd);
+                else if (s->card_decrypt) for (CardChannel& e : SdChannels::list(*sd, s->nand, s->card_decrypt, s->set.language)) {
+                    Channel c = std::move(e.channel);
+                    Save v;
+                    v.id = c.id;
+                    v.blocks = (e.bytes + 0x1FFFF) / 0x20000;
+                    v.broken = e.broken;
+                    // The icons of the first page now; a later page's as it arrives.
+                    if (job->saves.size() < kPerPage) {
+                        v.broken = v.broken || !SdChannels::icon(*sd, s->nand, s->card_decrypt, c);
+                        job->pictures[job->saves.size()] = picture_of(*s, c, v.broken);
+                    }
+                    v.title = v.broken ? "???" : c.name;
+                    v.sub = v.broken ? "" : c.line2;
+                    job->saves.push_back(std::move(v));
+                    job->channels.push_back(std::move(c));
                 }
+                job->free = card_free_blocks(*s);
             }
         } catch (const Error&) {}
         job->done = true;
@@ -267,12 +282,13 @@ void DataScreen::start_work() {
     if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
     say(act == kActErase ? (from_card ? kMsgErasingCard : kMsgErasing)
         : act == kActMove ? (from_card ? kMsgMovingToWii : kMsgMoving) : from_card ? kMsgToWii : kMsgCopying);
-    if (channel) s_.channels_changed = true;
+    if (channel && !from_card) s_.channels_changed = true;
     s_.background([s, work, id, channel, act, from_card] {
         const bool moving = act == kActMove;
         try {
             if (act == kActErase) {
-                work->ok = from_card ? s->card_store->remove(card_save_path(id)) : channel ? erase_channel(*s, id) : erase_save(*s, id);
+                work->ok = from_card ? s->card_store->remove(channel ? card_channel_path(id) : card_save_path(id))
+                           : channel ? erase_channel(*s, id) : erase_save(*s, id);
                 work->note = work->ok ? kMsgErased : kMsgEraseFailed;
             } else if (!from_card) {
                 // A move is a copy, and then, only if all of it is on the card, an erase.
@@ -450,8 +466,20 @@ void DataScreen::fill_page() {
     std::vector<std::pair<Channel, bool>> page;
     for (const Box& b : boxes_) if (b.save >= 0) page.push_back({channels_[b.save], saves_[b.save].broken});
     Shared* s = &s_;
-    s_.background([s, job, page] {
-        for (size_t i = 0; i < page.size(); i++) job->at[i] = picture_of(*s, page[i].first, page[i].second);
+    const bool card = tab_ == kSdTab;
+    s_.background([s, job, page, card] {
+        Nand* sd = card && s->open_card ? s->open_card() : nullptr;
+        for (size_t i = 0; i < page.size(); i++) {
+            Channel c = page[i].first;
+            bool broken = page[i].second;
+            if (card) {
+                try { broken = broken || !sd || !SdChannels::icon(*sd, s->nand, s->card_decrypt, c); }
+                catch (const Error&) { broken = true; }
+                job->card[i] = c;
+                job->broken[i] = broken;
+            }
+            job->at[i] = picture_of(*s, c, broken);
+        }
         job->done = true;
     });
 }
@@ -534,7 +562,11 @@ void DataScreen::open_window(int i) {
         for (const char* n : {"Cover_16x9_del", "Cover_4x3_del"}) if (Pane* q = win_.pane(n)) q->show(false);
         // The window's own icon, from the start of its animation.
         window_picture_.reset();
-        window_picture_ = picture_of(s_, channels_[boxes_[i].save], s.broken);
+        // A card channel of a page just turned to may not have its icon read yet.
+        Channel& c = channels_[boxes_[i].save];
+        if (tab_ == kSdTab && !s.broken && !c.data && s_.open_card)
+            if (Nand* sd = s_.open_card()) SdChannels::icon(*sd, s_.nand, s_.card_decrypt, c);
+        window_picture_ = picture_of(s_, c, s.broken || (tab_ == kSdTab && !c.data));
     } else {
         win_.at("Banner_00").show(true);
         banner_ = s.broken ? broken_banner_ : gfx::tex_native(5, 192, 64, View(s.banner));
@@ -593,7 +625,13 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     }
     if (window_picture_) window_picture_->advance();
     if (pictures_ && pictures_->done) {
-        for (int i = 0; i < kPerPage; i++) if (boxes_[i].save >= 0) boxes_[i].picture = pictures_->at[i];
+        for (int i = 0; i < kPerPage; i++) {
+            if (boxes_[i].save < 0) continue;
+            boxes_[i].picture = pictures_->at[i];
+            if (tab_ != kSdTab) continue;
+            channels_[boxes_[i].save] = pictures_->card[i];
+            saves_[boxes_[i].save].broken = pictures_->broken[i];
+        }
         pictures_.reset();
     }
     balloons_.step();

@@ -64,6 +64,8 @@ private:
     struct Pictures {                                 // a later page's icons, read likewise
         std::atomic<bool> done{false};
         std::array<std::shared_ptr<Picture>, kPerPage> at;
+        std::array<Channel, kPerPage> card;           // a card's channels, with their icons read
+        std::array<bool, kPerPage> broken{};
     };
     void read();
     void take();                                      // what the job has read
