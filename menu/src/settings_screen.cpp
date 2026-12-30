@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "compress.h"
+#include "settings_pages.h"
 #include "titles.h"
 
 namespace mnw {
@@ -101,55 +102,6 @@ std::int64_t seconds(int year, int month, int day, int hour, int minute, int sec
     return (std::int64_t)days * 86400 + hour * 3600 + minute * 60 + second;
 }
 
-// This menu offers no system update and no formatting of the memory: their buttons are taken off the
-// third page of settings. A Japanese or Korean console has nothing else there, so its pages are two.
-void drop_between(std::string& s, size_t at, const char* first, const char* last) {
-    const size_t a = s.rfind(first, at), b = s.find(last, at);
-    if (a != std::string::npos && b != std::string::npos) s.erase(a, b + std::strlen(last) - a);
-}
-
-void trim_page(const std::string& path, bool two_pages, Bytes& out) {
-    const bool third = ends_with(path, "/index03.html");
-    if (!third && !(two_pages && (ends_with(path, "/index01.html") || ends_with(path, "/index02.html")))) return;
-    std::string s(out.begin(), out.end());
-    if (third) {
-        // The buttons are links, one for each row of the table below them, in the same order.
-        std::vector<int> gone;
-        int k = 0;
-        for (size_t at = s.find("<a id=\"List0"); at != std::string::npos; at = s.find("<a id=\"List0", at), k++) {
-            const std::string link = s.substr(at, s.find("</a>", at) + 4 - at);
-            if (link.find("setParentalDialogUpdate_index03") == std::string::npos && link.find("setParentalDialog_index03") == std::string::npos) {
-                at += link.size();
-                continue;
-            }
-            s.erase(at, link.size());
-            gone.push_back(k);
-        }
-        for (const int b : gone) {                       // and the mark laid over a button
-            const size_t mark = s.find("<div id=\"List0" + std::to_string(b + 1) + "Check\"");
-            if (mark != std::string::npos) drop_between(s, mark, "<div", "</div>");
-        }
-        // Their rows stay, empty, so that what is below does not move up.
-        const std::string picture = "background=\"../../COMMON/BTN/Btn_List03.gif\"";
-        size_t at = 0;
-        for (int row = 0; (at = s.find(picture, at)) != std::string::npos; row++) {
-            if (std::find(gone.begin(), gone.end(), row) == gone.end()) { at += picture.size(); continue; }
-            s.erase(at, picture.size());
-            const size_t text = s.find('>', at) + 1, end = s.find("</th>", at);
-            if (end != std::string::npos && text <= end) s.erase(text, end - text);
-        }
-    } else {
-        const size_t arrow = s.find("<a id=\"Rbtn\" href=\"index03.html\"");
-        if (arrow != std::string::npos) drop_between(s, arrow, "<a id=", "</a>");
-        const size_t mark = s.find("id=\"Page01Icon\"");      // the "3" of the pages' numbers, in two <div>s
-        if (mark != std::string::npos) {
-            const size_t a = s.rfind("<div", mark), b = s.find("</div>", s.find("</div>", mark) + 6);
-            if (a != std::string::npos && b != std::string::npos) s.erase(a, b + 6 - a);
-        }
-    }
-    out.assign(s.begin(), s.end());
-}
-
 u32 grey(float light, float alpha = 1) {
     const u32 v = (u32)(255 * clamp01(light) + 0.5f);
     return v << 24 | v << 16 | v << 8 | (u32)(255 * clamp01(alpha) + 0.5f);
@@ -181,6 +133,8 @@ bool SettingsScreen::open() {
     title_wait_ = 0;
     withdraw_ = kNotAsked;
     country_asked_ = pin_said_ = told_ = wire_ = false;
+    backup_asked_ = -1;
+    scanned_ = false;
     test_ = kNoTest;
     draft_.reset();
     ap_list_.drop();
@@ -213,15 +167,15 @@ bool SettingsScreen::open() {
         board_ = archive.compare(0, 8, "html/us2") == 0 ? 1 : archive.compare(0, 8, "html/jp2") == 0 ? 0 : -1;
         read_console();
         const Arc pages = pages_;
-        two_pages_ = archive.compare(0, 8, "html/jp2") == 0 || archive.compare(0, 8, "html/kr2") == 0;
-        const bool two = two_pages_;
+        const auto file = [pages](const std::string& path, Bytes& out) {
+            const View* v = pages->find(path);
+            if (!v) return false;
+            if (decompress(*v, out).empty()) out.assign(v->p, v->p + v->n);
+            return true;
+        };
         browser_.reset(new web::Browser(
-            [pages, two](const std::string& path, Bytes& out) {
-                const View* v = pages->find(path);
-                if (!v) return false;
-                if (decompress(*v, out).empty()) out.assign(v->p, v->p + v->n);
-                trim_page(path, two, out);
-                return true;
+            [this, file](const std::string& path, Bytes& out) {
+                return settings_page(path, out, file, [this](const std::string& name, ListPage& p) { return list_page(name, p); });
             },
             {gothic_.get(), pgothic_.get()}, *this));
         browser_->open(page);
@@ -552,6 +506,7 @@ void SettingsScreen::set(const std::string& name, const js::Value& v) {
         }
         return;
     }
+    if (name == "menewii") { backup_pressed((int)v.number()); return; }
     if (name == "finish") { leaving_ = true; return; }
     if (of_clock(name)) { clock_set_[name] = (int)v.number(); return; }
     if (name == "formID") { asked_ = (int)v.number(); return; }
@@ -946,6 +901,92 @@ void SettingsScreen::sound(int n) {
     if (n == 2 && s_.ptr[pointer_].on) s_.shake(pointer_);
 }
 
+// MeNeWii's own pages: what is on the card and on a drive, and what of it is on the menu.
+bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
+    if (name == "mnw.html") {
+        scanned_ = false;                             // looked for afresh each time from here
+        page.title = "MeNeWii Settings";
+        page.rows = {{"Game Backups", "mnw_games0.html", ""}, {"WAD Channels", "mnw_wads0.html", ""}};
+        page.back = "index01.html";
+        return true;
+    }
+    const bool games = !name.compare(0, 9, "mnw_games");
+    if (!games && name.compare(0, 8, "mnw_wads")) return false;
+    scan_backups();
+    std::vector<int> of;
+    for (size_t i = 0; i < backups_.size(); i++)
+        if (backups_[i].disc == games) of.push_back((int)i);
+    constexpr int kRows = 4;
+    const int pages = std::max(1, ((int)of.size() + kRows - 1) / kRows);
+    const int n = std::max(0, std::min(pages - 1, std::atoi(name.c_str() + (games ? 9 : 8))));
+    const std::string stem = games ? "mnw_games" : "mnw_wads";
+    page.title = games ? "Game Backups" : "WAD Channels";
+    if (pages > 1) page.title += fmt("  %d/%d", n + 1, pages);
+    for (int i = n * kRows; i < (int)of.size() && i < (n + 1) * kRows; i++) {
+        const Backup& b = backups_[of[i]];
+        std::string label = b.name;
+        const std::vector<u32> letters = utf8_chars(label);
+        if (letters.size() > 30) {
+            label.clear();
+            for (int k = 0; k < 28; k++) put_utf8(label, letters[k]);
+            label += "...";
+        }
+        if (s_.library.is_added(b.key)) label = "\xe2\x97\x8f " + label;       // a dot: on the menu
+        page.rows.push_back({label, "", fmt("wii.menewii = %d", of[i])});
+    }
+    if (of.empty()) page.rows.push_back({games ? "No games found" : "No WAD files found", "", "wii.menewii = -1"});
+    if (n > 0) page.left = stem + std::to_string(n - 1) + ".html";
+    if (n + 1 < pages) page.right = stem + std::to_string(n + 1) + ".html";
+    page.back = "mnw.html";
+    return true;
+}
+
+void SettingsScreen::scan_backups() {
+    if (scanned_) return;
+    scanned_ = true;
+    backups_.clear();
+    for (int i = 0; s_.open_volume && i < kVolumes; i++)
+        if (Volume* v = s_.open_volume(i))
+            for (Backup& b : find_backups(*v, i))
+                // One copy of each: the card's, where the drive has it too.
+                if (std::none_of(backups_.begin(), backups_.end(), [&](const Backup& o) { return o.key == b.key; })) backups_.push_back(std::move(b));
+}
+
+void SettingsScreen::tell(const std::string& message) {
+    dialog_.open(message, s_.files.text(46));
+    told_ = dialog_.active();
+}
+
+void SettingsScreen::backup_pressed(int i) {
+    s_.play("WIPL_SE_BT_PUSH");
+    if (i < 0) { tell("Put .wbfs or .iso files in /wbfs or\n/games, and .wad files in /wad, on an\nSD card or a USB drive."); return; }
+    if (i >= (int)backups_.size()) return;
+    const bool there = s_.library.is_added(backups_[i].key);
+    dialog_.open(there ? "Take this off the Wii Menu?\n(The file is not deleted.)" : "Put this on the Wii Menu?", std::string("Yes"), std::string("No"));
+    if (dialog_.active()) backup_asked_ = i;
+}
+
+void SettingsScreen::backup_toggle(int i) {
+    const Backup b = backups_[i];
+    if (s_.library.is_added(b.key)) s_.library.remove(b.key);
+    else {
+        // Only what can be shown is added.
+        u8 key[16];
+        if (!s_.common_key || !s_.common_key(key)) { tell("This console's key could not be\nread, so the file cannot be opened."); return; }
+        Volume* v = s_.open_volume ? s_.open_volume(b.volume) : nullptr;
+        BackupSource source;
+        source.volume = s_.open_volume;
+        source.common_key = s_.common_key;
+        Channel c;
+        if (!v || !source.load(b, s_.set.language, c)) { tell("This file could not be read."); return; }
+        s_.library.add(b.key, b.volume, b.path);
+    }
+    s_.channels_changed = true;
+    if (!s_.library.save(s_)) tell("The change could not be kept:\nthere is no SD card to write to.");
+    const std::string at = browser_->path();          // a copy: the page that holds it goes
+    browser_->open(at);                               // the list as it is now
+}
+
 void SettingsScreen::log(const std::string& what) {
 #ifndef GEKKO
     std::fprintf(stderr, "settings: %s\n", what.c_str());
@@ -998,7 +1039,7 @@ void SettingsScreen::input() {
             holding_ = i;
             if (asked_) ask();
         } else if (q.down & kPrev) browser_->key(37);     // only - and + turn the pages, not the D-pad
-        else if ((q.down & kNext) && !(two_pages_ && ends_with(browser_->path(), "/index02.html"))) browser_->key(39);
+        else if (q.down & kNext) browser_->key(39);
         turned();
     }
 }
@@ -1021,7 +1062,11 @@ bool SettingsScreen::step(bool input_on) {
     // The sensitivity page's pop-up leads on to its camera view; the other one is a question.
     if (asking && dialog_.step(input_on)) {
         // What was said about a PIN has gone: then its window goes too, or starts again.
-        if (pin_said_) {
+        if (backup_asked_ >= 0) {
+            const int i = backup_asked_;
+            backup_asked_ = -1;
+            if (dialog_.chosen() == 0) backup_toggle(i);
+        } else if (pin_said_) {
             pin_said_ = false;
             if (!pin_right_) pin_window_.clear();
             else {

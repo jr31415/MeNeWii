@@ -27,6 +27,7 @@ std::string Library::text() const {
     std::string t = kFirst;
     if (welcomed_) t += "welcomed\n";
     for (const std::string& key : erased_) t += "erased " + key + "\n";
+    for (const Added& a : added_) t += "add " + a.key + fmt(" %d ", a.volume) + a.path + "\n";
     for (size_t i = 0; i < places_.size(); i++)
         if (!places_[i].empty()) t += fmt("place %d ", (int)i) + places_[i] + "\n";
     return t + "end\n";
@@ -37,12 +38,17 @@ bool Library::parse(const Bytes& file) {
     if (t.size() < first.size() + 4 || t.compare(0, first.size(), first) || t.compare(t.size() - last.size(), last.size(), last)) return false;
     places_.clear();
     erased_.clear();
+    added_.clear();
     welcomed_ = false;
     for (size_t at = first.size(), end; (end = t.find('\n', at)) != std::string::npos; at = end + 1) {
         const std::string line = t.substr(at, end - at);
         if (line == "welcomed") welcomed_ = true;
         else if (!line.compare(0, 7, "erased ")) erased_.insert(line.substr(7));
-        else if (!line.compare(0, 6, "place ")) {
+        else if (!line.compare(0, 4, "add ")) {
+            const size_t space = line.find(' ', 4);
+            if (space == std::string::npos || space + 3 > line.size() || line[space + 2] != ' ') continue;
+            add(line.substr(4, space - 4), line[space + 1] - '0', line.substr(space + 3));
+        } else if (!line.compare(0, 6, "place ")) {
             char* after = nullptr;
             const long i = std::strtol(line.c_str() + 6, &after, 10);
             if (i < 0 || i >= 256 || *after != ' ') continue;
@@ -51,6 +57,20 @@ bool Library::parse(const Bytes& file) {
         }
     }
     return true;
+}
+
+bool Library::is_added(const std::string& key) const {
+    return std::any_of(added_.begin(), added_.end(), [&](const Added& a) { return a.key == key; });
+}
+
+void Library::add(const std::string& key, int volume, const std::string& path) {
+    remove(key);
+    added_.push_back({key, volume, path});
+    erased_.erase(key);
+}
+
+void Library::remove(const std::string& key) {
+    added_.erase(std::remove_if(added_.begin(), added_.end(), [&](const Added& a) { return a.key == key; }), added_.end());
 }
 
 void Library::load(Shared& s) {

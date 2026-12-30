@@ -3,11 +3,13 @@
 // of theirs brings up its keyboard, and some of what they ask for brings up its pop-up window.
 #pragma once
 #include "ap_list.h"
+#include "backups.h"
 #include "dialog.h"
 #include "keyboard.h"
 #include "netconfig.h"
 #include "parental.h"
 #include "pin_window.h"
+#include "settings_pages.h"
 #include "sysconf.h"
 #include "web/browser.h"
 
@@ -57,6 +59,11 @@ private:
     void set_clock();                                 // writes the date or time a page has set
     int tried(int which, bool right);                 // counts a PIN (0), secret answer (1) or master key (2)
     void set_picture(bool kept);                      // the TV's picture as the pages have it, or as last confirmed
+    bool list_page(const std::string& name, ListPage& page);             // one of MeNeWii's own
+    void scan_backups();
+    void backup_pressed(int i);                       // a row of the backups' list; -1: there are none
+    void backup_toggle(int i);                        // on to the menu, or off it
+    void tell(const std::string& message);            // a pop-up with nothing to choose
     void reshape();                                   // one frame of changing the TV's shape
     void camera();                                    // one frame of the sensitivity page's camera view
     void draw_camera(float light);
@@ -119,7 +126,9 @@ private:
     int answers_[2] = {2, 1};                                    // funcResult for the pop-up's left and right buttons
     int asked_ = 0, editing_ = 0;                                // a field by its page's number: just pressed, being typed
     std::map<int, std::string> typed_;                           // what was typed into this page's fields, by number
-    bool two_pages_ = false;                                     // the settings have no third page
+    std::vector<Backup> backups_;                                // as last looked for
+    bool scanned_ = false;
+    int backup_asked_ = -1;                                      // the one the pop-up is about
     std::string pin_;                                            // a new PIN, until it has been entered again
     u8 tries_[3] = {};                                           // wrong PINs, secret answers and master keys
     Parental parental_, console_parental_;                       // as the pages have them, and as the console does

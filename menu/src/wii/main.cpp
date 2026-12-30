@@ -548,6 +548,12 @@ Chosen run() {
     sh.device_cert = wii_device_cert;
     sh.device_id = wii_device_id;
     sh.card_store = &sd;
+    static WiiUsb usb;
+    sh.open_volume = [&sd](int which) -> Volume* {
+        if (which == 0) return sd.ready() ? &sd : nullptr;
+        return usb.ready() ? &usb : nullptr;
+    };
+    sh.common_key = wii_common_key;
     static WiiSaveStore saves(nand.lock);
     sh.verify = wii_verify;
     sh.save_store = &saves;

@@ -30,6 +30,16 @@ struct Nand {
     // What a folder and all in it take up: blocks of 16 KB, and files and folders. False: cannot say.
     virtual bool usage(const std::string&, u32&, u32&) { return false; }
 };
+// An SD card or a USB drive with backups on it: only read, and files there may be bigger than 4 GB
+// all told.
+struct Volume {
+    struct Entry { std::string name; bool folder; };
+    virtual ~Volume() {}
+    virtual std::vector<Entry> entries(const std::string& dir) = 0;
+    virtual bool size(const std::string& path, std::uint64_t& bytes) = 0;
+    virtual bool read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) = 0;    // all of len, or false
+};
+
 // Putting a save back into a title's data folder, owned by the title, as the Wii Menu does: the files
 // are put aside first, and moved in only when all are written. Names are from the data folder; a
 // folder comes before what it holds. Nothing else may use internal memory from begin() to end().

@@ -1,7 +1,7 @@
 // What the menu's screens share: the console, the menu's files, the picture's proportions and
 // the pointers. Times are frames, as in the console's own animations.
 #pragma once
-#include "library.h"
+#include "backups.h"
 #include "words.h"
 #include "sd_channels.h"
 #include "files.h"
@@ -79,6 +79,10 @@ struct Shared {
     MemoKeys memo_keys{};
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
     bool card = false;                                // an SD card is in the slot, kept up to date likewise
+    // The SD card (0) and a USB drive (1) as places to find backups; null while one is not there. And
+    // the console's key to what they hold. Empty where there is neither.
+    std::function<Volume*(int)> open_volume{};
+    std::function<bool(u8 key[16])> common_key{};
     // The card's files, opened afresh and held open until the next call; null if it cannot be read. And the console's own
     // decryption for what channels are saved as. Both empty where there is no card slot.
     std::function<Nand*()> open_card{};

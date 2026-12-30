@@ -4,10 +4,11 @@
 #include <ogc/mutex.h>
 
 #include "sd_channels.h"
+#include "volumes.h"
 
 namespace mnw {
 
-class WiiCard : public Nand, public CardStore {
+class WiiCard : public Nand, public CardStore, public Volume {
 public:
     WiiCard();
     ~WiiCard() override;
@@ -22,6 +23,11 @@ public:
     bool close() override;
     bool remove(const std::string& path) override;
     bool size(const std::string& path, u32& bytes) override;
+    // As a place to find backups.
+    bool ready();                                     // taken up if it was not yet
+    std::vector<Entry> entries(const std::string& dir) override;
+    bool size(const std::string& path, std::uint64_t& bytes) override;
+    bool read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) override;
     // Adds to the end of a text file, taking up the card first if need be; for the log.
     bool append(const std::string& path, const std::string& text);
     mutex_t lock = LWP_MUTEX_NULL;                    // held while the slot's driver is restarted
@@ -29,6 +35,7 @@ public:
 private:
     void unmount();
     bool mounted_ = false;
+    MountedFiles files_;
     void* file_ = nullptr;                            // the one being written
 };
 

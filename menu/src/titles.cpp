@@ -245,8 +245,9 @@ std::vector<int> arrange(const std::vector<std::string>& wanted, const std::vect
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p) {
     Bytes b;
-    if (c.data && p.len && p.off <= c.data->size() && p.len <= c.data->size() - p.off) b.assign(c.data->begin() + p.off, c.data->begin() + p.off + p.len);
-    else if (c.data || !p.len || p.len > (24u << 20) || !n.read(c.path, b, p.off, p.len) || b.size() != p.len) throw Error("cannot read " + c.path);
+    const std::shared_ptr<const Bytes> data = c.data || !c.load ? c.data : c.load();
+    if (data && p.len && p.off <= data->size() && p.len <= data->size() - p.off) b.assign(data->begin() + p.off, data->begin() + p.off + p.len);
+    else if (data || c.load || !p.len || p.len > (24u << 20) || !n.read(c.path, b, p.off, p.len) || b.size() != p.len) throw Error("cannot read " + c.path);
     if (View(b).tag(0, "IMD5")) b.erase(b.begin(), b.begin() + 0x20);
     Bytes out;
     return decompress(View(b), out).empty() ? b : out;

@@ -23,6 +23,12 @@ struct ChannelSource {
 class Library {
 public:
     std::vector<std::shared_ptr<ChannelSource>> sources;
+    // What has been added to the menu from a card or a drive (backups.h), in the order it was.
+    struct Added { std::string key; int volume; std::string path; };
+    const std::vector<Added>& added() const { return added_; }
+    bool is_added(const std::string& key) const;
+    void add(const std::string& key, int volume, const std::string& path);
+    void remove(const std::string& key);
 
     void load(Shared& s);                             // reads the record, once there is a card to read it from
     bool loaded() const { return loaded_; }
@@ -48,6 +54,7 @@ private:
     bool parse(const Bytes& file);
     std::vector<std::string> places_;                 // empty: nothing has been arranged
     std::set<std::string> erased_;
+    std::vector<Added> added_;
     bool welcomed_ = false, loaded_ = false, fresh_ = false;
 };
 

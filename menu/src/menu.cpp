@@ -12,6 +12,13 @@ constexpr float kDimAfterMs = 5 * 60 * 1000;
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
     s.library.load(s);
+    if (s.library.sources.empty() && s.open_volume) {
+        auto source = std::make_shared<BackupSource>();
+        source->volume = s.open_volume;
+        source->common_key = s.common_key;
+        source->library = &s.library;
+        s.library.sources.push_back(std::move(source));
+    }
     const std::vector<Channel> all = s.library.channels(s);
     const std::vector<int> at = arrange(s.library.places(s.nand, kSlots), all, kSlots);
     for (int k = 0; k < kSlots; k++) {

@@ -27,6 +27,7 @@ WiiCard::WiiCard() { LWP_MutexInit(&lock, false); }
 WiiCard::~WiiCard() { unmount(); }
 
 void WiiCard::unmount() {
+    files_.forget();
     if (mounted_) fatUnmount(kName);
     mounted_ = false;
 }
@@ -65,6 +66,11 @@ std::vector<std::string> WiiCard::list(const std::string& path) {
     }
     return v;
 }
+
+bool WiiCard::ready() { return (mounted_ && __io_wiisd.isInserted()) || (__io_wiisd.isInserted() && mount()); }
+std::vector<Volume::Entry> WiiCard::entries(const std::string& dir) { return files_.entries(kName, dir); }
+bool WiiCard::size(const std::string& path, std::uint64_t& bytes) { return files_.size(kName, path, bytes); }
+bool WiiCard::read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) { return files_.read(kName, path, off, len, out); }
 
 std::uint64_t WiiCard::room() {
     struct statvfs v;
