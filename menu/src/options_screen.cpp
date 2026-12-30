@@ -127,6 +127,13 @@ void OptionsScreen::go_back() {
     for (Button& b : btn_[level_]) b.on = false;
 }
 
+void OptionsScreen::open_data(DataScreen::Kind kind) {
+    if (!data_[kind]) data_[kind].reset(new DataScreen(s_, kind));
+    front_ = data_[kind].get();
+    front_->open();
+    state_ = kData;
+}
+
 OptionsScreen::Choice OptionsScreen::step() {
     t_++;
     entrance();                                       // before the buttons' own animations, which lie over it
@@ -139,7 +146,7 @@ OptionsScreen::Choice OptionsScreen::step() {
     // The Back button: under a pointer, and pressed. It serves whatever is in front.
     bool back = false;
     const bool buttons_listen = state_ == kListening && t_ >= kReady;
-    const bool listens = t_ >= kReady && !blink_ && !(bar_p_.on && bar_p_.a == bar_press_) && (buttons_listen || (state_ == kSaves && saves_->wants_back()));
+    const bool listens = t_ >= kReady && !blink_ && !(bar_p_.on && bar_p_.a == bar_press_) && (buttons_listen || (state_ == kData && front_->wants_back()));
     if (listens) {
         auto at = [this](const Pointer& p) { return under(kBackButton, p); };
         const bool on = s_.any(at);
@@ -175,8 +182,8 @@ OptionsScreen::Choice OptionsScreen::step() {
         }
         for (int k = 0; k < 2; k++) {
             auto at = [this, k](const Pointer& p) { return under(k, p); };
-            // Channels and GameCube have no screens of their own yet.
-            if ((level_ == 1 && k == 1) || (level_ == 2 && k == 1) || !s_.pressed(kA, at)) continue;
+            // GameCube save data has no screen of its own yet.
+            if ((level_ == 2 && k == 1) || !s_.pressed(kA, at)) continue;
             chosen_ = k;
             since_ = t_;
             state_ = kChosen;
@@ -184,7 +191,7 @@ OptionsScreen::Choice OptionsScreen::step() {
             start(btn_[level_][k].p, btn_[level_][k].press);
             start(btn_[level_][1 - k].p, btn_[level_][1 - k].give_way);
             for (Button& b : btn_[level_]) b.on = false;
-            if (level_ == 2) start(wii_p_, wii_out_);
+            if (level_ == 2 || (level_ == 1 && k == 1)) start(wii_p_, wii_out_);       // the screen's tabs take its place
             break;
         }
         break;
@@ -192,14 +199,12 @@ OptionsScreen::Choice OptionsScreen::step() {
         if (level_ == 0 && chosen_ == 1) {
             if (t_ - since_ == kAfterChoice) return kSettings;
         } else if (idle()) {
-            if (level_ < 2) {
+            if (level_ == 2) open_data(DataScreen::kSaveData);
+            else if (level_ == 1 && chosen_ == 1) open_data(DataScreen::kChannels);
+            else {
                 level_++;
                 for (Button& b : btn_[level_]) start(b.p, b.in);
                 state_ = kComing;
-            } else {
-                if (!saves_) saves_.reset(new SaveScreen(s_));
-                saves_->open();
-                state_ = kSaves;
             }
         }
         break;
@@ -211,12 +216,14 @@ OptionsScreen::Choice OptionsScreen::step() {
         state_ = kListening;
         if (wii_p_.a == wii_out_) start(wii_p_, wii_in_);          // the logo comes back last
         break;
-    case kSavesGone:
+    case kDataGone: {                                 // the chosen button comes back down beside its fellow
         if (t_ - since_ < kClosing) break;
-        start(btn_[2][0].p, btn_[2][0].home);
-        start(btn_[2][1].p, btn_[2][1].in);
+        const int title = front_->kind() == DataScreen::kChannels ? 1 : 0;
+        start(btn_[level_][title].p, btn_[level_][title].home);
+        start(btn_[level_][1 - title].p, btn_[level_][1 - title].in);
         state_ = kReturning;
         break;
+    }
     case kLeaving:
         if (!level_) {
             if (t_ - since_ == kAfterBack) return kBack;
@@ -225,12 +232,12 @@ OptionsScreen::Choice OptionsScreen::step() {
             state_ = kReturning;
         }
         break;
-    case kSaves:
-        if (saves_->step(!blink_, back, bar_p_.on && bar_p_.a == bar_press_)) {
+    case kData:
+        if (front_->step(!blink_, back, bar_p_.on && bar_p_.a == bar_press_)) {
             since_ = t_;
-            state_ = kSavesGone;
+            state_ = kDataGone;
         }
-        if (saves_->take_blink()) blink_ = 3;
+        if (front_->take_blink()) blink_ = 3;
         break;
     }
 
@@ -257,7 +264,7 @@ void OptionsScreen::draw() {
     bg_.draw(s_.proj);
     bar_.draw(s_.proj);
     sel_.draw(s_.proj);                               // over the bar: a chosen button ends up as its title
-    if (state_ == kSaves) saves_->draw();
+    if (state_ == kData) front_->draw();
 }
 
 }  // namespace mnw

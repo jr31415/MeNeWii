@@ -1,6 +1,7 @@
-// Data Management's Wii save data: the pages of saves in internal memory, the tabs for the memory
-// and the SD card, and the window with a save's banner and what can be done with it. From the
-// console's wiiMem layouts; it lies over Wii Options, whose bar and Back button it shares.
+// Data Management's two screens, the Wii save data and the channels: pages of them for internal
+// memory, the tabs for the memory and the SD card, and the window with one's banner or icon and what
+// can be done with it. From the console's wiiMem and chanEdit layouts, which are built alike; it lies
+// over Wii Options, whose bar and Back button it shares.
 #pragma once
 #include <atomic>
 
@@ -9,9 +10,11 @@
 
 namespace mnw {
 
-class SaveScreen {
+class DataScreen {
 public:
-    explicit SaveScreen(Shared& s);
+    enum Kind { kSaveData, kChannels };
+    DataScreen(Shared& s, Kind kind);
+    Kind kind() const { return kind_; }
     void open();
     // One frame. back: the bar's Back was pressed in this one; flashing: that button is still at it.
     // True once the screen has gone.
@@ -22,6 +25,8 @@ public:
 
 private:
     static constexpr int kPerPage = 15;
+    // The part of a box a pointer takes hold of.
+    const char* bound() const { return kind_ == kChannels && s_.proj.wide ? "B_Data_01" : "B_Data_00"; }
     enum State { kComing, kIn, kBoxesIn, kNormal, kOpening, kWindow, kClosing, kScrolling, kTab, kMessage, kMessageGoing, kLeaving };
     enum { kWiiTab, kSdTab };
     struct Box {
@@ -31,16 +36,25 @@ private:
         bool over = false;
         float x = 0, y = 0;
         int save = -1;                                // of saves_
-        std::vector<Tex> icons;
+        std::vector<Tex> icons;                       // a save's
         IconClock clock;
+        std::shared_ptr<Picture> picture;             // a channel's
     };
     struct Job {                                      // reading the saves goes on beside the picture
         std::atomic<bool> done{false};
-        std::vector<Save> saves;
+        std::vector<Save> saves;                      // for channels too: their names and sizes
+        std::vector<Channel> channels;
+        std::array<std::shared_ptr<Picture>, kPerPage> pictures;     // of the first page
         int free = -1;
     };
+    struct Pictures {                                 // a later page's icons, read likewise
+        std::atomic<bool> done{false};
+        std::array<std::shared_ptr<Picture>, kPerPage> at;
+    };
     void read();
+    void take();                                      // what the job has read
     void fill_page();
+    void draw_picture(Picture& p, float x, float y, float scale, float half_w, float half_h);
     void place_boxes();
     void boxes_in();
     void boxes_out();
@@ -54,6 +68,7 @@ private:
     int pages_after() const;
 
     Shared& s_;
+    const Kind kind_;
     Layout base_, win_;
     Balloons balloons_;
     Box boxes_[kPerPage];
@@ -64,7 +79,11 @@ private:
     Play win_p_, btn_p_[3], btn_flash_p_[3];
     Tex banner_, broken_banner_, broken_icon_;
     std::shared_ptr<Job> job_;
+    std::shared_ptr<Pictures> pictures_;
     std::vector<Save> saves_;
+    std::vector<Channel> channels_;
+    std::shared_ptr<Picture> window_picture_;
+    const char* root_ = "N_Data_00";                  // the pane of a box that is put in its place
     State state_ = kComing;
     int tab_ = kWiiTab, page_ = 0, t_ = 0, open_ = -1;
     bool tab_over_on_[2] = {}, arrow_shown_[2] = {}, arrow_on_[2] = {}, btn_on_[3] = {};

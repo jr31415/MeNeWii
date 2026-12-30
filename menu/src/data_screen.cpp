@@ -1,4 +1,4 @@
-#include "save_screen.h"
+#include "data_screen.h"
 
 #include <algorithm>
 
@@ -14,6 +14,13 @@ constexpr float kEdge = 244;                          // name tags stay this sid
 // An animation is over in the frame that shows its last picture: what follows it starts in the next.
 bool finished(const Play& p) { return !p.on || p.at == p.to; }
 
+// The icon of a channel; the console's own stand-in for one that cannot be read.
+std::shared_ptr<Picture> picture_of(Shared& s, const Channel& c, bool broken) {
+    if (!broken) return channel_icon(s, c);
+    try { return std::make_shared<Picture>(s.files.layout("corrupt_icon"), "icon", s.set.language, s.files.fonts); }
+    catch (const Error&) { return nullptr; }
+}
+
 Tex tpl_texture(const Bytes& file, int index) {
     View d(file);
     const size_t entry = d.r32(8) + 8 * (size_t)index, head = d.r32(entry);
@@ -22,10 +29,16 @@ Tex tpl_texture(const Bytes& file, int index) {
 }
 }  // namespace
 
-SaveScreen::SaveScreen(Shared& s)
-    : s_(s), base_(s.files.layout("wiiMem"), "it_ObjCubeEdit_a", s.files.fonts),
-      win_(s.files.layout("wiiMem"), "081210_sys4_mn_DataDetail_a", s.files.fonts), balloons_(s) {
-    auto base = [this](const char* name, const char* group) { return base_.anim(std::string("it_ObjCubeEdit_a_") + name, group); };
+DataScreen::DataScreen(Shared& s, Kind kind)
+    : s_(s), kind_(kind),
+      base_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "it_ObjChannelEdit_a" : "it_ObjCubeEdit_a", s.files.fonts),
+      win_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "mn_ChannelDetail_a" : "081210_sys4_mn_DataDetail_a", s.files.fonts),
+      balloons_(s) {
+    const bool channels = kind == kChannels;
+    const std::string of_base = channels ? "it_ObjChannelEdit_a_" : "it_ObjCubeEdit_a_";
+    const std::string of_box = channels ? "it_ObjChannelEdit_b_SaveData" : "it_ObjCubeEdit_b_SaveData";
+    const std::string of_window = channels ? "mn_ChannelDetail_a_" : "081210_sys4_mn_DataDetail_a_";
+    auto base = [this, &of_base](const char* name, const char* group) { return base_.anim(of_base + name, group); };
     data_in_ = base("DataIn", "G_DataAll");
     data_out_ = base("DataOut", "G_DataAll");
     select_in_ = base("SelectIn", "G_Select");
@@ -45,20 +58,21 @@ SaveScreen::SaveScreen(Shared& s)
     const char* const side[] = {"L", "R"};
     for (int i = 0; i < 2; i++) {
         const std::string a = std::string("G_Arw") + side[i];
-        appear_[i] = base_.anim("it_ObjCubeEdit_a_Appear", a + "_End");
-        lost_[i] = base_.anim("it_ObjCubeEdit_a_Lost", a + "_End");
-        over_[i] = base_.anim("it_ObjCubeEdit_a_FocusOn", a + "_Focus");
-        off_[i] = base_.anim("it_ObjCubeEdit_a_FocusOff", a + "_Focus");
-        press_[i] = base_.anim("it_ObjCubeEdit_a_Select", a + "_Ac");
+        appear_[i] = base_.anim(of_base + "Appear", a + "_End");
+        lost_[i] = base_.anim(of_base + "Lost", a + "_End");
+        over_[i] = base_.anim(of_base + "FocusOn", a + "_Focus");
+        off_[i] = base_.anim(of_base + "FocusOff", a + "_Focus");
+        press_[i] = base_.anim(of_base + "Select", a + "_Ac");
     }
-    auto win = [this](const char* name, const char* group) { return win_.anim(std::string("081210_sys4_mn_DataDetail_a_") + name, group); };
+    auto win = [this, &of_window](const std::string& name, const std::string& group) { return win_.anim(of_window + name, group); };
     win_in_ = win("SeenIn", "G_Mask");
     win_out_ = win("SeenOut", "G_Mask");
     const char* const button[] = {"Move", "Copy", "Del"};
     for (int i = 0; i < 3; i++) {
-        btn_over_[i] = win((std::string(button[i]) + "FoucusIn").c_str(), (std::string("G_") + button[i]).c_str());
-        btn_off_[i] = win((std::string(button[i]) + "FoucusOut").c_str(), (std::string("G_") + button[i]).c_str());
-        btn_flash_[i] = win((std::string(button[i]) + "Flash").c_str(), (std::string("G_") + button[i] + "Flash").c_str());
+        const std::string b = button[i];
+        btn_over_[i] = win(b + "FoucusIn", "G_" + b);
+        btn_off_[i] = win(b + "FoucusOut", "G_" + b);
+        btn_flash_[i] = win(b + "Flash", "G_" + b + "Flash");
     }
 
     base_.set_text("T_SelectWii_00", s.files.text(kMsgWii));
@@ -68,17 +82,26 @@ SaveScreen::SaveScreen(Shared& s)
     win_.set_text("T_Move_00", s.files.text(kMsgMove));
     win_.set_text("T_Copy_00", s.files.text(kMsgCopy));
     win_.set_text("T_Del_00", s.files.text(kMsgErase));
-    for (const char* n : {"Mask_00", "N_Window", "N_Wait", "T_Block_01", "Banner_01", "BaseMove_off", "BaseMove_off_00", "T_Move_off", "T_Move_off_00"})
+    for (const char* n : {"Mask_00", "N_Window", "N_Wait", "T_Block_01", "T_Block_03", "Banner_01", "BaseMove_off", "BaseMove_off_00", "T_Move_off", "T_Move_off_00"})
         if (Pane* q = win_.pane(n)) q->show(false);
+    // The channel's window has one arrangement for each shape of TV.
+    if (channels)
+        if (Pane* q = win_.pane(s.proj.wide ? "N_Mask4x3" : "N_Mask16x9")) q->show(false);
 
-    Arc a = s.files.layout("wiiMem");
+    Arc a = s.files.layout(channels ? "chanEdit" : "wiiMem");
+    root_ = channels ? "N_All" : "N_Data_00";
     for (Box& b : boxes_) {
-        b.lyt.reset(new Layout(a, "it_ObjDataEdit_b", s.files.fonts));
-        b.in = b.lyt->anim("it_ObjCubeEdit_b_SaveDataIn", "G_Data");
-        b.out = b.lyt->anim("it_ObjCubeEdit_b_SaveDataOut", "G_Data");
-        b.on = b.lyt->anim("it_ObjCubeEdit_b_SaveDataFoucusIn", "G_Data");
-        b.off = b.lyt->anim("it_ObjCubeEdit_b_SaveDataFoucusOut", "G_Data");
+        b.lyt.reset(new Layout(a, channels ? "it_ObjChannelEdit_b" : "it_ObjDataEdit_b", s.files.fonts));
+        b.in = b.lyt->anim(of_box + "In", "G_Data");
+        b.out = b.lyt->anim(of_box + "Out", "G_Data");
+        b.on = b.lyt->anim(of_box + "FoucusIn", "G_Data");
+        b.off = b.lyt->anim(of_box + "FoucusOut", "G_Data");
+        if (!channels) continue;
+        b.lyt->at("N_Data4x3").show(!s.proj.wide);
+        b.lyt->at("N_Data16x9").show(s.proj.wide);
+        for (const char* n : {"DataBaseCover_00", "DataBaseCover_01"}) b.lyt->at(n).show(false);
     }
+    if (channels) return;
     try {
         const Bytes tpl = s.files.file("corrupt_texture.tpl");
         broken_banner_ = tpl_texture(tpl, 0);
@@ -86,7 +109,7 @@ SaveScreen::SaveScreen(Shared& s)
     } catch (const Error&) {}
 }
 
-void SaveScreen::open() {
+void DataScreen::open() {
     state_ = kComing;
     tab_ = kWiiTab;
     page_ = 0;
@@ -94,12 +117,16 @@ void SaveScreen::open() {
     open_ = -1;
     blink_ = closing_ = message_ = false;
     saves_.clear();
+    channels_.clear();
+    pictures_.reset();
+    window_picture_.reset();
     balloons_.clear();
     for (Box& b : boxes_) {
         b.fade = b.point = Play();
         b.over = false;
         b.save = -1;
-        b.lyt->at("N_Data_00").show(false);
+        b.picture.reset();
+        b.lyt->at(root_).show(false);
     }
     for (int i = 0; i < 2; i++) tab_over_on_[i] = arrow_shown_[i] = arrow_on_[i] = false;
     select_p_ = text_p_ = move_p_ = loop_p_ = Play();
@@ -107,21 +134,37 @@ void SaveScreen::open() {
     for (const char* n : {"N_ArwL", "N_ArwR", "N_Capa_00", "N_Error"}) base_.at(n).show(false);
     base_.set_text("T_Error_00", "");
     // The tab of the console's own memory is the one that is up.
-    if (const Anim* a = base_.anim("it_ObjCubeEdit_a_WiiSwitch", "G_Switch")) a->apply((float)(a->frames - 1));
+    if (kind_ == kSaveData)
+        if (const Anim* a = base_.anim("it_ObjCubeEdit_a_WiiSwitch", "G_Switch")) a->apply((float)(a->frames - 1));
     if (select_in_) select_in_->apply(0);
     data_p_.once(data_in_);
     data_p_.apply();
     read();
 }
 
-void SaveScreen::read() {
+void DataScreen::read() {
     std::shared_ptr<Job> job = std::make_shared<Job>();
     job_ = job;
+    pictures_.reset();
     Shared* s = &s_;
-    const bool card = tab_ == kSdTab;
-    s_.background([s, job, card] {
+    const bool card = tab_ == kSdTab, channels = kind_ == kChannels;
+    s_.background([s, job, card, channels] {
         try {
-            if (!card) {
+            if (!card && channels) {
+                for (u64 id : list_user_channels(s->nand)) {
+                    Channel c;
+                    Save v;
+                    v.id = id;
+                    v.broken = !load_channel(s->nand, id, s->set.language, c);
+                    v.title = c.name;
+                    v.sub = c.line2;
+                    v.blocks = channel_blocks(s->nand, id);
+                    if (job->saves.size() < kPerPage) job->pictures[job->saves.size()] = picture_of(*s, c, v.broken);
+                    job->saves.push_back(std::move(v));
+                    job->channels.push_back(std::move(c));
+                }
+                job->free = free_blocks(s->nand);
+            } else if (!card) {
                 for (u64 id : list_saves(s->nand)) job->saves.push_back(load_save(s->nand, id));
                 job->free = free_blocks(s->nand);
             }
@@ -130,50 +173,68 @@ void SaveScreen::read() {
     });
 }
 
-void SaveScreen::run(Play& p, const Anim* a, bool backwards) {
+void DataScreen::take() {
+    saves_ = std::move(job_->saves);
+    channels_ = std::move(job_->channels);
+}
+
+void DataScreen::run(Play& p, const Anim* a, bool backwards) {
     if (backwards) p.back(a); else p.once(a);
     p.next();
     p.apply();
 }
 
-int SaveScreen::pages_after() const { return saves_.empty() ? 0 : ((int)saves_.size() - 1) / kPerPage - page_; }
+int DataScreen::pages_after() const { return saves_.empty() ? 0 : ((int)saves_.size() - 1) / kPerPage - page_; }
 
-void SaveScreen::place_boxes() {
+void DataScreen::place_boxes() {
     for (int i = 0; i < kPerPage; i++) {
         const Mtx m = base_.world(fmt("N_Data_b_%02d", i), s_.proj);
-        boxes_[i].x = m.m[0][3];
+        boxes_[i].x = m.m[0][3] / s_.proj.adjust();    // the grid is spread the same on a 16:9 screen
         boxes_[i].y = m.m[1][3];
-        Pane& own = boxes_[i].lyt->at("N_Data_00");
+        Pane& own = boxes_[i].lyt->at(root_);
         own.srt[Pane::X] = boxes_[i].x;
         own.srt[Pane::Y] = boxes_[i].y;
     }
 }
 
-void SaveScreen::fill_page() {
+void DataScreen::fill_page() {
     for (int i = 0; i < kPerPage; i++) {
         Box& b = boxes_[i];
         const int n = page_ * kPerPage + i;
         b.save = n < (int)saves_.size() ? n : -1;
         b.icons.clear();
-        if (b.save < 0) continue;
+        b.picture = page_ ? nullptr : job_->pictures[i];
+        if (b.save < 0 || kind_ == kChannels) continue;
         const Save& s = saves_[b.save];
         for (size_t at = 0; at + 0x1200 <= s.icons.size(); at += 0x1200) b.icons.push_back(gfx::tex_native(5, 48, 48, View(s.icons.data() + at, 0x1200)));
         b.clock.start(s.speed, s.flags);
     }
+    // The icons of a later page are read as it arrives.
+    pictures_.reset();
+    if (kind_ != kChannels || !page_) return;
+    std::shared_ptr<Pictures> job = std::make_shared<Pictures>();
+    pictures_ = job;
+    std::vector<std::pair<Channel, bool>> page;
+    for (const Box& b : boxes_) if (b.save >= 0) page.push_back({channels_[b.save], saves_[b.save].broken});
+    Shared* s = &s_;
+    s_.background([s, job, page] {
+        for (size_t i = 0; i < page.size(); i++) job->at[i] = picture_of(*s, page[i].first, page[i].second);
+        job->done = true;
+    });
 }
 
-void SaveScreen::boxes_in() {
+void DataScreen::boxes_in() {
     place_boxes();
     fill_page();
     for (Box& b : boxes_) {
-        b.lyt->at("N_Data_00").show(true);
+        b.lyt->at(root_).show(true);
         b.point = Play();
         b.over = false;
         run(b.fade, b.in);
     }
 }
 
-void SaveScreen::boxes_out() {
+void DataScreen::boxes_out() {
     balloons_.drop();
     for (Box& b : boxes_) {
         b.save = -1;
@@ -181,12 +242,12 @@ void SaveScreen::boxes_out() {
     }
 }
 
-bool SaveScreen::boxes_idle() const {
+bool DataScreen::boxes_idle() const {
     for (const Box& b : boxes_) if (!finished(b.fade)) return false;
     return true;
 }
 
-void SaveScreen::arrows() {
+void DataScreen::arrows() {
     for (int i = 0; i < 2; i++) {
         const bool can = state_ == kNormal && (i ? pages_after() > 0 : page_ > 0);
         if (can == arrow_shown_[i]) continue;
@@ -204,7 +265,7 @@ void SaveScreen::arrows() {
     }
 }
 
-void SaveScreen::scroll(int dir, bool pressed) {
+void DataScreen::scroll(int dir, bool pressed) {
     balloons_.drop();
     for (Box& b : boxes_) b.over = false;
     s_.play("WSD_SELECT");
@@ -212,25 +273,33 @@ void SaveScreen::scroll(int dir, bool pressed) {
     if (pressed) run(press_p_[dir > 0], press_[dir > 0]);
     page_ += dir;
     state_ = kScrolling;
-    for (Box& b : boxes_) b.save = -1;                // the page comes in bare, and is filled where it stops
+    for (Box& b : boxes_) { b.save = -1; b.picture.reset(); }      // the page comes in bare, and is filled where it stops
 }
 
-void SaveScreen::open_window(int i) {
+void DataScreen::open_window(int i) {
     const Save& s = saves_[boxes_[i].save];
     open_ = i;
     balloons_.clear();
     s_.play("WIPL_SE_DECIDE");
     win_.at("Mask_00").show(true);
     win_.at("N_Window").show(true);
-    win_.at("Banner_00").show(true);
-    win_.at("BlockLine").show(true);
     if (Pane* q = win_.pane("BaseMove_off")) q->show(s.no_move);
     if (Pane* q = win_.pane("BaseMove_off_00")) q->show(s.no_copy);
-    win_.set_text("T_Title_00", s.broken ? "???" : s.title);
-    win_.set_text("T_Title_01", s.broken ? "" : s.sub);
-    win_.set_text("T_Block_00", std::to_string(s.blocks));
-    banner_ = s.broken ? broken_banner_ : gfx::tex_native(5, 192, 64, View(s.banner));
-    if (banner_) win_.set_texture("Banner_00", 0, banner_);
+    const bool wide = kind_ == kChannels && s_.proj.wide;
+    win_.at(wide ? "BlockLine01" : "BlockLine").show(true);
+    win_.set_text(wide ? "T_Title_02" : "T_Title_00", s.broken ? "???" : s.title);
+    win_.set_text(wide ? "T_Title_03" : "T_Title_01", s.broken ? "" : s.sub);
+    win_.set_text(wide ? "T_Block_02" : "T_Block_00", std::to_string(s.blocks));
+    if (kind_ == kChannels) {
+        for (const char* n : {"Cover_16x9_del", "Cover_4x3_del"}) if (Pane* q = win_.pane(n)) q->show(false);
+        // The window's own icon, from the start of its animation.
+        window_picture_.reset();
+        window_picture_ = picture_of(s_, channels_[boxes_[i].save], s.broken);
+    } else {
+        win_.at("Banner_00").show(true);
+        banner_ = s.broken ? broken_banner_ : gfx::tex_native(5, 192, 64, View(s.banner));
+        if (banner_) win_.set_texture("Banner_00", 0, banner_);
+    }
     for (int k = 0; k < 3; k++) {
         btn_on_[k] = false;
         btn_p_[k] = btn_flash_p_[k] = Play();
@@ -249,13 +318,14 @@ void SaveScreen::open_window(int i) {
     state_ = kOpening;
 }
 
-void SaveScreen::close_window() {
+void DataScreen::close_window() {
+    window_picture_.reset();
     run(win_p_, win_out_);
     blink_ = true;
     state_ = kClosing;
 }
 
-void SaveScreen::step_window(bool input) {
+void DataScreen::step_window(bool input) {
     static const char* const kBound[] = {"B_Move_00", "B_Copy_00", "B_Del_00"};
     for (int k = 0; k < 3; k++) {
         auto under = [&](const Pointer& p) { return win_.hit(kBound[k], p.x, p.y, s_.proj); };
@@ -272,7 +342,7 @@ void SaveScreen::step_window(bool input) {
     }
 }
 
-bool SaveScreen::step(bool input, bool back, bool flashing) {
+bool DataScreen::step(bool input, bool back, bool flashing) {
     t_++;
     for (Play* p : {&data_p_, &select_p_, &tab_p_[0], &tab_p_[1], &text_p_, &move_p_, &loop_p_, &arrow_p_[0], &arrow_p_[1],
                     &point_p_[0], &point_p_[1], &press_p_[0], &press_p_[1], &win_p_, &btn_p_[0], &btn_p_[1], &btn_p_[2],
@@ -282,6 +352,12 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
         for (Play* p : {&b.fade, &b.point})
             if (p->on) { p->next(); p->apply(); }
         if (b.save >= 0) b.clock.step();
+        if (b.picture) b.picture->advance();
+    }
+    if (window_picture_) window_picture_->advance();
+    if (pictures_ && pictures_->done) {
+        for (int i = 0; i < kPerPage; i++) if (boxes_[i].save >= 0) boxes_[i].picture = pictures_->at[i];
+        pictures_.reset();
     }
     balloons_.step();
 
@@ -291,7 +367,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
         break;
     case kIn:
         if (finished(select_p_) && job_->done) {
-            saves_ = std::move(job_->saves);
+            take();
             boxes_in();
             state_ = kBoxesIn;
         }
@@ -306,7 +382,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
         // The new page comes as soon as the old has gone; only the words wait for the tabs.
         const bool message = tab_ == kSdTab && !s_.card;
         if (!job_->done || !boxes_idle() || (message && !finished(select_p_))) break;
-        saves_ = std::move(job_->saves);
+        take();
         if (message) {
             base_.set_text("T_Error_00", s_.files.text(kMsgNoCard));
             base_.at("N_Error").show(true);
@@ -367,6 +443,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
         for (int i = 0; i < 2; i++) if (arrow_shown_[i]) { arrow_shown_[i] = false; run(arrow_p_[i], lost_[i]); }
         run(data_p_, data_out_);
         if (message_) run(text_p_, text_out_); else boxes_out();
+        for (Box& b : boxes_) b.picture.reset();
         message_ = false;
         state_ = kLeaving;
     } else if (state_ == kNormal || state_ == kMessage) {
@@ -393,6 +470,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
                 } else {
                     run(select_p_, tab_flash_[k]);
                     boxes_out();
+                    for (Box& b : boxes_) b.picture.reset();
                     state_ = kTab;
                 }
                 message_ = false;
@@ -405,7 +483,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
     if (state_ == kNormal) {
         for (int i = 0; i < kPerPage; i++) {
             Box& b = boxes_[i];
-            auto under = [&](const Pointer& p) { return b.lyt->hit("B_Data_00", p.x, p.y, s_.proj); };
+            auto under = [&](const Pointer& p) { return b.lyt->hit(bound(), p.x, p.y, s_.proj); };
             const bool on = input && s_.any(under);
             if (on != b.over) {
                 b.over = on;
@@ -442,7 +520,7 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
             else if (right && (s_.pressed(kA, [&](const Pointer& p) { return base_.hit("B_ArwR", p.x, p.y, s_.proj); }))) scroll(1, true);
             else if (left && (s_.down() & kPrev)) scroll(-1, false);
             else if (right && (s_.down() & kNext)) scroll(1, false);
-            else if (pointed >= 0 && s_.pressed(kA, [&](const Pointer& p) { return boxes_[pointed].lyt->hit("B_Data_00", p.x, p.y, s_.proj); }))
+            else if (pointed >= 0 && s_.pressed(kA, [&](const Pointer& p) { return boxes_[pointed].lyt->hit(bound(), p.x, p.y, s_.proj); }))
                 open_window(pointed);
         }
     }
@@ -460,9 +538,32 @@ bool SaveScreen::step(bool input, bool back, bool flashing) {
     return false;
 }
 
-void SaveScreen::draw() {
+// An icon cut to the middle of its box or window; the halves are in layout units.
+void DataScreen::draw_picture(Picture& picture, float x, float y, float scale, float half_w, float half_h) {
+    const Projection& p = s_.proj;
+    const float cx = p.cx + x * p.kx, cy = p.cy - y * p.ky;
+    const int x0 = (int)(cx - half_w * p.kx), y0 = (int)(cy - half_h * p.ky);
+    gfx::scissor(x0, y0, (int)(2 * half_w * p.kx), (int)(2 * half_h * p.ky));
+    picture.draw(p, Mtx::translate(x, y) * Mtx::scale(scale, scale));
+}
+
+void DataScreen::draw() {
+    const bool wide = s_.proj.wide;
     base_.draw(s_.proj);
     for (Box& b : boxes_) {
+        if (kind_ == kChannels) {
+            b.lyt->draw(s_.proj);
+            // The icon shows once its box is all there, and not while a page slides.
+            if (!b.picture || b.save < 0 || state_ == kScrolling || (b.fade.on && b.fade.a == b.in && !finished(b.fade))) continue;
+            const float scale = b.lyt->at(wide ? "N_Atari16x9" : "N_Atari4x3").srt[Pane::SX] * b.lyt->at(wide ? "N_Data_01" : "N_Data_00").srt[Pane::SX];
+            draw_picture(*b.picture, b.x, b.y, scale, wide ? 51.0f : 38.4f, 28.8f);
+            Pane& cover = b.lyt->at(wide ? "DataBaseCover_01" : "DataBaseCover_00");
+            cover.show(true);
+            b.lyt->draw_only(cover.name, s_.proj);
+            cover.show(false);
+            gfx::scissor_off();
+            continue;
+        }
         Pane& icon = b.lyt->at("DataBanner_00");
         const bool has = b.save >= 0 && state_ != kLeaving && state_ != kTab;
         const Tex t = !has ? nullptr : saves_[b.save].broken || b.icons.empty() ? broken_icon_ : b.icons[std::min<size_t>(b.clock.frame(), b.icons.size() - 1)];
@@ -473,6 +574,13 @@ void SaveScreen::draw() {
     balloons_.draw();
     for (const char* n : {"N_ArwL", "N_ArwR"}) base_.draw_only(n, s_.proj);
     win_.draw(s_.proj);
+    // The window's icon comes once the window has arrived, under the frame that rounds its corners.
+    if (window_picture_ && (state_ == kWindow || (state_ == kOpening && win_p_.at > 15))) {
+        const Mtx m = win_.world(wide ? "N_Atari16x9" : "N_Atari4x3", s_.proj);
+        draw_picture(*window_picture_, m.m[0][3], m.m[1][3], 1, wide ? 85.0f : 64.0f, 48);
+        gfx::scissor_off();
+        win_.draw_only(wide ? "N_Mask16x9" : "N_Mask4x3", s_.proj);
+    }
 }
 
 }  // namespace mnw

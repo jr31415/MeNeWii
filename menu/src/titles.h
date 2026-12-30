@@ -31,6 +31,14 @@ std::string content_path(Nand& n, const std::string& title_dir, u32 index);
 bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found);
 
 std::vector<Channel> find_channels(Nand& n, int language);
+// Titles whose code starts with a mark instead of a letter or digit are nothing but data.
+bool data_only_title(u64 id);
+// The channels Data Management lists (the ones the user added), by type of title and then as the memory
+// lists them; one of them, with false if it has neither picture nor name; and what it takes up, as shown
+// to the user (128 KB each).
+std::vector<u64> list_user_channels(Nand& n);
+bool load_channel(Nand& n, u64 id, int language, Channel& c);
+u32 channel_blocks(Nand& n, u64 id);
 // What the menu shows in each of its places: an index into `c`, or one of these.
 constexpr int kNoChannel = -1, kDiscDrive = -2;
 // As the Wii Menu arranges them: the disc drive and each channel where the menu last had them;

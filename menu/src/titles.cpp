@@ -42,7 +42,65 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
     return parse_banner(View(b), language, c);
 }
 
+// Installed, not only remembered for its save data: its own contents are there, but for ones it can do without.
+bool installed(Nand& n, const std::string& dir) {
+    Bytes tb;
+    if (!n.read(dir + "/content/title.tmd", tb)) return false;
+    const std::vector<std::string> have = n.list(dir + "/content");
+    View t(tb);
+    int own = 0;
+    for (u32 i = 0; i < t.r16(0x1DE); i++) {
+        const size_t o = 0x1E4 + i * 36;
+        const u16 type = t.r16(o + 6);
+        if (type & 0x8000) continue;                  // shared with other titles
+        if (std::find(have.begin(), have.end(), fmt("%08x.app", (unsigned)t.r32(o))) != have.end()) own++;
+        else if (!(type & 0x4000)) return false;
+    }
+    return own > 0;
+}
+
+void set_id(Channel& c, u64 id) {
+    c.id = id;
+    for (int k = 24; k >= 0; k -= 8) { char x = (char)(id >> k); c.code += x > 32 && x < 127 ? x : '?'; }
+}
+
 }  // namespace
+
+bool data_only_title(u64 id) {
+    const u32 c = (u32)(id >> 24) & 255;
+    return c >= ' ' && c <= '~' && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9');
+}
+
+std::vector<u64> list_user_channels(Nand& n) {
+    std::vector<u64> out;
+    for (u32 type : {0x00010000u, 0x00010001u, 0x00010004u, 0x00010006u, 0x00010007u}) {
+        const std::string dir = fmt("/title/%08x", (unsigned)type);
+        for (const std::string& name : n.list(dir)) {
+            if (name.size() != 8 || name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+            const u64 id = (u64)type << 32 | (u32)std::strtoul(name.c_str(), nullptr, 16);
+            if (data_only_title(id)) continue;
+            try { if (installed(n, dir + "/" + name)) out.push_back(id); }
+            catch (const Error&) {}
+        }
+    }
+    return out;
+}
+
+bool load_channel(Nand& n, u64 id, int language, Channel& c) {
+    set_id(c, id);
+    bool ok = false;
+    try { ok = read_channel(n, fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id), language, c); }
+    catch (const Error&) {}
+    if (c.name.empty()) c.name = c.code;
+    return ok;
+}
+
+u32 channel_blocks(Nand& n, u64 id) {
+    u32 blocks = 0, inodes = 0, meta = 0, meta_inodes = 0;
+    if (!n.usage(fmt("/title/%08x/%08x/content", (unsigned)(id >> 32), (unsigned)id), blocks, inodes)) return 0;
+    n.usage(fmt("/meta/%08x/%08x", (unsigned)(id >> 32), (unsigned)id), meta, meta_inodes);     // the copy of its picture
+    return (blocks + meta + 7) / 8;                   // blocks of 16 KB, eight to one of the user's
+}
 
 bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found) {
     const std::string dir = "/title/00000001/00000002/content";
@@ -89,8 +147,7 @@ std::vector<Channel> find_channels(Nand& n, int language) {
         for (const std::string& lo : ids) {
             if (lo.size() != 8 || lo.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
             Channel c;
-            c.id = std::strtoull((hi + lo).c_str(), nullptr, 16);
-            for (int k = 24; k >= 0; k -= 8) { char x = (char)(c.id >> k); c.code += x > 32 && x < 127 ? x : '?'; }
+            set_id(c, std::strtoull((hi + lo).c_str(), nullptr, 16));
             try { if (!read_channel(n, std::string("/title/") + hi + "/" + lo, language, c)) continue; }
             catch (const Error&) { continue; }        // one damaged title must not hide the others
             if (c.name.empty()) c.name = c.code;

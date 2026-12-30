@@ -2,7 +2,7 @@
 // Management is the same screen two steps further on (Save Data or Channels, then Wii or
 // GameCube): a chosen button goes to the top and becomes the title.
 #pragma once
-#include "save_screen.h"
+#include "data_screen.h"
 
 namespace mnw {
 
@@ -16,7 +16,7 @@ public:
 
 private:
     static constexpr int kLevels = 3, kBackButton = 2;
-    enum State { kListening, kChosen, kComing, kLeaving, kReturning, kSaves, kSavesGone };
+    enum State { kListening, kChosen, kComing, kLeaving, kReturning, kData, kDataGone };
     struct Button {
         const Anim *in = nullptr, *over = nullptr, *off = nullptr, *press = nullptr;
         const Anim *give_way = nullptr, *home = nullptr;          // the other was chosen; back from being the title
@@ -30,6 +30,7 @@ private:
     bool idle() const;                                // the big buttons have finished moving
     void entrance();
     void go_back();
+    void open_data(DataScreen::Kind kind);
 
     Shared& s_;
     Layout bg_, bar_, sel_;
@@ -37,7 +38,8 @@ private:
     Button btn_[kLevels][2];
     Play bar_p_, alpha_p_, wii_p_;
     bool bar_on_ = false;
-    std::unique_ptr<SaveScreen> saves_;
+    std::unique_ptr<DataScreen> data_[2];              // save data, channels
+    DataScreen* front_ = nullptr;                     // the one of them that is up
     State state_ = kListening;
     int t_ = 0, level_ = 0, chosen_ = -1, since_ = 0;   // t_: frames since open(); since_: when a choice was made
     int blink_ = 0, blink_wait_ = 0;                  // the Back button going (1) and coming again (2)
