@@ -20,8 +20,13 @@ constexpr int kNoBar = 2, kNoGrow = 23, kNoDone = 35;            // after "No"
 constexpr int kYesFade = 9, kYesTold = 26;                       // after "Yes"
 // Once the window saying so has gone: the card, the buttons, the dark, the arrows.
 constexpr int kGoneShrinks = 8, kGoneBar = 12, kGoneLight = 27, kGoneArrows = 45, kGoneDone = 50;
-// "Send Message": the button flashes, then comes what needs the Internet.
-constexpr int kSendAsks = 24;
+// "Send Message": the button flashes, then comes what needs the Internet. With it, the card goes and then
+// "Back", and the board takes over, the book left in the dark.
+constexpr int kSendAsks = 16, kSendCard = 1, kSendBarGoes = 3, kSendButtons = 18, kSendDone = 21;
+// Back from that letter: the light, the buttons, the arrows, "Back" and "Register".
+constexpr int kBackLight = 18, kBackBar = 20, kBackArrows = 33, kBackBook = 38, kBackUp = 48;
+// Sent: the buttons change while the envelope is still up; the light returns after "Sending message...".
+constexpr int kSentBarGoes = 19, kSentBook = 36, kSentLight = 212, kSentArrows = 229, kSentUp = 256;
 // Choosing who to write to. In: the arrows, then the cover turns. A name pressed: the arrows and "Back"
 // leave, the book slides away, "Quit" and "Send" come. "Back": the same without them.
 constexpr int kChooseArrows = 5, kChooseTurns = 24;
@@ -180,7 +185,7 @@ void AddressBook::online(Mode then) {
     after_test_ = then;
     if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kTesting); return; }
     ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-    enter(then == kRegAsk ? kBook : then);
+    enter(then == kRegAsk ? kBook : kCard);
 }
 
 // A leaf goes away to show the page beyond it, or comes back to cover the one shown. The cover goes away
@@ -370,15 +375,28 @@ bool AddressBook::step(bool input) {
         if (t_ == kYesTold) { ask_.open(s_.files.text(81), s_.files.text(46)); enter(kErased); }
         break;
     case kToSend:
-        // (With the Internet there, writing the letter is still to come.)
-        if (t_ == kSendAsks) online(kCard);
+        if (t_ == kSendAsks) online(kSendOff);
+        break;
+    case kSendOff:
+        if (t_ == kSendCard) { card_p_.once(card_out_); fill(); rows_rest(); }
+        if (t_ == kSendBarGoes) board_.bar(4200, 4213);
+        if (t_ == kSendButtons) { board_.words(back, s_.files.text(39)); board_.bar(4300, 4313); }
+        if (t_ == kSendDone) { card_shown_ = false; enter(kAway); }
+        break;
+    case kAway: break;
+    case kReturn:
+        if (t_ == (sent_ ? kSentLight : kBackLight)) darkening_[0] = -1;
+        if (t_ == (sent_ ? kSentBarGoes : kBackBar)) board_.bar(4513, 4528);
+        if (t_ == (sent_ ? kSentArrows : kBackArrows)) board_.arrows(true);
+        if (t_ == (sent_ ? kSentBook : kBackBook)) { board_.words(back, s_.files.text(41)); board_.bar(4300, 4313); }
+        if (t_ == (sent_ ? kSentUp : kBackUp)) enter(kBook);
         break;
     case kTesting: {
         const int result = s_.poll_net_test();
         if (!result) break;
         if (result < 0) {
             ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
-            enter(after_test_ == kRegAsk ? kBook : after_test_);
+            enter(after_test_ == kRegAsk ? kBook : kCard);
         } else if (after_test_ == kRegAsk) start_add();
         else enter(after_test_);
         break;

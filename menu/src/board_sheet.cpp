@@ -83,6 +83,7 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
         grow_ = lyt_->anim_only(name + "_mailin", moving);
         shrink_ = lyt_->anim_only(name + "_mailout", moving);
         sent_ = lyt_->anim_only(name + "_sendout", moving);
+        dropped_ = lyt_->anim_only(name + "_returnin", moving);
         touched_ = lyt_->anim_only(name + "_touchletter", {"T_TouchLetter"});
     }
     piece_ = std::max(1, (int)std::lround(lyt_->at("B_Body").srt[Pane::H] / kRow));
@@ -116,7 +117,7 @@ void BoardSheet::reset() {
     for (int i = 0; i < 2; i++) { focus_[i] = Play(); press_p_[i] = Play(); if (off_[i]) off_[i]->apply((float)(off_[i]->frames - 1)); }
 }
 
-void BoardSheet::write() {
+void BoardSheet::write(bool dropped) {
     if (!lyt_) return;
     writing_ = true;
     touched_up_ = false;
@@ -126,7 +127,7 @@ void BoardSheet::write() {
     ended_.assign(1, false);
     lines_ = kFewest;
     reset();
-    fly_.once(grow_);
+    fly_.once(dropped && dropped_ ? dropped_ : grow_);
     touch_p_ = Play();
     if (touched_) touched_->apply(0);
 }

@@ -18,7 +18,8 @@ public:
     int puller() const { return puller_; }
     void pull_at(float& x, float& y, float& dy, bool& moving) const { x = pull_x_; y = pull_y_; dy = pull_dy_; moving = pull_speed() != 0; }
     // Writing a memo, on a sheet loaded to be written on.
-    void write();                                     // the blank sheet grows out of the middle of the three cards
+    void write(bool dropped = false);                 // the blank sheet grows out of the middle of the three cards,
+                                                      // or comes down from above, over a friend's card
     // A letter's sheet says at the top who it is going to; empty: not said yet.
     void address(const std::string& name);
     // What stands on it. up: how far up the keyboard is, 0 to 1; going: on its way down.
@@ -46,7 +47,7 @@ private:
     const Anim *on_[2] = {}, *off_[2] = {}, *press_[2] = {};
     Play fly_, appear_p_, loop_p_, focus_[2], press_p_[2];
     bool shown_ = false, closing_ = false, over_[2] = {};
-    const Anim *grow_ = nullptr, *shrink_ = nullptr, *sent_ = nullptr, *touched_ = nullptr;
+    const Anim *grow_ = nullptr, *shrink_ = nullptr, *sent_ = nullptr, *touched_ = nullptr, *dropped_ = nullptr;
     Play touch_p_;
     bool writing_ = false, touched_up_ = false;
     bool letter_to_ = false;                          // a letter being written: it has its own send-off

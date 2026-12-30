@@ -28,7 +28,9 @@ public:
 private:
     enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost, kBook,
                 // A letter: the line is tried, the sheet comes, who it is for is picked, and it is sent
-                kTrying, kToLetter, kChoose, kToFriend, kFromChoose, kSending };
+                kTrying, kToLetter, kChoose, kToFriend, kFromChoose, kSending,
+                // ... or written from a friend's card, over the Address Book
+                kDropping };
     // What a pointer can be on; the calendar's 42 places follow.
     enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -63,6 +65,7 @@ private:
     BoardSheet memo_, letter_, write_, post_;
     BoardSheet* writer_ = &write_;                    // the one being written on
     Friend to_;                                       // who the letter is for
+    bool from_card_ = false;                          // the sheet lies over the book, not the book over it
     Keyboard keys_;
     AddressBook book_;
     bool cards_shown_ = false;                        // the three, while the book comes and goes

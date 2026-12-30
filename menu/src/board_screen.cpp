@@ -45,6 +45,8 @@ constexpr int kLetterBack = 16, kBookComes = 20;
 constexpr int kNamed = 7;                             // after the book has gone, the sheet says who it is for
 // "Back" from the book, once it has gone: "Back" leaves, the sheet shrinks, the cards and their "Back" return.
 constexpr int kNoneBarGoes = 2, kNoneShrinks = 8, kNoneCards = 10, kNoneBarComes = 18, kNoneDone = 34;
+// From a friend's card: the sheet drops in with "Back" and "Send", then says who it is for.
+constexpr int kDropNamed = 20, kDropUp = 22;
 // "Send": the sheet's own animation is the sheet, the envelope and the window; then the board as for a memo.
 constexpr int kMailSent = 1, kMailButtonsOut = 18, kMailBar = 36, kMailBackdrop = 232, kMailArrows = 232, kMailDone = 256;
 
@@ -189,6 +191,7 @@ bool BoardScreen::open(MainScreen& main) {
     main_ = &main;
     day_ = 0;
     turning_ = turning_month_ = 0;
+    from_card_ = false;
     holder_ = -1;
     pressed_place_ = -1;
     arrows_shown_ = false;
@@ -361,6 +364,7 @@ void BoardScreen::press(int t) {
         over_[t] = false;
         text_.clear();
         writer_ = &write_;
+        from_card_ = false;
         enter(kToWrite);
         return;
     }
@@ -369,6 +373,7 @@ void BoardScreen::press(int t) {
         over_[t] = false;
         text_.clear();
         writer_ = &post_;
+        from_card_ = false;
         // It needs the Internet, as the book's "Register" does.
         if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kTrying); }
         else ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
@@ -411,7 +416,11 @@ void BoardScreen::press(int t) {
         if (!send_letter(s_, to_, text_)) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
         // ... and it goes into the day's history.
         store_.log_sent(to_utf16(to_.name), [&](u32 n) { return s_.files.text(n); }, seconds_now(), s_.clock, s_.patch_file);
-        enter(kSending);
+        if (from_card_) {                             // the envelope leaves over the book
+            post_.leave(true);
+            book_.returned(true);
+            enter(kBook);
+        } else enter(kSending);
         return;
     }
     if (t == kSend) {
@@ -423,6 +432,12 @@ void BoardScreen::press(int t) {
     }
     if (mode_ == kWrite) {                            // "Back" from the sheet: what was written is let go
         s_.play("WIPL_SE_CANCEL");
+        if (from_card_) {
+            post_.leave(false);
+            book_.returned(false);
+            enter(kBook);
+            return;
+        }
         enter(kFromWrite);
         return;
     }
@@ -616,10 +631,24 @@ bool BoardScreen::step(bool input) {
         if (t_ == kSentDone) enter(kDay);
         break;
     case kBook:
+        if (const Friend* f = book_.writes()) {       // "Send Message" on a card
+            to_ = *f;
+            text_.clear();
+            writer_ = &post_;
+            from_card_ = true;
+            post_.write(true);
+            post_.address("");
+            enter(kDropping);
+            break;
+        }
         if (book_.step(input)) {                      // shut: the three cards are back
             btn_->set_text("T_CalAdd_R", s_.files.text(36));       // "Post" again
             enter(kChooser);
         }
+        break;
+    case kDropping:
+        if (t_ == kDropNamed) post_.address(to_.name);
+        if (t_ == kDropUp) enter(kWrite);
         break;
     case kTrying: {
         const int result = s_.poll_net_test();
@@ -779,10 +808,12 @@ void BoardScreen::draw() {
         mail_->draw(p);
     }
 
+    // The book slides in over a letter being written, or, when the letter is from a card, lies under it.
+    if (from_card_ && (mode_ == kBook || mode_ == kDropping || mode_ == kWrite || mode_ == kKeys)) book_.draw_under();
     read_->draw();                                      // the bar and its buttons lie over it
     write_.draw();
     post_.draw();
-    if (mode_ == kBook || mode_ == kChoose) book_.draw_under();
+    if (!from_card_ && (mode_ == kBook || mode_ == kChoose)) book_.draw_under();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
     const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;

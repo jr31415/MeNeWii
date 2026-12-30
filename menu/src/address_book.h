@@ -24,6 +24,10 @@ public:
     void choose();
     const Friend* chosen() const { return choosing_ && picked_ >= 0 ? &friends_.at(picked_) : nullptr; }
     bool picking() const { return choosing_ && picked_ >= 0; }
+    // "Send Message" on a friend's card: once the card is away the book stays in the dark, and the board
+    // lays a letter to them over it, until it says the letter has gone, or been given up.
+    const Friend* writes() const { return mode_ == kAway ? &friends_.at(chosen_) : nullptr; }
+    void returned(bool sent) { sent_ = sent; enter(kReturn); }
     bool step(bool input);                            // one frame; true once it is shut and gone
     void draw_under();                                // the book, and the dark over it: under the bar
     void draw_over();                                 // the card and the nickname's window
@@ -42,7 +46,9 @@ private:
                 // "Register": see address_add.cpp
                 kRegAsk, kRegChoose, kRegLeave, kRegGrow, kRegCard, kRegKeys, kRegSwap, kRegShrink, kRegAdd, kRegAdded, kRegUndo, kRegTold, kRegDone,
                 // Choosing who to write to
-                kChoosing, kPicked, kChooseBack };
+                kChoosing, kPicked, kChooseBack,
+                // Writing from a friend's card
+                kSendOff, kAway, kReturn };
     Mode after_test_ = kBook;                         // where "Register" or "Send Message" leaves the book
     static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
 
@@ -95,6 +101,7 @@ private:
     int darkening_[2] = {};                           // +1, -1
     bool card_shown_ = false, name_shown_ = false;
     bool choosing_ = false;
+    bool sent_ = false;                               // the letter written from a card went off
     int picked_ = -1;                                 // who was pressed, when choosing
     std::unique_ptr<Layout> header_;                  // "Choose an address", across the top
     const Anim *slide_in_ = nullptr, *slide_out_ = nullptr, *header_in_ = nullptr, *header_out_ = nullptr;
