@@ -6,10 +6,11 @@
 namespace mnw {
 
 // The save data of a game or channel. A title of nothing but data goes altogether; of another, the
-// contents of its data folder go, and the title itself only once no program is left in it.
+// contents of its data folder go, and the title itself only once no program is left in it; its
+// downloads leave WiiConnect24's list.
 bool erase_save(Shared& s, u64 id);
 // A channel: its program and its spare copy. Its save data stays, and its ticket, with which the
-// Wii Shop lets it be had again.
+// Wii Shop lets it be had again. Its downloads leave WiiConnect24's list too.
 bool erase_channel(Shared& s, u64 id);
 
 }  // namespace mnw

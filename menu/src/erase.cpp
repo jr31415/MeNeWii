@@ -85,6 +85,29 @@ bool delete_meta(Shared& s, u64 id) {
     return remove(s, fmt("/meta/%08x", (unsigned)(id >> 32)), fmt("%08x", (unsigned)id));
 }
 
+// Takes the title's downloads off WiiConnect24's list, as the menu does after erasing: the task's
+// entry is left blank and its line in the header's table empty. The console must not be at the list
+// meanwhile. Nothing is changed in a file of any other shape.
+void delete_downloads(Shared& s, u32 title) {
+    const char* const kList = "/shared2/wc24/nwc24dl.bin";
+    constexpr u32 kHeader = 2048, kLine = 128, kEntry = 512, kMost = 120;
+    if (!s.patch_file || (s.hold_mail && !s.hold_mail(true))) return;
+    struct Release { Shared& s; ~Release() { if (s.hold_mail) s.hold_mail(false); } } release{s};
+    Bytes list;
+    if (!s.nand.read(kList, list) || list.size() < kHeader || std::memcmp(list.data(), "WcDl", 4)) return;
+    const u32 count = (u32)list[20] << 8 | list[21];
+    if (count > kMost || list.size() < kHeader + count * kEntry) return;
+    for (u32 n = 0; n < count; n++) {
+        const u32 line = kLine + n * 16, entry = kHeader + n * kEntry;
+        const View v(list.data(), list.size());
+        if (!v.r32(line) || v.r32(entry + 8) != title) continue;
+        Bytes blank(kEntry, 0);
+        blank[1] = (u8)n;                                        // its number stays
+        blank[2] = 0xFF;                                         // no kind of task
+        if (!s.patch_file(kList, entry, blank) || !s.patch_file(kList, line, Bytes(16, 0))) return;
+    }
+}
+
 }  // namespace
 
 bool erase_save(Shared& s, u64 id) {
@@ -95,13 +118,15 @@ bool erase_save(Shared& s, u64 id) {
     if (!remove(s, data, "banner.bin")) return false;          // first, so a save half erased shows as one
     for (const std::string& f : s.nand.list(data))
         if (!s.remove_file(data + "/" + f)) return false;      // folders go with what is in them
+    delete_downloads(s, (u32)id);
     return !empty_title(s, id) || delete_title(s, id);
 }
 
 bool erase_channel(Shared& s, u64 id) {
     if (!deletable(id) || data_only_title(id) || !s.remove_file) return false;
     if (!delete_meta(s, id) || !delete_contents(s, id)) return false;
-    if (((u32)id & 0xFFFFFF00) == kRemote || empty_title(s, id)) return delete_title(s, id);
+    if ((((u32)id & 0xFFFFFF00) == kRemote || empty_title(s, id)) && !delete_title(s, id)) return false;
+    delete_downloads(s, (u32)id);
     return true;
 }
 
