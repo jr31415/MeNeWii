@@ -103,6 +103,7 @@ private:
     bool phone_ = false, shift_ = false, caps_ = false;
     int mode_ = 0;                                    // of the keypad: Abc, abc, ABC, 123; with kana あいう, アイウ, Abc, 123
     int tap_key_ = -1, tap_ = 0, tap_age_ = 0;        // the keypad letter under way: its key, which one, how old
+    bool tap_upper_ = false;                          // and whether it began as a capital
     int erasing_ = 0;                                 // frames Backspace has been held
     int eraser_ = -1;                                 // whose remote holds it
     int key_held_ = 0;                                // frames a USB keyboard's Backspace has been down

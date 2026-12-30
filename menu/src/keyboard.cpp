@@ -15,10 +15,8 @@ constexpr float kRise = 200;
 constexpr int kEraseFirst = 36, kEraseEvery = 9;      // Backspace held down
 constexpr int kTapTime = 90;                          // the keypad takes a letter as final this long after the last press
 
-// The keypad's keys, 0 to 10 without 9, and what their presses go through.
-const char32_t* const kTaps[] = {U".,?@-_!1", U"abc2", U"def3", U"ghi4", U"jkl5", U"mno6", U"pqrs7", U"tuv8", U"wxyz9", U"", U" 0"};
 // (U+E057 is the console font's own sign for a space.)
-const char* const kLabels[] = {".,?@", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xEE\x81\x97" "0")};
+const char* const kSpaceZero = "\xEE\x81\x97" "0";      // key 10
 const char* const kDigits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0"};
 const char* const kModes[] = {"Abc", "abc", "ABC", "123"};
 // By the console's language: the dictionary's name, the signs' first page and the word that shuts them.
@@ -31,8 +29,10 @@ const char32_t kTable[] = U"あかさたなはまやらわいきしちにひみ�
 const char32_t* const kKanaTaps[] = {U"あいうえおぁぃぅぇぉ", U"かきくけこ", U"さしすせそ", U"たちつてとっ", U"なにぬねの", U"はひふへほ",
                                      U"まみむめも", U"やゆよゃゅょ", U"らりるれろ", U"", U"わをんゎー", U"、。！？"};
 const char32_t* const kKanaLabels[] = {U"あ", U"か", U"さ", U"た", U"な", U"は", U"ま", U"や", U"ら", U"", U"わをん", U"、。！？"};
-// The Japanese keypad's letters are not the others': capitals, and the signs at either end.
-const char32_t* const kJapanTaps[] = {U"@1_", U"ABC2", U"DEF3", U"GHI4", U"JKL5", U"MNO6", U"PQRS7", U"TUV8", U"WXYZ9", U"", U" 0", U",.!?"};
+// The Japanese keypad's letters are not the others': each key goes on to the small ones, and there are
+// signs at either end.
+const char32_t* const kJapanTaps[] = {U"@./_-1", U"ABCabc2", U"DEFdef3", U"GHIghi4", U"JKLjkl5", U"MNOmno6", U"PQRSpqrs7", U"TUVtuv8",
+                                      U"WXYZwxyz9", U"", U" 0", U",.!?: "};
 const char* const kJapanLabels[] = {"@1_", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xEE\x81\x97" "0"), ",.!?"};
 const char* const kJapanDigits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "*"};
 const char* const kKanaModes[] = {"あいう", "アイウ", "Abc", "123"};
@@ -393,7 +393,8 @@ std::u32string Keyboard::taps(int key) const {
         for (char32_t& c : s) c = (char32_t)script((u32)c, mode_ == 1);
         return s;
     }
-    return key < 11 ? kTaps[key] : U".";
+    if (key < 9) return kPadKeys[layout()][tap_upper_ ? 0 : 1][key].letters;
+    return key == 10 ? U" 0" : key == 9 ? U"" : U".";
 }
 
 void Keyboard::letters() {
@@ -409,8 +410,9 @@ void Keyboard::letters() {
         else if (jp_) s = mode_ == 2 ? kJapanLabels[i] : kJapanDigits[i];
         else if (i == 11) s = ".";
         else {
-            s = mode_ == 3 ? kDigits[i] : kLabels[i];
-            if (mode_ != 3 && !capital) for (char& c : s) c = (char)std::tolower((unsigned char)c);
+            if (mode_ == 3) s = kDigits[i];
+            else if (i < 9) s = kPadKeys[layout()][capital ? 0 : 1][i].says;
+            else if (i == 10) s = kSpaceZero;
         }
         pad_->set_text(fmt("T_CPkey_%02d", i), s);
     }
@@ -615,6 +617,7 @@ void Keyboard::press(int i) {
         s_.play("WIPL_SE_SK_SWITCHING_02");
         break;
     case kPadCase:
+        commit();                                     // the letter under way is done with
         if (!line_.empty() && letter(line_.back())) {
             line_.back() ^= 'a' ^ 'A';
             s_.play("WIPL_SE_CHAR_INPUT");
@@ -634,21 +637,17 @@ void Keyboard::press(int i) {
         }
         if (!jp_ && b.n == 11) { commit(); type('.'); break; }
         if (mode_ == 3) { commit(); type((u8)(jp_ ? kJapanDigits : kDigits)[b.n][0]); break; }
-        const std::u32string round = taps(b.n);
         const bool again = tap_key_ == b.n && tap_age_ < kTapTime;
-        u32 c;
+        // A letter keeps the case it started in while its key is pressed again.
+        if (!again) tap_upper_ = mode_ == 2 || (mode_ == 0 && line_.empty());
+        const std::u32string round = taps(b.n);
         if (again) {
             tap_ = (tap_ + 1) % (int)round.size();
-            c = (u32)round[tap_];
-            if (lower(c) && upper(line_.back())) c += 'A' - 'a';
-            else if (upper(c) && lower(line_.back())) c += 'a' - 'A';
-            line_.back() = c;
+            line_.back() = (u32)round[tap_];
         } else {
             commit();
             tap_ = 0;
-            c = (u32)round[0];
-            if (lower(c) && (mode_ == 2 || (mode_ == 0 && line_.empty()))) c += 'A' - 'a';
-            line_.push_back(c);
+            line_.push_back((u32)round[0]);
             tap_key_ = b.n;
         }
         tap_age_ = 0;

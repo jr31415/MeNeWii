@@ -72,4 +72,39 @@ const char32_t* const kSignRest[9] = {
     U"\u0390\u03AA\u03AB\u03AC\u03AD\u03AE\u03AF\u03B0\u03C2\u03CA\u03CB\u03CC\u03CD\u03CE\u25CE\u2606\u25CB\u25C7\u25A1\u25B3",
 };
 
+
+// The keypad's keys 0 to 8 by layout, as the Wii Menu's program has them: what each says, and what
+// its presses go through, in capitals and in small letters.
+struct PadKey { const char* says; const char32_t* letters; };
+const PadKey kPadKeys[][2][9] = {
+    {   // US
+        {{".,?@", U".,?!-':@/$#&1"}, {"ABC", U"ABC2"}, {"DEF", U"DEF3"}, {"GHI", U"GHI4"}, {"JKL", U"JKL5"}, {"MNO", U"MNO6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUV8"}, {"WXYZ", U"WXYZ9"}},
+        {{".,?@", U".,?!-':@/$#&1"}, {"abc", U"abc2"}, {"def", U"def3"}, {"ghi", U"ghi4"}, {"jkl", U"jkl5"}, {"mno", U"mno6"}, {"pqrs", U"pqrs7"}, {"tuv", U"tuv8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // UK
+        {{".,?@", U".,?!-':@/£1"}, {"ABC", U"ABC2"}, {"DEF", U"DEF3"}, {"GHI", U"GHI4"}, {"JKL", U"JKL5"}, {"MNO", U"MNO6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUV8"}, {"WXYZ", U"WXYZ9"}},
+        {{".,?@", U".,?!-':@/£1"}, {"abc", U"abc2"}, {"def", U"def3"}, {"ghi", U"ghi4"}, {"jkl", U"jkl5"}, {"mno", U"mno6"}, {"pqrs", U"pqrs7"}, {"tuv", U"tuv8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // French
+        {{".!@", U".,'!?@-_:/\"1"}, {"ABC", U"ABCÀÂÄÁÇ2"}, {"DEF", U"DEFÉÈÊË3"}, {"GHI", U"GHIÎÏÍÌ4"}, {"JKL", U"JKL5"}, {"MNO", U"MNOÑÔŒÖÓÒ6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUVÙÛÜÚ8"}, {"WXYZ", U"WXYZ9"}},
+        {{".!@", U".,'!?@-_:/\"1"}, {"abc", U"abcàâäáç2"}, {"def", U"deféèêë3"}, {"ghi", U"ghiîïíì4"}, {"jkl", U"jkl5"}, {"mno", U"mnoñôœöóò6"}, {"pqrs", U"pqrsß7"}, {"tuv", U"tuvùûüú8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // German
+        {{"'@_", U".,!?:;-()'@_/&1"}, {"ABC", U"ABCÄ2"}, {"DEF", U"DEF3"}, {"GHI", U"GHI4"}, {"JKL", U"JKL5"}, {"MNO", U"MNOÖ6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUVÜ8"}, {"WXYZ", U"WXYZ9"}},
+        {{"'@_", U".,!?:;-()'@_/&1"}, {"abc", U"abcä2"}, {"def", U"def3"}, {"ghi", U"ghi4"}, {"jkl", U"jkl5"}, {"mno", U"mnoö6"}, {"pqrs", U"pqrsß7"}, {"tuv", U"tuvü8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // Italian
+        {{".,?@", U".,?!:;'\"-()@/_1"}, {"ABC", U"ABCÀÁÄÂÇ2"}, {"DEF", U"DEFÈÉËÊ3"}, {"GHI", U"GHIÌÍÏÎ4"}, {"JKL", U"JKL5"}, {"MNO", U"MNOÒÓÖÔÑŒ6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUVÙÚÜÛ8"}, {"WXYZ", U"WXYZ9"}},
+        {{".,?@", U".,?!:;'\"-()@/_1"}, {"abc", U"abcàáäâç2"}, {"def", U"defèéëê3"}, {"ghi", U"ghiìíïî4"}, {"jkl", U"jkl5"}, {"mno", U"mnoòóöôñœ6"}, {"pqrs", U"pqrsß7"}, {"tuv", U"tuvùúüû8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // Spanish
+        {{".,?@", U".,:;'\"¡!¿?@/-_1"}, {"ABC", U"ABCÇÁÀÄÂ2"}, {"DEF", U"DEFÉÈËÊ3"}, {"GHI", U"GHIÍÌÏÎ4"}, {"JKL", U"JKL5"}, {"MNÑO", U"MNÑOÓÒÖÔŒ6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUVÚÙÜÛ8"}, {"WXYZ", U"WXYZ9"}},
+        {{".,?@", U".,:;'\"¡!¿?@/-_1"}, {"abc", U"abcçáàäâ2"}, {"def", U"deféèëê3"}, {"ghi", U"ghiíìïî4"}, {"jkl", U"jkl5"}, {"mnño", U"mnñoóòöôœ6"}, {"pqrs", U"pqrsß7"}, {"tuv", U"tuvúùüû8"}, {"wxyz", U"wxyz9"}},
+    },
+    {   // Dutch
+        {{".,:", U".,-?!'@:;/()1"}, {"ABC", U"ABCÄÁÀÂÇ2"}, {"DEF", U"DEFËÉÈÊ3"}, {"GHI", U"GHIÏÍÌÎ4"}, {"JKL", U"JKL5"}, {"MNO", U"MNOÖÓÒÔ6"}, {"PQRS", U"PQRS7"}, {"TUV", U"TUVÜÚÙÛ8"}, {"WXYZ", U"WXYZ9"}},
+        {{".,:", U".,-?!'@:;/()1"}, {"abc", U"abcäáàâç2"}, {"def", U"defëéèê3"}, {"ghi", U"ghiïíìî4"}, {"jkl", U"jkl5"}, {"mno", U"mnoöóòô6"}, {"pqrs", U"pqrs7"}, {"tuv", U"tuvüúùû8"}, {"wxyz", U"wxyz9"}},
+    },
+};
+
 }  // namespace mnw
