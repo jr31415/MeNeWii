@@ -19,14 +19,16 @@ public:
     bool holds(int pad) const { return holder_ == pad; }          // that pointer has a note in its hand
     // Is that pointer pulling at the open message? Then where it took hold, as the sheet has it.
     bool pulls(int pad, float& x, float& y, float& dy, bool& moving) const {
-        const BoardSheet* sheet = mode_ == kNote ? read_ : mode_ == kWrite ? &write_ : nullptr;
+        const BoardSheet* sheet = mode_ == kNote ? read_ : mode_ == kWrite ? writer_ : nullptr;
         if (!sheet || sheet->puller() != pad) return false;
         sheet->pull_at(x, y, dy, moving);
         return true;
     }
     void forget() { bar_.reset(); keys_.forget(); ask_.forget(); holder_ = -1; }                   // the language or the shape of the screen has changed
 private:
-    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost, kBook };
+    enum Mode { kOpening, kDay, kClosing, kToCalendar, kCalendar, kFromCalendar, kToChooser, kChooser, kFromChooser, kToNote, kNote, kFromNote, kAsk, kFromAsk, kErase, kToWrite, kWrite, kKeys, kFromWrite, kPost, kBook,
+                // A letter: the line is tried, the sheet comes, who it is for is picked, and it is sent
+                kTrying, kToLetter, kChoose, kToFriend, kFromChoose, kSending };
     // What a pointer can be on; the calendar's 42 places follow.
     enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
@@ -58,7 +60,9 @@ private:
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
     BoardNotes notes_;
-    BoardSheet memo_, letter_, write_;
+    BoardSheet memo_, letter_, write_, post_;
+    BoardSheet* writer_ = &write_;                    // the one being written on
+    Friend to_;                                       // who the letter is for
     Keyboard keys_;
     AddressBook book_;
     bool cards_shown_ = false;                        // the three, while the book comes and goes
@@ -80,6 +84,7 @@ private:
     const Anim *ink_ = nullptr, *paper_ = nullptr, *mark_ = nullptr, *swell_ = nullptr, *flash_ = nullptr;
     const Anim *to_book_ = nullptr, *from_book_ = nullptr;          // the three cards, about the Address Book
     const Anim *mail_in_ = nullptr, *mail_out_ = nullptr, *grow_[3] = {}, *shrink_[3] = {};
+    const Anim *pick_[2] = {}, *unpick_[2] = {};       // the memo's and the message's card, taken and given back
     Btn cal_b_, add_b_, wii_b_, calback_, addback_, bin_b_, post_b_, arw_l_, arw_r_;
     Play scroll_p_, change_p_, back_p_, loop_p_, endl_p_, endr_p_, acl_p_, acr_p_, sheet_p_, mail_p_, grow_p_[3], place_p_[42], flash_p_;
     Mtx sheet_at_;                                    // where the current sheet's places were last drawn

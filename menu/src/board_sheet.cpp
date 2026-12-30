@@ -53,6 +53,7 @@ std::vector<std::string> wrap(Layout& l, const std::string& text, std::vector<bo
 
 void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) {
     lyt_.reset(new Layout(board, name, s_.files.fonts));
+    letter_to_ = to_write && name == "my_LetterL";
     in_ = lyt_->anim(name + "_SelectLetter");
     out_ = lyt_->anim(name + "_ExitLetter");
     appear_ = lyt_->anim_only(name + "_Appear", {"N_ArwL_End", "N_ArwR__End"});
@@ -65,15 +66,20 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
         press_[i] = lyt_->anim(name + "_Select", kAct[i]);
     }
     // Nothing attached; being read, no Mii and none of the hints of an empty message.
-    for (const char* n : {"N_Pic", "B_Pic", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = true;
+    for (const char* n : {"N_Pic", "B_Pic", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = !letter_to_ || n[0] != 'S';
     for (const char* n : {"Nigaoe", "B_Nigaoe"}) if (Pane* q = lyt_->pane(n)) q->gone = !to_write;
     for (const char* n : {"T_2l_TextBox", "T_TouchLetter", "T_Nigaoe"}) if (lyt_->pane(n)) lyt_->set_text(n, "");
     if (to_write) {
         lyt_->set_text("T_Header", s_.files.text(133));
         lyt_->set_text("T_Nigaoe", s_.files.text(139));
-        lyt_->set_text("T_TouchLetter", s_.files.text(140));
-        const std::vector<std::string> moving = {"N_MemoRoot", "Nigaoe", "T_2l_TextBox", "N_Footer", "N_Body", "N_Header", "T_Nigaoe",
-                                                 "T_TouchLetter", "T_Letter", "Footer_s", "Body_s", "Header_s2", "Footer_s_00", "Header_s0"};
+        lyt_->set_text("T_TouchLetter", s_.files.text(letter_to_ ? 142 : 140));
+        std::vector<std::string> moving = {"N_MemoRoot", "Nigaoe", "T_2l_TextBox", "N_Footer", "N_Body", "N_Header", "T_Nigaoe",
+                                           "T_TouchLetter", "T_Letter", "Footer_s", "Body_s", "Header_s2", "Footer_s_00", "Header_s0"};
+        if (letter_to_) {                             // the envelope and the window saying it is on its way
+            moving.insert(moving.end(), {"SendPic", "N_SendMes", "W_SendMes", "T_SendMes", "LetterA_s", "LetterB_s", "LetterC_s",
+                                         "LetterA", "LetterB", "LetterC", "T_Header"});
+            lyt_->set_text("T_SendMes", s_.files.text(143));
+        }
         grow_ = lyt_->anim_only(name + "_mailin", moving);
         shrink_ = lyt_->anim_only(name + "_mailout", moving);
         sent_ = lyt_->anim_only(name + "_sendout", moving);
@@ -125,6 +131,14 @@ void BoardSheet::write() {
     if (touched_) touched_->apply(0);
 }
 
+void BoardSheet::address(const std::string& name) {
+    if (!lyt_ || !letter_to_) return;
+    std::string line = name.empty() ? std::string() : s_.files.text(141);
+    const size_t at = line.find("xxxxxxxxxx");
+    if (at != std::string::npos) line.replace(at, 10, name);
+    lyt_->set_text("T_Header", line);
+}
+
 void BoardSheet::written(const std::string& body, float up, bool going) {
     if (!lyt_ || !writing_) return;
     text_ = wrap(*lyt_, body, &ended_);
@@ -150,7 +164,7 @@ void BoardSheet::leave(bool posted) {
     closing_ = true;
     puller_ = -1;
     t_ = 0;
-    leave_ = posted ? kSent : kShrink;
+    leave_ = posted ? letter_to_ && sent_ ? sent_->frames : kSent : kShrink;
     fly_.once(posted ? sent_ : shrink_);
 }
 
@@ -271,6 +285,7 @@ void BoardSheet::draw_writing() {
     root.srt[Pane::Y] += at_;                         // (the animation has just set where it stands)
     draw_paper();
     for (const char* n : {"Nigaoe", "T_Nigaoe", "T_TouchLetter"}) lyt_->draw_only(n, p);
+    if (letter_to_) for (const char* n : {"SendPic", "N_SendMes"}) lyt_->draw_only(n, p);
     // The lines, and after each that was ended by hand the console's sign for that, in grey.
     Pane& letters = lyt_->at("T_Letter");
     std::string all;

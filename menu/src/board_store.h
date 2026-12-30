@@ -2,6 +2,8 @@
 // hbc-reborn's docs/mboard (Monsterray), riiwind (DeekyJay) and mailboxbomb (giantpune) describe it,
 // checked against what the Wii Menu shows for records written that way.
 #pragma once
+#include <functional>
+
 #include "vff.h"
 
 namespace mnw {
@@ -53,12 +55,16 @@ public:
     // played, as the Wii Menu does on coming up: a new white envelope, or one more entry in the day's.
     // text: the menu's messages by number.
     bool log_play(const Bytes& record, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now, const Vff::Patch& patch);
+    // Adds a friend written to today to the same envelope, as the Wii Menu does on sending.
+    bool log_sent(const std::u16string& name, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now, const Vff::Patch& patch);
     bool full() const;                                // too little room left to add to the board
     // Writes down where the message lies now, as the Wii Menu does when it is put down somewhere else.
     // now: the console's date and time, and the same as seconds since 2000.
     bool move(const Letter& letter, const Clock& now, u32 seconds, const Vff::Patch& patch);
 
 private:
+    bool history(u32 filed, const std::function<void(Bytes&)>& add, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now,
+                 const Vff::Patch& patch);
     std::vector<std::string> records(int year, int month, int mday);          // paths of a day's messages
     bool read(const std::string& path, Letter& out);
     // A record's file: the file's header, then the message.

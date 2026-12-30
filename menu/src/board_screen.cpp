@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mail.h"
+
 namespace mnw {
 
 namespace {
@@ -30,14 +32,21 @@ constexpr int kPaste = 1;                             // a new day's first note 
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
 // Writing a memo, measured on the console. After its card is pressed: the cards and their "Back" go,
 // the sheet grows, then "Back" and "Post" come.
-constexpr int kCardsGo = 5, kSheetComes = 7, kButtonsIn = 23, kWriting = 36;
+constexpr int kCardsGo = 1, kSheetComes = 2, kButtonsIn = 23, kWriting = 36;
 // The sheet's buttons make way for the keyboard, and are on their way back while it is still going.
 constexpr int kButtonsAway = 7, kButtonsReturn = 10;
 // "Back": the sheet shrinks into its card, the two buttons go, the cards' "Back" returns.
-constexpr int kSheetBack = 8, kCardsReturn = 10, kButtonsOut = 28, kChooserBack = 46, kChooserAgain = 61;
+constexpr int kSheetBack = 11, kCardsReturn = 13, kButtonsOut = 31, kChooserBack = 46, kChooserAgain = 61;
 // "Post": the sheet goes, the buttons, the day's bar returns, the striped sheet lifts, the arrows.
 constexpr int kSent = 6, kSentButtonsOut = 26, kSentBar = 46, kSentBackdrop = 78, kSentArrows = 78, kSentDone = 98;
 constexpr int kMemoMost = 1023;                       // characters: what the console's writer holds
+// A letter. After its card: as for a memo, then "Back" returns and the Address Book slides in.
+constexpr int kLetterBack = 16, kBookComes = 20;
+constexpr int kNamed = 7;                             // after the book has gone, the sheet says who it is for
+// "Back" from the book, once it has gone: "Back" leaves, the sheet shrinks, the cards and their "Back" return.
+constexpr int kNoneBarGoes = 2, kNoneShrinks = 8, kNoneCards = 10, kNoneBarComes = 18, kNoneDone = 34;
+// "Send": the sheet's own animation is the sheet, the envelope and the window; then the board as for a memo.
+constexpr int kMailSent = 1, kMailButtonsOut = 18, kMailBar = 36, kMailBackdrop = 232, kMailArrows = 232, kMailDone = 256;
 
 // Days since 1 March of year 0, and back again.
 long day_number(int y, int m, int d) {
@@ -61,7 +70,7 @@ long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); 
 }  // namespace
 
 BoardScreen::BoardScreen(Shared& s)
-    : s_(s), notes_(s), memo_(s), letter_(s), write_(s), keys_(s),
+    : s_(s), notes_(s), memo_(s), letter_(s), write_(s), post_(s), keys_(s),
       book_(s, keys_, ask_,
             {[this](float from, float to) { change_p_.start(change_, from, to); },
              [this](bool shown) { arrows(shown); },
@@ -136,7 +145,12 @@ void BoardScreen::load() {
         grow_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "FoucusIn", std::string("G_") + kPart[i] + "Foucus");
         shrink_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "FoucusOut", std::string("G_") + kPart[i] + "Foucus");
     }
+    for (int i = 0; i < 2; i++) {
+        pick_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "In");
+        unpick_[i] = mail_->anim(std::string("my_Mail_a_") + kPart[i] + "Out");
+    }
     if (!scroll_ || !change_ || !sheet_ || !week_ || !ink_ || !paper_ || !swell_ || !mail_in_ || !mail_out_) return;
+    if (!pick_[0] || !pick_[1] || !unpick_[0] || !unpick_[1]) return;
 
     btn_->anim(kBtn)->apply(0);
     change_->apply(1000);
@@ -162,6 +176,7 @@ void BoardScreen::load() {
     memo_.load(board, "my_Memo_a");
     letter_.load(board, "my_LetterL");
     write_.load(board, "my_Memo_a", true);
+    post_.load(s_.files.layout("sofkeybd"), "my_LetterL", true);
     keys_.load();                                     // now, so that the player is not kept waiting later
     book_.load(board);
     if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
@@ -269,12 +284,12 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kCal: if (day) pane = "B_Cal"; break;
     case kAdd: if (day) pane = "B_Add"; break;
     case kWii: if (day) pane = "B_Ch"; break;
-    case kArwL: if (day || cal || (mode_ == kBook && book_.arrows_live())) pane = "B_ArwL"; break;
-    case kArwR: if (day || cal || (mode_ == kBook && book_.arrows_live())) pane = "B_ArwR"; break;
+    case kArwL: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwL"; break;
+    case kArwR: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwR"; break;
     case kCalBack: if (cal || mode_ == kNote) pane = "B_CalExit"; break;
-    case kAddBack: if (choice || mode_ == kWrite || (mode_ == kBook && book_.back_there())) pane = "B_AddExit"; break;
+    case kAddBack: if (choice || mode_ == kWrite || ((mode_ == kBook || mode_ == kChoose) && book_.back_there())) pane = "B_AddExit"; break;
     case kSend: if (mode_ == kWrite || (mode_ == kBook && book_.right_there())) pane = "B_Add_R"; break;
-    case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kSend, p) && write_.on_paper(p);
+    case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kSend, p) && writer_->on_paper(p);
     case kBin: if (mode_ == kNote && kind_ != Letter::kCard) pane = "B_Dust"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
@@ -345,7 +360,18 @@ void BoardScreen::press(int t) {
         s_.play("WIPL_SE_DECIDE");
         over_[t] = false;
         text_.clear();
+        writer_ = &write_;
         enter(kToWrite);
+        return;
+    }
+    if (t == kLetter && book_.load(s_.files.layout("board"))) {
+        s_.play("WIPL_SE_DECIDE");
+        over_[t] = false;
+        text_.clear();
+        writer_ = &post_;
+        // It needs the Internet, as the book's "Register" does.
+        if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kTrying); }
+        else ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
         return;
     }
     if (t == kAddress && book_.load(s_.files.layout("board"))) {
@@ -356,7 +382,7 @@ void BoardScreen::press(int t) {
         enter(kBook);
         return;
     }
-    if (t > kMemo) return;                            // letters are not there yet
+    if (t > kMemo) return;
     if (t == kPaper) {
         over_[t] = false;
         Keyboard::Field f;
@@ -370,7 +396,7 @@ void BoardScreen::press(int t) {
     Btn& b = *button(t);
     b.p.start(b.a, b.press0, b.press1);
     over_[t] = false;                                 // leaving it must not undo the press
-    if (mode_ == kBook) {
+    if (mode_ == kBook || mode_ == kChoose) {
         if (t == kAddBack) { s_.play("WIPL_SE_CANCEL"); book_.back(); }
         else { s_.play("WIPL_SE_DECIDE"); book_.right(); }
         return;
@@ -378,6 +404,14 @@ void BoardScreen::press(int t) {
     if (t == kBin) {
         s_.play("WIPL_SE_BT_PUSH");
         enter(kAsk);
+        return;
+    }
+    if (t == kSend && writer_ == &post_) {
+        s_.play("WIPL_SE_DECIDE");
+        if (!send_letter(s_, to_, text_)) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
+        // ... and it goes into the day's history.
+        store_.log_sent(to_utf16(to_.name), [&](u32 n) { return s_.files.text(n); }, seconds_now(), s_.clock, s_.patch_file);
+        enter(kSending);
         return;
     }
     if (t == kSend) {
@@ -389,7 +423,6 @@ void BoardScreen::press(int t) {
     }
     if (mode_ == kWrite) {                            // "Back" from the sheet: what was written is let go
         s_.play("WIPL_SE_CANCEL");
-        grow_p_[0].once(shrink_[0]);                  // its card comes back the size of the others
         enter(kFromWrite);
         return;
     }
@@ -436,7 +469,8 @@ bool BoardScreen::step(bool input) {
     balloons_->step();
     notes_.step();
     read_->step(input && mode_ == kNote);
-    write_.step(input && mode_ == kWrite && !ask_.active());
+    write_.step(input && mode_ == kWrite && writer_ == &write_ && !ask_.active());
+    post_.step(input && mode_ == kWrite && writer_ == &post_ && !ask_.active());
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -536,7 +570,7 @@ bool BoardScreen::step(bool input) {
         if (t_ == kErasedUp) enter(kDay);
         break;
     case kToWrite:
-        if (t_ == kCardsGo) { change_p_.start(change_, 4200, 4213); mail_p_.once(mail_out_); }
+        if (t_ == kCardsGo) { change_p_.start(change_, 4200, 4213); mail_p_.once(pick_[0]); grow_p_[0] = Play(); }
         if (t_ == kSheetComes) write_.write();
         if (t_ == kButtonsIn) change_p_.start(change_, 4300, 4313);
         if (t_ == kWriting) enter(kWrite);
@@ -550,15 +584,23 @@ bool BoardScreen::step(bool input) {
         else if (++leaving_ == kButtonsReturn) change_p_.start(change_, 4300, 4313);
         if (keys_.step(input)) {                      // "Back" or "OK": either keeps what was typed
             text_ = keys_.text();
-            write_.written(text_, 0, true);
+            writer_->written(text_, 0, true);
             enter(kWrite);
-        } else write_.written(keys_.typed(), keys_.risen(), keys_.going());
+        } else writer_->written(keys_.typed(), keys_.risen(), keys_.going());
         return false;
     case kFromWrite:
-        if (t_ == kSheetBack) write_.leave(false);
-        if (t_ == kCardsReturn) mail_p_.once(mail_in_);
+        if (t_ == kSheetBack) writer_->leave(false);
+        if (t_ == kCardsReturn) {
+            const int card = writer_ == &post_ ? 1 : 0;
+            mail_p_.once(unpick_[card]);
+            grow_p_[card] = Play();                   // its card comes back the size of the others
+        }
         if (t_ == kButtonsOut) change_p_.start(change_, 4513, 4528);
-        if (t_ == kChooserBack) change_p_.start(change_, 4700, 4715);
+        if (t_ == kChooserBack) {
+            btn_->set_text("T_Add", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", s_.files.text(36));
+            change_p_.start(change_, 4700, 4715);
+        }
         if (t_ == kChooserAgain) enter(kChooser);
         break;
     case kPost:
@@ -579,6 +621,57 @@ bool BoardScreen::step(bool input) {
             enter(kChooser);
         }
         break;
+    case kTrying: {
+        const int result = s_.poll_net_test();
+        if (!result) break;
+        if (result > 0) enter(kToLetter);
+        else {
+            ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
+            enter(kChooser);
+        }
+        break;
+    }
+    case kToLetter:
+        if (t_ == kCardsGo) { change_p_.start(change_, 4200, 4213); mail_p_.once(pick_[1]); grow_p_[1] = Play(); }
+        if (t_ == kSheetComes) { post_.write(); post_.address(""); book_right_ = false; }
+        if (t_ == kLetterBack) {
+            btn_->set_text("T_Add", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", "");
+            change_p_.start(change_, 4700, 4715);
+        }
+        if (t_ == kBookComes) { book_.choose(); cards_shown_ = false; enter(kChoose); }
+        break;
+    case kChoose:
+        if (book_.step(input)) {
+            if (const Friend* f = book_.chosen()) { to_ = *f; enter(kToFriend); }
+            else enter(kFromChoose);
+        }
+        break;
+    case kToFriend:
+        if (t_ == kNamed) { post_.address(to_.name); enter(kWrite); }
+        break;
+    case kFromChoose:
+        if (t_ == kNoneBarGoes) change_p_.start(change_, 4200, 4213);
+        if (t_ == kNoneShrinks) post_.leave(false);
+        if (t_ == kNoneCards) { mail_p_.once(unpick_[1]); grow_p_[1] = Play(); }
+        if (t_ == kNoneBarComes) {
+            btn_->set_text("T_CalAdd_R", s_.files.text(36));
+            change_p_.start(change_, 4700, 4715);
+        }
+        if (t_ == kNoneDone) enter(kChooser);
+        break;
+    case kSending:
+        if (t_ == kMailSent) post_.leave(true);
+        if (t_ == kMailButtonsOut) change_p_.start(change_, 4513, 4528);
+        if (t_ == kMailBar) {
+            btn_->set_text("T_Add", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", s_.files.text(36));
+            change_p_.start(change_, 5028, 5041);
+        }
+        if (t_ == kMailBackdrop) back_p_.once(back_out_);
+        if (t_ == kMailArrows) arrows(true);
+        if (t_ == kMailDone) enter(kDay);
+        break;
     default: break;
     }
 
@@ -587,7 +680,7 @@ bool BoardScreen::step(bool input) {
 
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p)) { now[t] = true; break; }
-    const bool pulling = (mode_ == kNote && read_->pulling()) || (mode_ == kWrite && write_.pulling());
+    const bool pulling = (mode_ == kNote && read_->pulling()) || (mode_ == kWrite && writer_->pulling());
     if (pulling) std::fill_n(now, (int)kTargets, false);     // no hand to point with
     // While a page turns only the arrows answer the pointer; what else it was on stays as it was.
     if (turning_ || turning_month_) for (int t = 0; t < kTargets; t++) if (t != kArwL && t != kArwR) now[t] = over_[t];
@@ -678,7 +771,8 @@ void BoardScreen::draw() {
     const bool calendar = mode_ == kCalendar || (mode_ == kToCalendar && t_ >= kCalendarLater) || mode_ == kFromCalendar;
     if (calendar) { sheet_p_.apply(); cal_->draw(p); }
     if (mode_ == kChooser || mode_ == kToChooser || (mode_ == kFromChooser && !mail_p_.done()) || (mode_ == kToWrite && (t_ < kCardsGo || !mail_p_.done())) ||
-        (mode_ == kFromWrite && t_ >= kCardsReturn) ||
+        (mode_ == kFromWrite && t_ >= kCardsReturn) || mode_ == kTrying || (mode_ == kToLetter && (t_ < kCardsGo || !mail_p_.done())) ||
+        (mode_ == kFromChoose && t_ >= kNoneCards) ||
         (mode_ == kBook && (cards_shown_ || !mail_p_.done()))) {
         mail_p_.apply();
         for (const Play& g : grow_p_) g.apply();
@@ -687,7 +781,8 @@ void BoardScreen::draw() {
 
     read_->draw();                                      // the bar and its buttons lie over it
     write_.draw();
-    if (mode_ == kBook) book_.draw_under();
+    post_.draw();
+    if (mode_ == kBook || mode_ == kChoose) book_.draw_under();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
     const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;
@@ -695,7 +790,8 @@ void BoardScreen::draw() {
     main_->apply_signal(mail_new_);                    // the envelope button, as the main screen has it
     for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_, &post_b_}) b->p.apply();
     // The button on the right, "Post", is only there for writing: it comes in with the sheet's buttons.
-    const bool no_post = (mode_ < kToWrite && mode_ != kBook) || (mode_ == kBook && !book_right_) || (mode_ == kToWrite && t_ < kButtonsIn) || (mode_ == kFromWrite && t_ >= kChooserBack);
+    const bool no_post = (mode_ < kToWrite && mode_ != kBook) || (mode_ == kBook && !book_right_) || (mode_ == kToWrite && t_ < kButtonsIn) || (mode_ == kFromWrite && t_ >= kChooserBack) ||
+                         mode_ == kTrying || mode_ == kToLetter || mode_ == kFromChoose || (mode_ == kChoose && !book_right_);
     for (const char* n : {"N_BtnL_a7", "N_BtnL_a8"}) if (Pane* q = btn_->pane(n)) q->gone = no_post;
     for (const char* n : {"N_ArwL", "N_ArwR"}) btn_->at(n).show(false);
     for (const char* n : {"N_BtnL_a0", "N_BtnL_a1", "N_BtnR_a0", "N_BtnR_a1"}) btn_->at(n).show(true);
@@ -714,7 +810,7 @@ void BoardScreen::draw() {
     for (auto& r : rest) r.first->vis = r.second;
     balloons_->draw();
     if (mode_ == kOpening) main_->draw_balloons();     // the Message Board button's name, fading
-    if (mode_ == kBook) book_.draw_over();
+    if (mode_ == kBook || mode_ == kChoose) book_.draw_over();
     ask_.draw();
     if (keys_.active()) keys_.draw();
 }

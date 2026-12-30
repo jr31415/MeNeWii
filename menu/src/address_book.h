@@ -19,6 +19,11 @@ public:
     AddressBook(Shared& s, Keyboard& keys, Dialog& ask, Board board);
     bool load(const Arc& board);                      // false: the console's files lack something
     void open();                                      // from its card among the three
+    // To pick who a letter goes to: it slides in from the side over the sheet, only those who have
+    // answered can be pressed, and it goes again on one of them or on "Back".
+    void choose();
+    const Friend* chosen() const { return choosing_ && picked_ >= 0 ? &friends_.at(picked_) : nullptr; }
+    bool picking() const { return choosing_ && picked_ >= 0; }
     bool step(bool input);                            // one frame; true once it is shut and gone
     void draw_under();                                // the book, and the dark over it: under the bar
     void draw_over();                                 // the card and the nickname's window
@@ -35,7 +40,9 @@ public:
 private:
     enum Mode { kOpening, kBook, kTurn, kClosing, kToCard, kCard, kFromCard, kToAsk, kAsk, kNo, kYes, kErased, kGone, kTesting, kToSend, kToName, kName, kKeys, kFromName,
                 // "Register": see address_add.cpp
-                kRegAsk, kRegChoose, kRegLeave, kRegGrow, kRegCard, kRegKeys, kRegSwap, kRegShrink, kRegAdd, kRegAdded, kRegUndo, kRegTold, kRegDone };
+                kRegAsk, kRegChoose, kRegLeave, kRegGrow, kRegCard, kRegKeys, kRegSwap, kRegShrink, kRegAdd, kRegAdded, kRegUndo, kRegTold, kRegDone,
+                // Choosing who to write to
+                kChoosing, kPicked, kChooseBack };
     Mode after_test_ = kBook;                         // where "Register" or "Send Message" leaves the book
     static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
 
@@ -87,6 +94,11 @@ private:
     int dark_[2] = {};                                // how dark the book, and the card under the window: 0 to 10
     int darkening_[2] = {};                           // +1, -1
     bool card_shown_ = false, name_shown_ = false;
+    bool choosing_ = false;
+    int picked_ = -1;                                 // who was pressed, when choosing
+    std::unique_ptr<Layout> header_;                  // "Choose an address", across the top
+    const Anim *slide_in_ = nullptr, *slide_out_ = nullptr, *header_in_ = nullptr, *header_out_ = nullptr;
+    Play header_p_;
     std::string nickname_;
 
     // "Register"

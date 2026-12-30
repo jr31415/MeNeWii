@@ -5,6 +5,7 @@
 // against the menu itself.
 #pragma once
 #include "board_store.h"
+#include "friends.h"
 #include "screen.h"
 
 namespace mnw {
@@ -15,5 +16,7 @@ namespace mnw {
 int receive_mail(Shared& s, BoardStore& board);
 // Queues the message that asks a new e-mail friend to register this console; false: nothing queued.
 bool send_registration(Shared& s, const std::string& to);
+// Queues a letter to a friend who has answered: the Wii's own kind, or e-mail. False: nothing queued.
+bool send_letter(Shared& s, const Friend& to, const std::string& text);
 
 }  // namespace mnw

@@ -23,6 +23,7 @@ constexpr u32 kFileHead = 0x400, kRecord = 0x148, kSum = 0x140, kHistory = 2;   
 constexpr u32 kEntries = 10, kEntry = 0x88, kExtra = 8 + kEntries * kEntry, kSent = kExtra + 8;
 constexpr u32 kPerson = 26, kMore = kSent + kEntries * kPerson, kList = kMore + 4, kOldList = kSent;
 constexpr u32 kLongest = 2100;                        // characters of the note
+constexpr size_t kNameKept = 10;                      // of a friend's name
 
 void put32(u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
 void put64(u8* p, u64 v) { put32(p, (u32)(v >> 32)); put32(p + 4, (u32)v); }
@@ -135,6 +136,21 @@ void add_play(Bytes& list, const Bytes& record) {
     const u64 start = get64(&record[0x58]), end = get64(&record[0x60]);
     put64(&list[kExtra], get64(&list[kExtra]) + (end > start ? end - start : 0));
 }
+// Who has been written to: ten by name, the rest counted.
+void add_sent(Bytes& list, const std::u16string& name) {
+    for (u32 i = 0; i < kEntries; i++) {
+        u8* e = &list[kSent + i * kPerson];
+        if (e[0]) continue;
+        std::memset(e, 0, kPerson);
+        e[0] = 1;
+        for (size_t c = 0; c < name.size() && c < kNameKept; c++) {
+            e[2 + 2 * c] = (u8)(name[c] >> 8);
+            e[3 + 2 * c] = (u8)name[c];
+        }
+        return;
+    }
+    put32(&list[kMore], get32(&list[kMore]) + 1);
+}
 }  // namespace
 
 bool BoardStore::log_play(const Bytes& record, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now, const Vff::Patch& patch) {
@@ -145,6 +161,17 @@ bool BoardStore::log_play(const Bytes& record, const std::function<std::string(u
     u32 filed = (u32)std::min<u64>(end, last + 86399);
     if (end > last + 86399) filed = last + filed % 86400;
     filed = std::max(filed, first);
+    return history(filed, [&](Bytes& list) { add_play(list, record); }, text, seconds, now, patch);
+}
+
+bool BoardStore::log_sent(const std::u16string& name, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now,
+                          const Vff::Patch& patch) {
+    return open_ && history(seconds, [&](Bytes& list) { add_sent(list, name); }, text, seconds, now, patch);
+}
+
+// The day's white envelope, made or added to.
+bool BoardStore::history(u32 filed, const std::function<void(Bytes&)>& add, const std::function<std::string(u32)>& text, u32 seconds, const Clock& now,
+                         const Vff::Patch& patch) {
     u16 date, time;
     date = (u16)((now.year - 1980) << 9 | now.month << 5 | now.day);
     time = (u16)(now.hour << 11 | now.minute << 5 | now.second / 2);
@@ -166,7 +193,7 @@ bool BoardStore::log_play(const Bytes& record, const std::function<std::string(u
         if (at > len || size > len - at || (size != kList && size != kOldList) || title_at >= len) continue;
         Bytes list(kList, 0);
         std::copy(m + at, m + at + size, list.begin());                              // an older note has plays only
-        add_play(list, record);
+        add(list);
         Bytes header(m, m + 0x11C);
         put64(&header[0x10], written);
         std::u16string title;
@@ -182,7 +209,7 @@ bool BoardStore::log_play(const Bytes& record, const std::function<std::string(u
     if (full()) return false;
     Bytes list(kList, 0);
     std::memcpy(list.data(), "03_0", 4);
-    add_play(list, record);
+    add(list);
     Bytes header(0x11C, 0);                           // in the middle of the board, from no one
     std::memcpy(header.data(), "RI_5", 4);
     put32(&header[0x0C], kHistory);

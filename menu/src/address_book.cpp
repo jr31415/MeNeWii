@@ -22,6 +22,11 @@ constexpr int kYesFade = 9, kYesTold = 26;                       // after "Yes"
 constexpr int kGoneShrinks = 8, kGoneBar = 12, kGoneLight = 27, kGoneArrows = 45, kGoneDone = 50;
 // "Send Message": the button flashes, then comes what needs the Internet.
 constexpr int kSendAsks = 24;
+// Choosing who to write to. In: the arrows, then the cover turns. A name pressed: the arrows and "Back"
+// leave, the book slides away, "Quit" and "Send" come. "Back": the same without them.
+constexpr int kChooseArrows = 5, kChooseTurns = 24;
+constexpr int kPickArrows = 3, kPickBarGoes = 3, kPickSlides = 19, kPickButtons = 19, kPickDone = 39;
+constexpr int kLeaveArrows = 1, kLeaveSlides = 1, kLeaveDone = 18;
 // "Change Nickname": the card darkens, the little window grows, then "Back" and "OK" come.
 constexpr int kNameWindow = 23, kNameButtons = 38, kNameUp = 52;
 constexpr int kNameShrinks = 3, kNameButtonsOut = 23, kNameCardBar = 37, kNameDone = 55;
@@ -77,6 +82,13 @@ bool AddressBook::load(const Arc& board) {
     if (Pane* p = name_->pane("N_mii_all")) p->show(false);
     if (Pane* p = book->pane("N_note_move")) p->show(false);       // what a name is dragged about by
     if (!load_add(board)) return false;
+    slide_in_ = book->anim("th_adress_a_note_trns_in", "G_note_all");
+    slide_out_ = book->anim("th_adress_a_note_trns_out", "G_note_all");
+    try { header_ = make("my_Dialog_a"); } catch (const Error&) { return false; }
+    header_in_ = header_->anim("my_Dialog_a_DialogIn");
+    header_out_ = header_->anim("my_Dialog_a_DialogOut");
+    if (!slide_in_ || !slide_out_ || !header_in_ || !header_out_) return false;
+    header_->set_text("T_Dialog", s_.files.text(78));
     book_ = std::move(book);
     return true;
 }
@@ -93,9 +105,19 @@ void AddressBook::open() {
     card_shown_ = name_shown_ = choice_shown_ = false;
     fly_ = turn_p_ = card_p_ = msg_p_ = name_p_ = Play();
     for (Play& p : button_p_) p = Play();
+    choosing_ = false;
     fill();
     rows_rest();
     enter(kOpening);
+}
+
+void AddressBook::choose() {
+    open();
+    choosing_ = true;
+    picked_ = -1;
+    fly_.once(slide_in_);
+    header_p_.once(header_in_);
+    enter(kChoosing);
 }
 
 void AddressBook::fill() {
@@ -123,11 +145,11 @@ bool AddressBook::back_there() const {
     return !ask_.active() && (mode_ == kBook || mode_ == kCard || mode_ == kName || mode_ == kRegChoose || mode_ == kRegCard || mode_ == kRegAdded);
 }
 bool AddressBook::right_there() const {
-    return !ask_.active() && (mode_ == kBook || mode_ == kName || (mode_ == kRegCard && step_done()) || mode_ == kRegAdded);
+    return !ask_.active() && ((mode_ == kBook && !choosing_) || mode_ == kName || (mode_ == kRegCard && step_done()) || mode_ == kRegAdded);
 }
 
 void AddressBook::back() {
-    if (mode_ == kBook) enter(kClosing);
+    if (mode_ == kBook) enter(choosing_ ? kChooseBack : kClosing);
     else if (mode_ == kCard) enter(kFromCard);
     else if (mode_ == kName) enter(kFromName);
     else if (mode_ == kRegChoose) enter(kRegLeave);
@@ -181,7 +203,7 @@ void AddressBook::turn(int dir) {
 
 bool AddressBook::step(bool input) {
     for (int i = 0; i < 2; i++) dark_[i] = std::min(kShadeFrames, std::max(0, dark_[i] + darkening_[i]));
-    for (Play* p : {&fly_, &card_p_, &msg_p_, &name_p_, &choice_p_}) p->next();
+    for (Play* p : {&fly_, &card_p_, &msg_p_, &name_p_, &choice_p_, &header_p_}) p->next();
     for (Play& p : row_p_) p.next();
     for (Play& p : button_p_) p.next();
     for (Play& p : choice_btn_p_) p.next();
@@ -215,7 +237,7 @@ bool AddressBook::step(bool input) {
         int on = -1;
         for (const Pointer& p : s_.ptr) {
             if (!input || !p.on || on >= 0) continue;
-            for (int r = 0; r < kRows && page_ > 0; r++) if (friends_.at(place(r)).there && book_->hit(fmt("B_name_b_%02d", r), p.x, p.y, s_.proj)) { on = r; break; }
+            for (int r = 0; r < kRows && page_ > 0; r++) if (friends_.at(place(r)).there && (!choosing_ || friends_.at(place(r)).confirmed) && book_->hit(fmt("B_name_b_%02d", r), p.x, p.y, s_.proj)) { on = r; break; }
         }
         if (on != over_row_) {
             if (over_row_ >= 0) row_p_[over_row_].once(row_[over_row_][friends_.at(place(over_row_)).confirmed ? 1 : 4]);
@@ -226,12 +248,35 @@ bool AddressBook::step(bool input) {
             }
         }
         if (on >= 0 && s_.pressed(kA, [&](const Pointer& p) { return book_->hit(fmt("B_name_b_%02d", on), p.x, p.y, s_.proj); })) {
+            if (choosing_) {
+                picked_ = place(on);
+                row_p_[on].once(row_[on][2]);
+                s_.play("WIPL_SE_DECIDE");
+                enter(kPicked);
+                break;
+            }
             chosen_ = place(on);
             s_.play("WIPL_SE_DECIDE");
             enter(kToCard);
         }
         break;
     }
+    case kChoosing:
+        if (t_ == kChooseArrows) board_.arrows(true);
+        if (t_ == kChooseTurns) { enter(kBook); turn(1); }
+        break;
+    case kPicked:
+        if (t_ == kPickArrows) board_.arrows(false);
+        if (t_ == kPickBarGoes) board_.bar(4200, 4213);
+        if (t_ == kPickSlides) { fly_.once(slide_out_); header_p_.once(header_out_); }
+        if (t_ == kPickButtons) { board_.words(s_.files.text(37), s_.files.text(39)); board_.bar(4300, 4313); }
+        if (t_ >= kPickDone) return true;
+        break;
+    case kChooseBack:
+        if (t_ == kLeaveArrows) board_.arrows(false);
+        if (t_ == kLeaveSlides) { fly_.once(slide_out_); header_p_.once(header_out_); }
+        if (t_ >= kLeaveDone) return true;
+        break;
     case kTurn:
         if (t_ >= kLeafSets) turn_p_.next();
         if (t_ >= kLeafSets && turn_p_.done()) {
@@ -458,6 +503,7 @@ void AddressBook::draw_under() {
 }
 
 void AddressBook::draw_over() {
+    if (choosing_) { header_p_.apply(); header_->draw(s_.proj); }
     if (!name_shown_) return;
     name_p_.apply();
     for (const Play& p : word_p_) p.apply();

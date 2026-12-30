@@ -344,18 +344,38 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
 
 // The message a new e-mail friend gets, put into the outbox as the menu's library puts it there, for
 // the console to send. The words are the console's own (385 and 386).
-bool send_registration(Shared& s, const std::string& to) {
-    if (!s.patch_file || !Sysconf(s.nand).number("IPL.EULA", 0)) return false;
-    Bytes config;                                      // this console's number and address
+// What a message going out says of itself; the rest is the same for all.
+struct Outgoing {
+    std::string to;                                    // an address
+    std::string subject;                               // none: no such line
+    const char* charset = "us-ascii";
+    const char* encoding = "7bit";
+    std::string body;                                  // encoded
+    u32 plain = 0;                                     // bytes before encoding
+    u32 flags = 0x00200312;                            // in the outbox, to go out as e-mail
+    u32 command = 0;                                   // for a Wii: what its light is to do
+};
+
+// This console's number and address: "w" and the number before the ending the configuration holds,
+// "@wii.com" or another service's.
+bool own_address(Shared& s, std::uint64_t& number, std::string& mine) {
+    Bytes config;
     if (!s.nand.read(kConfig, config, 0, 0x118) || config.size() != 0x118 || std::memcmp(config.data(), "WcCf", 4)) return false;
-    // The configuration holds the address's ending, "@wii.com" or another service's: before it goes
-    // "w" and the number.
     const std::string ending((const char*)&config[0x18], strnlen((const char*)&config[0x18], 0x100));
     const size_t at_sign = ending.find('@');
     if (at_sign == std::string::npos) return false;
-    std::uint64_t number = 0;
+    number = 0;
     for (int i = 8; i < 16; i++) number = number << 8 | config[i];
-    const std::string own = fmt("w%016llu", (unsigned long long)number), mine = own + ending.substr(at_sign);
+    mine = fmt("w%016llu", (unsigned long long)number) + ending.substr(at_sign);
+    return true;
+}
+
+// Puts the message in WiiConnect24's outbox, from where the console sends it; false: nothing queued.
+bool queue(Shared& s, const Outgoing& o) {
+    if (!s.patch_file || !Sysconf(s.nand).number("IPL.EULA", 0)) return false;
+    std::uint64_t number = 0;
+    std::string mine;
+    if (!own_address(s, number, mine)) return false;
 
     if (s.hold_mail && !s.hold_mail(true)) return false;
     struct Release { Shared& s; ~Release() { if (s.hold_mail) s.hold_mail(false); } } release{s};
@@ -366,15 +386,6 @@ bool send_registration(Shared& s, const std::string& to) {
     if (count >= most || !place || place % kEntry || place + kEntry > index.size() || get32(&index[place])) return false;
     Vff box;
     if (!box.open(s.nand, kOutBox)) return false;
-
-    std::string body = s.files.text(386), subject = s.files.text(385);
-    const std::string example = "w1234567890123456";
-    for (size_t at = 0; (at = body.find(example, at)) != std::string::npos; at += own.size()) body.replace(at, example.size(), own);
-    for (size_t at = 0; (at = body.find('\n', at)) != std::string::npos; at += 2) body.replace(at, 1, "\r\n");
-    const bool ascii = plain_ascii(body);
-    const std::string charset = ascii ? "us-ascii" : "utf-8", encoding = ascii ? "7bit" : "quoted-printable";
-    if (!ascii) body = encode_quoted(body);
-    if (!plain_ascii(subject)) subject = "=?utf-8?B?" + encode64(subject) + "?=";
 
     const Clock& c = s.clock;
     static const char* const kMonth[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -387,7 +398,7 @@ bool send_registration(Shared& s, const std::string& to) {
     const u32 minutes = (u32)(unix / 60) + 36816480;                           // since 1900
 
     // The index points into the text: the length in the top twelve bits, where in the rest.
-    std::string m = "MAIL FROM: " + mine + "\r\nRCPT TO: " + to + "\r\nDATA\r\n";
+    std::string m = "MAIL FROM: " + mine + "\r\nRCPT TO: " + o.to + "\r\nDATA\r\n";
     auto line = [&](const char* name, const std::string& value) {
         m += name;
         m += ": ";
@@ -397,18 +408,24 @@ bool send_registration(Shared& s, const std::string& to) {
     };
     line("Date", fmt("%d %s %d %02d:%02d:%02d -0000", utc.tm_mday, kMonth[utc.tm_mon], utc.tm_year + 1900, utc.tm_hour, utc.tm_min, utc.tm_sec));
     const u32 from_at = line("From", mine);
-    const u32 to_at = line("To", to);
-    line("Message-Id", fmt("<%05u%016llu%08X@", (unsigned)id, (unsigned long long)number, (unsigned)minutes) + ending.substr(at_sign + 1) + ">");
-    const u32 subject_at = line("Subject", subject);
+    const u32 to_at = line("To", o.to);
+    line("Message-Id", fmt("<%05u%016llu%08X@", (unsigned)id, (unsigned long long)number, (unsigned)minutes) + mine.substr(mine.find('@') + 1) + ">");
+    if (o.command) {
+        line("X-Wii-AppId", "2-48414541-0001");        // the menu, HAEA
+        line("X-Wii-Cmd", fmt("%08X", (unsigned)o.command));
+    }
+    const u32 subject_at = o.subject.empty() ? 0 : line("Subject", o.subject);
     line("MIME-Version", "1.0");
     m += "Content-Type: text/plain; charset=";
-    const u32 charset_at = (u32)(charset.size() + 1) << 20 | (u32)m.size();      // the line's end counted in
-    m += charset + "\r\n";
+    const u32 charset_at = (u32)(std::strlen(o.charset) + 1) << 20 | (u32)m.size();      // the line's end counted in
+    m += o.charset;
+    m += "\r\n";
     m += "Content-Transfer-Encoding: ";
-    const u32 encoding_at = (u32)(encoding.size() + 1) << 20 | (u32)m.size();
-    m += encoding + "\r\n\r\n";
+    const u32 encoding_at = (u32)(std::strlen(o.encoding) + 1) << 20 | (u32)m.size();
+    m += o.encoding;
+    m += "\r\n\r\n";
     const u32 head_size = (u32)m.size();
-    m += body;
+    m += o.body;
     if (m.size() >= 0x80000) return false;
 
     Bytes file(m.begin(), m.end());
@@ -418,10 +435,11 @@ bool send_registration(Shared& s, const std::string& to) {
 
     Bytes entry(kEntry, 0);
     put32(&entry[0], id);
-    put32(&entry[4], 0x00200312);                      // in the outbox, to go out as e-mail
+    put32(&entry[4], o.flags);
     put32(&entry[8], (u32)m.size());
     std::memcpy(&entry[12], "HAEA", 4);
     put32(&entry[16], head_size);
+    put32(&entry[24], o.command);
     put32(&entry[32], (u32)(number >> 32));
     put32(&entry[36], (u32)number);
     put32(&entry[40], minutes);
@@ -432,10 +450,10 @@ bool send_registration(Shared& s, const std::string& to) {
     put32(&entry[64], charset_at);
     put32(&entry[68], encoding_at);
     put32(&entry[72], head_size);
-    put32(&entry[76], (u32)body.size());
+    put32(&entry[76], (u32)o.body.size());
     put32(&entry[104], 0x10000);                       // nothing attached: text, both
     put32(&entry[108], 0x10000);
-    put32(&entry[112], (u32)body.size());
+    put32(&entry[112], o.plain);
     put32(&entry[120], 0x80000000);
     Bytes totals(index.begin(), index.begin() + kEntry);
     put32(&totals[8], count + 1);
@@ -445,6 +463,62 @@ bool send_registration(Shared& s, const std::string& to) {
     if (!count) put32(&totals[32], id);                // the oldest
     put32(&totals[36], std::max<u32>(box.free_bytes(), 512) - 512);
     return s.patch_file(kOutIndex, place, entry) && s.patch_file(kOutIndex, 0, totals);
+}
+
+// Text for e-mail: as it is while plain, else UTF-8 and quoted.
+void set_mail_text(Outgoing& o, std::string body) {
+    for (size_t at = 0; (at = body.find('\n', at)) != std::string::npos; at += 2) body.replace(at, 1, "\r\n");
+    o.plain = (u32)body.size();
+    if (!plain_ascii(body)) {
+        o.charset = "utf-8";
+        o.encoding = "quoted-printable";
+        body = encode_quoted(body);
+    }
+    o.body = std::move(body);
+}
+
+std::string encode_header(const std::string& s) { return plain_ascii(s) ? s : "=?utf-8?B?" + encode64(s) + "?="; }
+
+bool send_registration(Shared& s, const std::string& to) {
+    std::uint64_t number = 0;
+    std::string mine;
+    if (!own_address(s, number, mine)) return false;
+    const std::string own = mine.substr(0, mine.find('@'));
+    std::string body = s.files.text(386);
+    const std::string example = "w1234567890123456";
+    for (size_t at = 0; (at = body.find(example, at)) != std::string::npos; at += own.size()) body.replace(at, example.size(), own);
+    Outgoing o;
+    o.to = to;
+    o.subject = encode_header(s.files.text(385));
+    set_mail_text(o, body);
+    return queue(s, o);
+}
+
+bool send_letter(Shared& s, const Friend& to, const std::string& text) {
+    std::uint64_t number = 0;
+    std::string mine;
+    if (!to.there || !to.confirmed || !own_address(s, number, mine)) return false;
+    Outgoing o;
+    if (!to.wii) {
+        o.to = to.address;
+        o.subject = encode_header(s.files.text(387));  // "Wii Message"
+        set_mail_text(o, text);
+        return queue(s, o);
+    }
+    o.to = "w";
+    for (char c : to.address) if (c != ' ') o.to += c;
+    o.to += mine.substr(mine.find('@'));
+    o.flags = 0x00200319;
+    o.command = 0x00044001;
+    o.charset = "utf-16be";
+    o.encoding = "base64";
+    std::string wide;                                  // a letter with nothing in it goes as a space
+    for (char16_t c : to_utf16(text.empty() ? std::string(" ") : text)) { wide += (char)(c >> 8); wide += (char)c; }
+    o.plain = (u32)wide.size();
+    const std::string packed = encode64(wide);
+    for (size_t i = 0; i < packed.size(); i += 76) o.body += packed.substr(i, 76) + "\r\n";
+    o.body += "\r\n";
+    return queue(s, o);
 }
 
 int receive_mail(Shared& s, BoardStore& board) {

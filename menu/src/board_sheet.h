@@ -19,6 +19,8 @@ public:
     void pull_at(float& x, float& y, float& dy, bool& moving) const { x = pull_x_; y = pull_y_; dy = pull_dy_; moving = pull_speed() != 0; }
     // Writing a memo, on a sheet loaded to be written on.
     void write();                                     // the blank sheet grows out of the middle of the three cards
+    // A letter's sheet says at the top who it is going to; empty: not said yet.
+    void address(const std::string& name);
     // What stands on it. up: how far up the keyboard is, 0 to 1; going: on its way down.
     void written(const std::string& body, float up, bool going);
     void leave(bool posted);                          // back into its card, or away onto the board
@@ -47,6 +49,7 @@ private:
     const Anim *grow_ = nullptr, *shrink_ = nullptr, *sent_ = nullptr, *touched_ = nullptr;
     Play touch_p_;
     bool writing_ = false, touched_up_ = false;
+    bool letter_to_ = false;                          // a letter being written: it has its own send-off
     std::vector<std::string> text_;                   // the lines written ...
     std::vector<bool> ended_;                         // ... and which of them were ended by hand
     float up_ = 0, base_ = 0;                         // the keyboard, and how far scrolled it leaves and returns to
