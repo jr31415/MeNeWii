@@ -69,7 +69,9 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
             const int text = p->banner ? channel_notice(s->nand, c.id, s->set.language, minutes) : -1;
             if (text >= 0) show_notice(*p->banner, c.id, text);
         } catch (const std::exception&) {}            // a file of the channel's that makes no sense
-        try { if (c.sound.len) { const Bytes b = load_part(s->nand, c, c.sound); p->sound = std::make_shared<Wave>(parse_sound(View(b))); } }
+        try { if (c.sound.len) { const Bytes b = load_part(s->nand, c, c.sound); p->sound = std::make_shared<Wave>(parse_sound(View(b)));
+            // The Wii Menu plays a BNS with one channel at full volume on both sides, not shared between them.
+            if (View(b).tag(0, "BNS ") && p->sound->ch.size() == 1) p->loudness = std::sqrt(2.0f); } }
         catch (const std::exception&) {}
         p->done = true;
     });
@@ -267,7 +269,7 @@ ChannelScreen::Event ChannelScreen::step() {
     const int heard = parts_->own() ? DiscScreen::tune_age(parts_->state()) : kSoundAge;
     if (state_ != kClosing && age_ == (changed_ && heard < kSwitchSoundAge ? kSwitchSoundAge : heard)) {
         if (parts_->own()) voice_ = s_.play(DiscScreen::tune(parts_->state()));
-        else if (a && parts_->sound) voice_ = a->play(parts_->sound, kVoice);
+        else if (a && parts_->sound) voice_ = a->play(parts_->sound, kVoice * parts_->loudness);
     }
 
     // The pressed button begins to flash in the frame after the press.

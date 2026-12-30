@@ -33,6 +33,7 @@ private:
     struct Parts {                                    // what the channel supplies, read beside the menu
         std::shared_ptr<Picture> banner;              // null: none, or it could not be read
         std::shared_ptr<Wave> sound;
+        float loudness = 1;                           // of the sound, over the usual
         int disc = -1;                                // -1: a channel; else what the drive holds (DiscInfo::State)
         bool dead = false;                            // a channel nothing can start
         u64 id = 0;                                   // the channel's title, and its ratings or the disc's
