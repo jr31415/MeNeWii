@@ -63,7 +63,8 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     const std::uint64_t unix = s_.universal_time ? s_.universal_time() : 0;
     const u32 minutes = unix > 946684800 ? (u32)((unix - 946684800) / 60) : seconds_since_2000(s_.clock) / 60;
     s_.background([s, c, p, minutes] {
-        try { if (c.banner.len) p->banner = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, c, c.banner)), "banner", s->set.language, s->files.fonts); }
+        try { if (c.banner.len) p->banner = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, c, c.banner)), "banner", s->set.language, s->files.fonts);
+              if (p->banner) fit_language(*p->banner, c, s->set.language); }
         catch (const std::exception&) {}              // the channel can still be started
         try {
             const int text = p->banner ? channel_notice(s->nand, c.id, s->set.language, minutes) : -1;

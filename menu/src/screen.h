@@ -27,6 +27,8 @@ struct Pointer {                                      // one Wii Remote, or the 
 struct Shared;
 // A channel's icon, set going as the menu's grid has it; null if it cannot be made.
 std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c);
+// What some channels' own programs, not run here, do to their icon or banner for the console's language.
+void fit_language(Picture& p, const Channel& c, int language);
 
 // How a memo's keyboard was last left. The Wii Menu keeps this while it runs and starts again from
 // these.

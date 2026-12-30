@@ -34,10 +34,27 @@ std::vector<Slot> load_slots(Shared& s) {
 }
 }  // namespace
 
+void fit_language(Picture& p, const Channel& c, int language) {
+    const int l = language >= 0 && language < 7 ? language : 1;                 // ja en de fr es it nl
+    if (c.code.compare(0, 3, "HAT") == 0) {           // the Nintendo Channel holds every language's name
+        static const char* const kBanner[] = {"J", "E", "G", "F", "S", "I", "N"};
+        static const char* const kIcon[] = {"J", "E", "G", "F", "Sp", "I", "N"};
+        for (Pane& q : p.layout.panes)
+            for (int k = 0; k < 7; k++)
+                if (k != l && (q.name == std::string("N_logo") + kBanner[k] + "_00" || q.name == std::string("P_logo") + kIcon[k] + "_00")) q.gone = true;
+    } else if (c.code.compare(0, 3, "RMC") == 0 && (c.id >> 32) == 0x00010004) {
+        // The Mario Kart Channel's banner says "Channel" in Japanese until told otherwise. The words are
+        // the ones its icon has for each language.
+        static const char* const kWord[] = {nullptr, "Channel", "Kanal", "Cha\xc3\xaene", "Canal", "Canale", "Channel"};
+        if (kWord[l] && p.layout.pane("titleText_00")) p.layout.set_text("titleText_00", kWord[l]);
+    }
+}
+
 std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
     std::shared_ptr<Picture> icon;
     try { icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
     catch (const Error&) {}                           // the channel stays usable without its picture
+    if (icon) fit_language(*icon, c, s.set.language);
     if (Picture* p = icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
         bool intro = ends_with(p->layout.anim_files().back(), "_start");
         p->clips = {intro ? p->clips.back() : p->clips.front()};
