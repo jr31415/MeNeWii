@@ -6,16 +6,22 @@ namespace {
 const char* const kWindow = "my_DialogWindow_a2";
 const char* const kButtons = "my_IplTop_e";
 constexpr float kOpacity = 0.93f;                     // of the window: what is behind shows through a little
-constexpr int kRows = 2;                              // options of a page
+// A mod's options all go on its page, smaller and then in columns the more there are; past this many,
+// which no button could be pointed at, on a second one.
+constexpr int kMost = 18, kOneColumn = 4, kTwoColumns = 12;
+// Where each column's names begin and its toggles end, with one, two and three of them.
+constexpr float kNames[3][3] = {{-218}, {-218, 14}, {-218, -68, 82}}, kEnds[3][3] = {{91}, {-8, 230}, {-80, 70, 220}};
+constexpr float kRowsTop = 111, kRowsHigh = 156;     // the room for them
+constexpr float kButtonHigh = 65;                     // one of the file's buttons, at its own size
 // The window, in layout units: the file's width, and low enough that the channel's screen shows round
 // it. Its picture is clear for 15 units in from the top and bottom: it is seen from 199 to -127.
 constexpr float kTop = 214, kBottom = -142, kMiddle = (kTop + kBottom) / 2, kHigh = kTop - kBottom;
 constexpr float kLeft = -218;                         // where its words begin
 constexpr float kTitleY = 166, kTopLine = 141, kBottomLine = -52;
-constexpr float kRowY = 78, kRowStep = 66, kToggleX = 24;
+constexpr float kRowStep = 66, kToggle = 148;        // at most this far apart; a toggle's width, unscaled
 constexpr float kLaunchX = 168, kLaunchY = -16;       // at the bottom right, over the rule
 constexpr float kBackX = 118, kBackY = -89;           // under it, where the file's right-hand button is
-constexpr float kArrowX = 254, kArrowY = 45;
+constexpr float kArrowX = 281, kArrowY = 34;         // beside the window, clear of it
 constexpr u32 kRule = rgba(180, 180, 180);
 
 // The first letters of a text too long for its place, and three dots.
@@ -57,6 +63,8 @@ GameSettings::GameSettings(Shared& s)
     for (const char* p : {"N_ArwL", "N_ArwR", "B_ArwL", "B_ArwR"}) arrows_.at(p);
     if (const Anim* rest = arrows_.anim(kButtons)) rest->apply(0);
     rolling_.start(roll_, 10000, 10055, true);
+    // The "+" and "-" that open beside the arrows of the channels' grid would lie over the window.
+    for (const char* p : {"N_ArwBtnL", "N_ArwBtnR"}) arrows_.at(p).show(false);
 }
 
 void GameSettings::open(const riiv::Disc& disc) {
@@ -82,27 +90,48 @@ void GameSettings::show(Page page) {
     for (Arrow& a : arrow_) a = Arrow();
     if (page == kList) {
         // Two to a row. More settings take the places after this one.
-        add(kPatchesButton, -116, 85, 236, "Launch with\npatches", 0.85f);
+        add(kPatchesButton, -116, 85, 236, "Launch with\npatches", 0.72f);
     } else {
         if (!read_) {                                 // once: what is picked stays picked while the window is up
             read_ = true;
             at_ = 0;
             mods_ = riiv::Mods();
             if (Volume* card = s_.open_volume ? s_.open_volume(0) : nullptr) mods_ = riiv::read(*card, disc_);
-            // A section to a page, and as many pages as its options need.
+            // A mod to a page.
             pages_.clear();
-            for (int i = 0; i < (int)mods_.sections.size(); i++)
-                for (int at = 0; at < (int)mods_.sections[i].options.size(); at += kRows) pages_.push_back({i, at});
+            crowded_ = false;
+            for (int i = 0; i < (int)mods_.sections.size(); i++) {
+                const int n = (int)mods_.sections[i].options.size();
+                for (int at = 0; at < n; at += kMost) pages_.push_back({i, at});
+                crowded_ = crowded_ || n > kOneColumn;
+            }
         }
         if (!pages_.empty()) {
+            fit();
             const riiv::Section& section = mods_.sections[pages_[at_].first];
             const int from = pages_[at_].second;
-            for (int i = from; i < (int)section.options.size() && i < from + kRows; i++)
-                add(kOption + i, kToggleX, kRowY - (i - from) * kRowStep, 148, choice(section.options[i]));
-            add(kLaunchButton, kLaunchX, kLaunchY, 150, "Launch");
+            for (int n = 0; n < count_; n++) {
+                // Down the first column, then down the next.
+                const int column = n / rows_, row = n % rows_;
+                const float x = kEnds[columns_ - 1][column] - kToggle * 0.45f * small_;
+                add(kOption + from + n, x, kRowsTop - step_ * (row + 0.5f), kToggle, choice(section.options[from + n]));
+                buttons_.back().scale = small_;
+            }
+            // At the bottom right, over the rule; where the columns reach down there, beside "Back".
+            if (crowded_) add(kLaunchButton, -kBackX, kBackY, 236, "Launch");
+            else add(kLaunchButton, kLaunchX, kLaunchY, 150, "Launch");
         }
     }
     add(kBack, kBackX, kBackY, 236, "Back");
+}
+
+void GameSettings::fit() {
+    count_ = std::min(kMost, (int)mods_.sections[pages_[at_].first].options.size() - pages_[at_].second);
+    columns_ = count_ <= kOneColumn ? 1 : count_ <= kTwoColumns ? 2 : 3;
+    rows_ = (count_ + columns_ - 1) / columns_;
+    step_ = std::min(kRowStep, kRowsHigh / rows_);
+    small_ = std::min(1.0f, (step_ - 3) / kButtonHigh);
+    if (columns_ == 3) small_ = std::min(small_, 0.55f);    // ... and no wider than their column
 }
 
 std::string GameSettings::choice(const riiv::Option& o) const {
@@ -139,7 +168,7 @@ Mtx GameSettings::place(const Button& b) {
     lyt_.at("T_BtnB").srt[Pane::W] = b.width - 16;
     lyt_.at("B_BtnB").srt[Pane::W] = b.width + 6;
     const Mtx m = lyt_.world("N_BtnB", s_.proj);
-    return Mtx::translate(b.x * s_.proj.adjust() - m.m[0][3], b.y + rise_ - m.m[1][3]);
+    return Mtx::translate(b.x * s_.proj.adjust() - b.scale * m.m[0][3], b.y + rise_ - b.scale * m.m[1][3]) * Mtx::scale(b.scale, b.scale);
 }
 
 Mtx GameSettings::arrow_place(int side) {
@@ -149,7 +178,8 @@ Mtx GameSettings::arrow_place(int side) {
     if (a.focus.a) a.focus.apply(); else over_[side]->apply(10812);
     a.press.apply();
     const Mtx m = arrows_.world(side ? "N_ArwR" : "N_ArwL", s_.proj);
-    return Mtx::translate((side ? kArrowX : -kArrowX) * s_.proj.adjust() - m.m[0][3], kArrowY - m.m[1][3]);
+    const float k = a.over ? 1.2f : 1;                // with no bubble to open, it grows under the pointer
+    return Mtx::translate((side ? kArrowX : -kArrowX) * s_.proj.adjust() - k * m.m[0][3], kArrowY - k * m.m[1][3]) * Mtx::scale(k, k);
 }
 
 float GameSettings::shown() const {
@@ -175,7 +205,7 @@ void GameSettings::chosen(int id) {
         else { phase_ = kGoing; t_ = 0; leaving_ = kClosed; }
     } else if (id == kLaunchButton) {
         // The launch reads the choices from the card.
-        if (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_)) { trouble_ = "The choices could not be\nsaved to the SD card."; return; }
+        if (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_)) { trouble_ = "The choices could not be saved to the SD card."; return; }
         phase_ = kGoing;
         t_ = 0;
         leaving_ = kLaunch;
@@ -279,12 +309,19 @@ void GameSettings::draw() {
         else {
             const riiv::Section& section = mods_.sections[pages_[at_].first];
             const int from = pages_[at_].second;
-            write(shortened(section.name, 24), kLeft, 121, 0.66f, 0);
-            write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 218, 121, 0.66f, 2);
-            for (int i = from; i < (int)section.options.size() && i < from + kRows; i++)
-                write(shortened(section.options[i].name, 17), kLeft, kRowY - (i - from) * kRowStep, 0.78f, 0);
+            if (trouble_.empty()) {
+                write(shortened(section.name, 24), kLeft, 122, 0.66f, 0);
+                write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 218, 122, 0.66f, 2);
+            } else write(trouble_, 0, 122, 0.5f, 1);
+            // Each name from its column's edge to its toggle, cut short where it does not fit.
+            const float size = 0.78f * std::max(small_, columns_ == 1 ? 0.75f : 0.66f);
+            for (int n = 0; n < count_; n++) {
+                const Button& b = buttons_[n];
+                const float x = kNames[columns_ - 1][n / rows_];
+                const float room = b.x - kToggle * 0.45f * b.scale - x - 4;
+                write(shortened(section.options[from + n].name, (size_t)std::max(5.0f, room / (12.5f * size))), x, b.y, size, 0);
+            }
         }
-        if (!trouble_.empty()) write(trouble_, kLeft, -32, 0.56f, 0);
     }
     for (Button& b : buttons_) {
         const Mtx at = place(b);

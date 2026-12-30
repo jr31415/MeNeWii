@@ -67,7 +67,7 @@ The only times channels are written to or removed from the console are the SD ca
 
 With a disc in the drive, or on a disc backup's channel, the channel's screen has a settings button in its corner. It opens a panel over the blurred screen with the settings there are (MeNeWii's own, made of the console's dialog window, buttons and page arrows; the cogwheel is drawn by MeNeWii). For now there is one:
 
-**Launch with patches** lists the game's [Riivolution](https://wiibrew.org/wiki/Riivolution) mods, from the XML files in `riivolution/` on the SD card that are meant for it: a page for each section (more than one where a section has more than two options), each press moving an option to its next choice, "No" among them. **Launch** saves the choices where Riivolution keeps them (`riivolution/config/<first four letters of the game's ID>.xml`) and starts the game.
+**Launch with patches** lists the game's [Riivolution](https://wiibrew.org/wiki/Riivolution) mods, from the XML files in `riivolution/` on the SD card that are meant for it: a page to each mod (a `<section>` of its XML), its options made smaller and set in columns as there are more of them, each press moving an option to its next choice, "No" among them. **Launch** saves the choices where Riivolution keeps them (`riivolution/config/<first four letters of the game's ID>.xml`) and starts the game.
 
 MeNeWii applies the mods itself; nothing else is needed on the card. What it does:
 
