@@ -1,5 +1,6 @@
 // The Wii Message Board: a day's page, the calendar and the choice of what to write.
 #pragma once
+#include <set>
 #include "address_book.h"
 #include "board_sheet.h"
 #include "board_notes.h"
@@ -117,6 +118,9 @@ private:
     int day_ = 0;                                     // the day shown, counted from today
     int month_ = 0;                                   // the calendar's month, counted from January of year 0
     int turning_ = 0, turning_month_ = 0, pressed_place_ = -1;
+    bool picked_ = false;                             // the calendar is leaving because of a day picked
+    std::set<long> marked_;                           // the days with mail, of the months around the calendar's
+    void mark_days();
     bool arrows_shown_ = false, over_[kTargets] = {};
 };
 

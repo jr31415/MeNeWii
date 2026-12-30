@@ -1,5 +1,6 @@
 #include "board_store.h"
 
+#include <cstdlib>
 #include <zlib.h>
 
 #include <algorithm>
@@ -75,6 +76,20 @@ std::vector<std::string> BoardStore::records(int year, int month, int mday) {
                         if (!f.folder) out.push_back(in + "/" + f.name);
                 }
         }
+    return out;
+}
+
+std::vector<int> BoardStore::marked(int year, int month) {
+    std::vector<int> out;
+    if (!open_) return out;
+    for (const Vff::Entry& day : vff_.list(fmt("%04d/%02d", year, month - 1))) {
+        if (!day.folder || day.name[0] == '.') continue;
+        const int mday = std::atoi(day.name.c_str());
+        for (const std::string& path : records(year, month, mday)) {
+            const size_t end = path.rfind('/');                       // .../<kind>/<file>
+            if (end >= 3 && path.compare(end - 3, 3, "log")) { out.push_back(mday); break; }
+        }
+    }
     return out;
 }
 

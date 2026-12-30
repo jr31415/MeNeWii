@@ -46,6 +46,9 @@ public:
     bool open(Nand& nand);                            // false if the console has no board yet
     // A day's messages, the oldest first: that is the order they lie on top of each other.
     std::vector<Letter> day(int year, int month, int mday);
+    // The days of a month with a message or memo on them, which the calendar marks: the play history
+    // alone does not count.
+    std::vector<int> marked(int year, int month);
     bool any(int year, int month, int mday);          // is there a message on that day?
     bool is_open() const { return open_; }
     bool remove(const Letter& letter, const Vff::Patch& patch) { return open_ && vff_.remove(letter.path, patch); }

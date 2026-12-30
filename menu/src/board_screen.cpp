@@ -32,6 +32,9 @@ constexpr int kZoomGoes = 3, kZoomComes = 23;
 constexpr int kErasedUp = 19;                           // after "OK", once the question has gone
 constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
+// A day picked: when the bar with "Back" turns, when the arrows go and when the calendar does.
+constexpr int kPickedBar = 20, kPickedArrows = 28, kPickedGoes = 31;
+constexpr int kBarTurns = 26;                          // of the bar's way back, the part in which "Back" leaves
 // Writing a memo, measured on the console. After its card is pressed: the cards and their "Back" go,
 // the sheet grows, then "Back" and "Post" come.
 constexpr int kCardsGo = 1, kSheetComes = 2, kButtonsIn = 23, kWriting = 36;
@@ -377,6 +380,12 @@ bool BoardScreen::find_sender(const Letter& l) {
     return false;
 }
 
+void BoardScreen::mark_days() {
+    marked_.clear();
+    for (int m = month_ - 2; m <= month_ + 2; m++)
+        for (int d : store_.marked(m / 12, m % 12 + 1)) marked_.insert(day_number(m / 12, m % 12 + 1, d));
+}
+
 void BoardScreen::turn_month(int dir) {
     if (turning_month_) return;
     turning_month_ = dir;
@@ -535,6 +544,7 @@ void BoardScreen::press(int t) {
         back_p_.once(back_in_);                       // the striped sheet fades in behind
         const long n = day_number(s_.clock.year, s_.clock.month, s_.clock.day) + day_;
         month_ = date_of(n).year * 12 + date_of(n).month - 1;
+        mark_days();
         set_months();
     } else if (t == kAdd) {
         enter(kToChooser);
@@ -551,6 +561,7 @@ void BoardScreen::press(int t) {
         }
     } else if (t == kCalBack) {
         enter(kFromCalendar);
+        picked_ = false;
         change_p_.start(change_, 3000, 3039);
         sheet_p_.start(sheet_, 4000, 4020);
     } else if (t == kAddBack) {
@@ -585,6 +596,7 @@ bool BoardScreen::step(bool input) {
     if (turning_month_ && sheet_p_.done()) {
         month_ += turning_month_;
         turning_month_ = 0;
+        mark_days();
         sheet_p_.start(sheet_, 1040, 1040);
         set_months();
     }
@@ -608,14 +620,18 @@ bool BoardScreen::step(bool input) {
         if (t_ == kCalendarUp) { enter(kCalendar); arrows(true); }
         break;
     case kFromCalendar:
-        if (t_ == 1) arrows(false);
-        if (pressed_place_ >= 0 && t_ == 20) {        // the day has flashed: now as if "Back" had been pressed
-            change_p_.start(change_, 3000, 3039);
-            sheet_p_.start(sheet_, 4000, 4020);
+        if (pressed_place_ >= 0) {                    // a day was picked: it flashes, and then things go
+            if (t_ == kPickedBar) change_p_.start(change_, 3000, 3000 + kBarTurns);    // "Back" goes
+            if (t_ == kPickedArrows) arrows(false);
+            if (t_ < kPickedGoes) break;
+            sheet_p_.start(sheet_, 4000, 4020);       // the calendar last: from here it is as after "Back"
             pressed_place_ = -1;
+            picked_ = true;
             t_ = 0;
         }
-        if (pressed_place_ >= 0) break;
+        // Its buttons come back only once the calendar is on its way.
+        if (picked_ && t_ == kBarTurns) change_p_.start(change_, 3000 + kBarTurns, 3039), picked_ = false;
+        if (t_ == 1) arrows(false);
         if (t_ == kBackdropOut) back_p_.once(back_out_);
         if (t_ == kArrowsIn) arrows(true);
         if (t_ == kCalendarUp) enter(kDay);
@@ -1010,7 +1026,7 @@ void BoardScreen::sheet(int which, const Mtx& m, float alpha) {
         const bool mine = d.month == month % 12 + 1;
         ink_->apply(!mine ? 3.0f : d.weekday == 6 ? 1.0f : d.weekday == 0 ? 2.0f : 0.0f);
         paper_->apply(!mine ? 3.0f : n == today ? 1.0f : 0.0f);
-        if (mark_) mark_->apply(0);
+        if (mark_) mark_->apply(marked_.count(n) ? 1.0f : 0.0f);
         if (which == 1 && place_p_[i].a) place_p_[i].apply(); else swell_->apply(0);
         if (flash_) { if (which == 1 && pressed_place_ == i) flash_p_.apply(); else flash_->apply(50); }
         place_->set_text("T_Cal", fmt("%d", d.day));
