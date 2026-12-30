@@ -46,7 +46,16 @@ std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
 }
 
 
-Menu::Menu(Shared& s, bool health) : s_(s) { if (health) health_.reset(new HealthScreen(s)); }
+Menu::Menu(Shared& s, bool health) : s_(s) {
+    if (!health) return;
+    // Asked before load() puts the record of what was played on the board.
+    if (just_returned(s)) show_loading();
+    if (!back_) health_.reset(new HealthScreen(s));
+}
+
+void Menu::show_loading() {
+    try { back_.reset(new BackScreen(s_)); } catch (const std::exception&) {}    // without it the menu begins as it did
+}
 
 void Menu::load() {
     sounds.reset(new Sounds(s_.files.file("sound/iplsound.brsar")));                          // first: the notice already needs one
@@ -167,6 +176,10 @@ void Menu::watch_idle() {
 void Menu::step() {
     watch_idle();
     s_.step_buzz();
+    if (back_) {
+        if (!back_->step(loaded_)) return;
+        back_.reset();
+    }
     if (health_) {
         if (black_ || health_->step()) black_++;
         if (black_ < 56 || !loaded_) return;          // the console takes this long to put up the first screen
@@ -264,15 +277,15 @@ void Menu::home_step() {
     if (r == HomeMenu::kClosed) sounds->freeze(false, 20);
     else if (r == HomeMenu::kToMenu) {
         restarting_ = true;
-        wait_ = 12;                                   // frames of black
         fade_.out(30);
     }
     if (!restarting_) return;
     fade_.step();
-    if (!fade_.busy() && !fade_.at && wait_-- <= 0) restart();
+    if (!fade_.busy() && !fade_.at) restart();
 }
 
-// The channels' first page again, everything as when the menu has just come up.
+// The channels' first page again, everything as when the menu has just come up: through the loading
+// screen, then with its opening sounds.
 void Menu::restart() {
     restarting_ = false;
     home_->shut();
@@ -289,8 +302,9 @@ void Menu::restart() {
     read_.reset();
     screen_ = next_ = kGrid;
     switching_ = false;
-    music_ = s_.play("WIPL_BGM_MENU");
-    fade_.in(20);
+    fade_ = Fade();
+    before_ = 0;
+    show_loading();
 }
 
 void Menu::go(Screen to, int black) {
@@ -342,6 +356,7 @@ void Menu::grid_step(bool input) {
 
 void Menu::draw() {
     gfx::scene_begin(0xFF);
+    if (back_) { back_->draw(); return; }
     if (health_) { if (!black_) health_->draw(); return; }
     if (!loaded_ || !fade_.len) return;
     if (screen_ == kOptions) options_->draw();

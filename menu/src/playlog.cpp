@@ -239,6 +239,13 @@ void note_play(Shared& s, const std::string& name, const std::string& line2, con
     s.make_file(kPlayFile, r);
 }
 
+bool just_returned(Shared& s) {
+    Bytes r;
+    if (!s.nand.read(kPlayFile, r, 0, kPlay) || r.size() != kPlay || sum_of(r.data()) != get32(r.data())) return false;
+    const long long ago = (long long)seconds_since_2000(s.clock) - (long long)(get64(&r[0x60]) / kTicks);
+    return ago > -60 && ago < 60;
+}
+
 void file_play(Shared& s) {
     Bytes r;
     if (!s.remove_file || !s.patch_file || !s.nand.read(kPlayFile, r, 0, kPlay) || r.size() != kPlay || sum_of(r.data()) != get32(r.data())) return;

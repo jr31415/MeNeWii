@@ -1,6 +1,5 @@
 #include "sd_channels.h"
 
-#include <algorithm>
 #include <cstring>
 
 namespace mnw {
@@ -27,14 +26,7 @@ bool find_values(Nand& console, Nand& card, const CardDecrypt& decrypt, const st
     Bytes first;
     if (!card.read(content_file(code), first, 0, 16) || first.size() != 16 || !decrypt(kNothing, first)) return false;
     const u32 low = code_of(code);
-    const std::string dir = "/title/00000001/00000002/content";
-    std::vector<std::string> names = console.list(dir);
-    // Where Priiloader has been put in, the menu's program is in a file whose name starts with 1.
-    std::stable_sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return (a[0] == '1') > (b[0] == '1'); });
-    for (const std::string& name : names) {
-        Bytes dol;
-        if (!console.read(dir + "/" + name, dol, 0, 4) || dol.size() != 4 || View(dol).r32(0) != 0x100) continue;   // a program
-        if (!console.read(dir + "/" + name, dol) || dol.size() < 32) continue;
+    return search_menu_programs(console, [&](const Bytes& dol) {
         for (size_t at = 0; at + 32 <= dol.size(); at += 4) {
             const u8* s = &dol[at];
             u32 mixed[2];
@@ -48,8 +40,8 @@ bool find_values(Nand& console, Nand& card, const CardDecrypt& decrypt, const st
             std::memcpy(out.blank, s + 16, 16);
             return true;
         }
-    }
-    return false;
+        return false;
+    });
 }
 
 // Whether a checksum kept at `at` is that of the whole block with the blank value in its place.

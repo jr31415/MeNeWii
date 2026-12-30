@@ -11,7 +11,8 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Health and safety notice (checked in 4:3 only) | Updating the system from a disc |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
 | Opening a channel, going back, starting it | Moving channels, Data Management |
-| Going on to the next or previous one with the arrows or - and + | What "Wii Menu" in the HOME Menu shows on the way back (the menu starts over without the console's loading screen) |
+| Going on to the next or previous one with the arrows or - and + | |
+| The loading screen on the way back, after "Wii Menu" in the HOME Menu and, in place of the health notice, after a game or channel; compared with the real one in Dolphin (coming back from a game has not been tried on a real console) | Coming back from something that keeps no play record (some homebrew) shows the health notice |
 | HOME Menu: over every screen, with Close, "Wii Menu" and Wii Remote Settings (speaker volume, with its beep and the reconnect chime from the remote's own speaker, and rumble, saved where the console keeps them; Reconnect); compared with the real one in Dolphin (reconnecting, the speaker and the battery bars have not been tried on a real console) | |
 | The remote's short buzz on pointing at a button, on and off with the rumble setting, timed as the Wii Menu's program times it (not yet felt on a real console) | |
 | SD Card Menu: its button, the empty pages and the arrows, the welcome and help pages, "Nothing is inserted" and the loading box, the channels saved on the card (their icons, names and places) and the view one opens into; compared with the real one in Dolphin (reading a card has not been tried on a real console) | Starting a channel from the card ("Start" is greyed) |

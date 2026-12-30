@@ -44,6 +44,19 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
 
 }  // namespace
 
+bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found) {
+    const std::string dir = "/title/00000001/00000002/content";
+    std::vector<std::string> names = n.list(dir);
+    // Where Priiloader has been put in, the menu's program is in a file whose name starts with 1.
+    std::stable_sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return (a[0] == '1') > (b[0] == '1'); });
+    for (const std::string& name : names) {
+        Bytes dol;
+        if (!n.read(dir + "/" + name, dol, 0, 4) || dol.size() != 4 || View(dol).r32(0) != 0x100) continue;   // a program
+        if (n.read(dir + "/" + name, dol) && found(dol)) return true;
+    }
+    return false;
+}
+
 bool banner_names(View d, size_t imet, int language, Channel& c) {
     if (!d.tag(imet, "IMET")) return false;
     auto line = [&](int l, int k) { return trim(utf16be(d, imet + 28 + l * 84 + k * 42, 42)); };

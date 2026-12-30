@@ -1,5 +1,7 @@
 // Finds the installed channels and loads what they show on screen.
 #pragma once
+#include <functional>
+
 #include "layout.h"
 #include "platform.h"
 
@@ -23,6 +25,10 @@ bool banner_names(View d, size_t imet, int language, Channel& c);
 
 // Content `index` of an installed title, following contents shared between titles. "" if absent.
 std::string content_path(Nand& n, const std::string& title_dir, u32 index);
+
+// Hands the Wii Menu's own program files (there are things kept only there) to `found` until it says it
+// has what it came for; false if none did.
+bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found);
 
 std::vector<Channel> find_channels(Nand& n, int language);
 // What the menu shows in each of its places: an index into `c`, or one of these.

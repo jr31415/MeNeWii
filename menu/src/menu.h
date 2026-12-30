@@ -1,5 +1,6 @@
 // The whole menu: the channels, the screens and the way from one to the other.
 #pragma once
+#include "back_screen.h"
 #include "board_screen.h"
 #include "channel_screen.h"
 #include "health.h"
@@ -13,7 +14,9 @@ namespace mnw {
 
 class Menu {
 public:
-    explicit Menu(Shared& s, bool health = true);     // health: begin with the health and safety notice
+    // health: begin with the health and safety notice, or, when something that was started has just
+    // handed back, with the Wii Menu's loading screen in its place.
+    explicit Menu(Shared& s, bool health = true);
     void load();                                      // the channels and screens; may run beside step() and draw()
     void step();                                      // one frame: acts on the inputs and moves everything on
     void draw();                                      // the picture, pointers and all
@@ -38,6 +41,7 @@ private:
     void watch_idle();
     void home_step();                                 // the HOME Menu is up: all else stands still
     void restart();                                   // the menu again, as after "Wii Menu" there
+    void show_loading();                              // puts up the loading screen, if the console has one
     void go(Screen to, int black);                    // fades out, stays black that long, then fades in
     void grid_step(bool input);
     void note_start(const Slot& what);                // writes the play record
@@ -47,6 +51,7 @@ private:
     DiscInfo::State disc_ = DiscInfo::kEmpty;         // as last seen
     std::string disc_id_;
     std::unique_ptr<HealthScreen> health_;
+    std::unique_ptr<BackScreen> back_;                // the loading screen, while it is up
     std::unique_ptr<Cursors> cursors_;
     std::unique_ptr<HomeMenu> home_;
     bool restarting_ = false;
