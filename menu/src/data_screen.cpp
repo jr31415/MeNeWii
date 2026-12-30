@@ -242,9 +242,10 @@ void DataScreen::press(Act act) {
     check_ = check;
     Shared* s = &s_;
     const u64 id = v.id;
-    const bool moving = act == kActMove, no_move = v.no_move, no_copy = v.no_copy, present = s_.card;
+    const bool moving = act == kActMove, no_move = v.no_move, no_copy = v.no_copy || (kind_ == kChannels && v.broken), present = s_.card;
+    const bool channel = kind_ == kChannels;
     const bool erasing = act == kActErase, from_card = tab_ == kSdTab;    // erasing: only of a card's save comes here
-    s_.background([s, check, id, moving, no_move, no_copy, present, erasing, from_card] {
+    s_.background([s, check, id, moving, no_move, no_copy, present, erasing, from_card, channel] {
         try {
             if (erasing) {
                 if (!present || !s->card_store || !s->open_card || !s->open_card()) check->note = kMsgCardFailed;
@@ -256,7 +257,7 @@ void DataScreen::press(Act act) {
             else if (moving && no_move) check->note = kMsgPartOnly;
             else if (!present) check->note = kMsgNoCard;
             else if (Nand* card = s->open_card ? s->open_card() : nullptr) {
-                switch (may_copy_save_to_card(*s, *card, id)) {
+                switch (channel ? may_copy_channel_to_card(*s, *card, id) : may_copy_save_to_card(*s, *card, id)) {
                 case CardCopy::kOk: break;
                 case CardCopy::kExists: check->note = kMsgOnCard; break;
                 case CardCopy::kNoRoom: check->note = kMsgCardFull; break;
@@ -282,7 +283,7 @@ void DataScreen::start_work() {
     if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
     say(act == kActErase ? (from_card ? kMsgErasingCard : kMsgErasing)
         : act == kActMove ? (from_card ? kMsgMovingToWii : kMsgMoving) : from_card ? kMsgToWii : kMsgCopying);
-    if (channel && !from_card) s_.channels_changed = true;
+    if (channel && !from_card && act != kActCopy) s_.channels_changed = true;
     s_.background([s, work, id, channel, act, from_card] {
         const bool moving = act == kActMove;
         try {
@@ -292,8 +293,8 @@ void DataScreen::start_work() {
                 work->note = work->ok ? kMsgErased : kMsgEraseFailed;
             } else if (!from_card) {
                 // A move is a copy, and then, only if all of it is on the card, an erase.
-                work->ok = copy_save_to_card(*s, id) == CardCopy::kOk;
-                if (work->ok && moving) work->ok = erase_save(*s, id);
+                work->ok = (channel ? copy_channel_to_card(*s, id) : copy_save_to_card(*s, id)) == CardCopy::kOk;
+                if (work->ok && moving) work->ok = channel ? erase_channel(*s, id) : erase_save(*s, id);
                 work->note = work->ok ? (moving ? kMsgMoved : kMsgCopied) : (moving ? kMsgMoveFailed : kMsgCopyFailed);
             } else {
                 Nand* card = s->open_card ? s->open_card() : nullptr;
@@ -334,7 +335,7 @@ void DataScreen::clear_window() {
 void DataScreen::finish_work() {
     s_.play("WIPL_SE_COPY_FINISH");
     wait_p_ = Play();
-    window_picture_.reset();
+    if (act_ != kActCopy) window_picture_.reset();    // a copied channel stays in its window
     if (Pane* q = win_.pane("N_Wait")) q->show(false);
     say(work_->note);
     reloaded_ = act_ == kActCopy;                     // nothing here is changed by a copy
@@ -386,7 +387,7 @@ void DataScreen::step_act(bool input) {
         break;
     case kWorking:
         if (!work_->done || !finished(said_p_)) break;
-        if (kind_ == kChannels && work_->ok) {        // a cover comes over the channel's window first
+        if (kind_ == kChannels && work_->ok && act_ != kActCopy) {     // a cover comes over the channel's window first
             clear_window();
             if (Pane* q = win_.pane(s_.proj.wide ? "Cover_16x9_del" : "Cover_4x3_del")) q->show(true);
             run(cover_p_, cover_in_);
@@ -605,8 +606,8 @@ void DataScreen::step_window(bool input) {
         if (input && s_.pressed(kA, under)) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
-            // A channel cannot be moved or copied yet.
-            if (k == kActErase || kind_ == kSaveData) { press((Act)k); break; }
+            // A channel cannot be brought back from a card: that would install it.
+            if (k == kActErase || kind_ == kSaveData || tab_ == kWiiTab) { press((Act)k); break; }
         }
     }
 }

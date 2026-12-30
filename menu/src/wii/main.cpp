@@ -17,6 +17,7 @@
 #include "aim.h"
 #include "card.h"
 #include "save_store.h"
+#include "title_export.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -459,6 +460,8 @@ Chosen run() {
     static WiiSaveStore saves(nand.lock);
     sh.verify = wii_verify;
     sh.save_store = &saves;
+    static WiiTitleExport titles_out;
+    sh.title_export = &titles_out;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;

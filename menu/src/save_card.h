@@ -1,4 +1,4 @@
-// A save as the Wii Menu puts it on an SD card, /private/wii/title/XXXX/data.bin: the banner and
+// A save or a channel as the Wii Menu puts it on an SD card. A save, /private/wii/title/XXXX/data.bin: the banner and
 // its checksum, encrypted with the card key; then each file of the save, encrypted likewise; then
 // the console's signature over those, with the certificates to check it by.
 #pragma once
@@ -30,5 +30,12 @@ CardRestore may_restore_save(Shared& s, u64 id);
 // Copies it back. kBad: the file is damaged or not signed by a console. kPartly: it held files that
 // are not to be copied, which were left. A save that is there already is never written over.
 CardRestore restore_save_from_card(Shared& s, Nand& card, u64 id);
+
+// A channel is /private/wii/title/XXXX/content.bin: its names and icon, encrypted with the card key,
+// then what a save file ends with, around the title's description and its contents as IOS exports
+// them. Contents shared with other titles stay on the console.
+CardCopy may_copy_channel_to_card(Shared& s, Nand& card, u64 id);
+// Copies it to the card that s.open_card() took up. Nothing is left on the card if it fails.
+CardCopy copy_channel_to_card(Shared& s, u64 id);
 
 }  // namespace mnw

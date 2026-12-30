@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "card_values.h"
+#include "sd_channels.h"
 #include "titles.h"
 
 namespace mnw {
@@ -87,7 +88,154 @@ u64 file_size(const std::vector<Entry>& entries) {
     return size;
 }
 
+constexpr u32 kChannelHead = 0x640, kNames = 0x600, kIconMost = 0x20000, kExportChunk = 16 * 1024;
+
+struct Content { u32 id, index, size; };
+
+// What goes into a channel's card file, short of the contents themselves.
+struct ChannelParts {
+    Bytes tmd, names, icon;
+    std::vector<Content> contents;
+    u64 contents_bytes = 0, total = 0;
+};
+
+bool gather_channel(Shared& s, u64 id, ChannelParts& p) {
+    const std::string dir = title_dir(id);
+    if (!s.nand.read(dir + "/content/title.tmd", p.tmd) || p.tmd.size() < 0x1E4) return false;
+    const View tmd(p.tmd);
+    const u32 count = tmd.r16(0x1DE);
+    if (p.tmd.size() != 0x1E4 + (size_t)count * 36) return false;
+    const std::vector<std::string> have = s.nand.list(dir + "/content");
+    for (u32 i = 0; i < count; i++) {
+        const size_t o = 0x1E4 + i * 36;
+        const u32 cid = tmd.r32(o), index = tmd.r16(o + 4), type = tmd.r16(o + 6);
+        const u64 size = tmd.r64(o + 8);
+        if (type & 0x8000) continue;                  // shared with other titles
+        if (std::find(have.begin(), have.end(), fmt("%08x.app", (unsigned)cid)) == have.end()) {
+            if (type & 0x4000) continue;              // one it can do without
+            return false;
+        }
+        if (index >= 512 || size > 0x40000000u) return false;
+        p.contents.push_back({cid, index, (u32)size});
+        p.contents_bytes += padded((u32)size);
+    }
+    Channel c;
+    Bytes top;
+    if (p.contents.empty() || !load_channel(s.nand, id, s.set.language, c) || !c.icon.len || c.icon.len > kIconMost || !s.nand.read(c.path, top, 0, 0x1000))
+        return false;
+    // The block of names starts 0x40 before its mark, which is at one of two places.
+    size_t mark = 0;
+    for (size_t at : {0x40, 0x80})
+        if (View(top).tag(at, "IMET") && top.size() >= at - 0x40 + kNames) mark = at;
+    if (!mark) return false;
+    p.names.assign(top.begin() + (mark - 0x40), top.begin() + (mark - 0x40 + kNames));
+    std::fill(p.names.end() - 16, p.names.end(), 0);             // its own checksum, which the menu blanks
+    if (!s.nand.read(c.path, p.icon, c.icon.off, c.icon.len) || p.icon.size() != c.icon.len) return false;
+    p.total = kChannelHead + padded((u32)p.icon.size()) + kInfo + padded((u32)p.tmd.size()) + p.contents_bytes + kSeal;
+    return true;
+}
+
+bool can_export(Shared& s) {
+    return s.card_store && s.card_encrypt && s.sign && s.device_cert && s.device_id && s.title_export && card_values(s.nand);
+}
+
 }  // namespace
+
+CardCopy may_copy_channel_to_card(Shared& s, Nand& card, u64 id) {
+    if (!can_export(s)) return CardCopy::kFailed;
+    // A file there already stays, unless it is too short to be anything: as the Wii Menu has it.
+    Bytes past;
+    if (card.read(card_channel_path(id), past, kHead, 1) && !past.empty()) return CardCopy::kExists;
+    ChannelParts p;
+    if (!gather_channel(s, id, p)) return CardCopy::kFailed;
+    return p.total > s.card_store->room() || p.total > 0xFFFFFFFFull ? CardCopy::kNoRoom : CardCopy::kOk;
+}
+
+CardCopy copy_channel_to_card(Shared& s, u64 id) {
+    CardStore* card = s.card_store;
+    ChannelParts p;
+    if (!can_export(s) || !gather_channel(s, id, p)) return CardCopy::kFailed;
+    if (p.total > card->room() || p.total > 0xFFFFFFFFull) return CardCopy::kNoRoom;
+    const CardValues* values = card_values(s.nand);
+
+    // The header and the icon, each encrypted on its own.
+    const u32 icon_size = (u32)p.icon.size();
+    Bytes icon = p.icon;
+    icon.resize(padded(icon_size), 0);
+    Bytes head(kChannelHead, 0);
+    put64(head, 0, id);
+    put32(head, 8, icon_size);
+    md5(icon.data(), icon.size(), &head[0x1C]);
+    std::memcpy(&head[0x40], p.names.data(), kNames);
+    std::memcpy(&head[0x0C], values->blank, 16);
+    u8 sum[16];
+    md5(head.data(), head.size(), sum);
+    std::memcpy(&head[0x0C], sum, 16);
+    if (!s.card_encrypt(values->start, head) || !s.card_encrypt(values->start, icon)) return CardCopy::kFailed;
+
+    u32 console = 0;
+    Bytes own(kCert, 0), signer(kCert, 0);
+    if (!s.device_id(console) || !s.device_cert(own.data())) return CardCopy::kFailed;
+
+    const std::string path = card_channel_path(id);
+    if (!card->create(path)) return CardCopy::kFailed;
+    u32 at = kChannelHead + (u32)icon.size();
+    Sha1 hash;
+    auto put = [&](const Bytes& b) {
+        hash.add(b.data(), b.size());
+        const bool ok = card->write(at, b.data(), b.size());
+        at += (u32)b.size();
+        return ok;
+    };
+    auto contents = [&] {
+        for (const Content& c : p.contents) {
+            if (!s.title_export->open(c.id)) return false;
+            for (u32 off = 0; off < c.size;) {
+                const u32 n = std::min(kExportChunk, c.size - off);
+                Bytes chunk;
+                if (!s.title_export->read(n, chunk) || chunk.size() != padded(n) || !put(chunk)) return false;
+                off += n;
+            }
+            if (!s.title_export->close()) return false;
+        }
+        return true;
+    };
+    // As with a save, the header's place is held until all the rest is there.
+    auto all = [&] {
+        const Bytes zeros(at, 0);
+        if (!card->write(0, zeros.data(), zeros.size())) return false;
+
+        Bytes info(kInfo, 0);
+        put32(info, 0x00, 0x70);
+        put32(info, 0x04, 0x426B0001);                // "Bk", version 1
+        put32(info, 0x08, console);
+        put32(info, 0x14, (u32)p.tmd.size());
+        put32(info, 0x18, (u32)p.contents_bytes);
+        put32(info, 0x1C, (u32)(kInfo + padded((u32)p.tmd.size()) + p.contents_bytes + kSeal));
+        for (const Content& c : p.contents) info[0x20 + c.index / 8] |= (u8)(1 << (c.index % 8));     // which are here
+        Bytes tmd = p.tmd;
+        tmd.resize(padded((u32)tmd.size()), 0);
+        if (!put(info) || !put(tmd)) return false;
+
+        if (!s.title_export->begin(id, p.tmd)) return false;
+        const bool there = contents();
+        s.title_export->end();
+        if (!there) return false;
+
+        u8 digest[20];
+        hash.finish(digest);
+        Bytes seal(0x40, 0);
+        if (!s.sign(digest, seal.data(), signer.data())) return false;
+        seal.insert(seal.end(), own.begin(), own.end());
+        seal.insert(seal.end(), signer.begin(), signer.end());
+        return card->write(at, seal.data(), seal.size()) && card->write(kChannelHead, icon.data(), icon.size()) &&
+               card->write(0, head.data(), head.size());
+    };
+    const bool ok = all();
+    if (card->close() && ok) return CardCopy::kOk;
+    card->remove(path);
+    return CardCopy::kFailed;
+}
 
 std::string card_save_path(u64 id) {
     const u32 low = (u32)id;

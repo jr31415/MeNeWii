@@ -45,6 +45,18 @@ struct SaveStore {
     virtual void end() = 0;                           // drops what was not committed
 };
 
+// Reading an installed title out of the console as IOS hands it over for a card: its contents come
+// encrypted with a key that only this console has.
+struct TitleExport {
+    virtual ~TitleExport() {}
+    virtual bool begin(std::uint64_t title, const Bytes& tmd) = 0;   // tmd: the installed one, which IOS must give back
+    virtual bool open(u32 content) = 0;
+    // The next len bytes of the open content (16 KB at most; all but the last a multiple of 64), then zeros up to a multiple of 64.
+    virtual bool read(size_t len, Bytes& out) = 0;
+    virtual bool close() = 0;
+    virtual void end() = 0;
+};
+
 // Writing to the SD card, one file at a time, while the card stays as open_card() took it up.
 struct CardStore {
     virtual ~CardStore() {}
