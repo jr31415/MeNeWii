@@ -810,11 +810,11 @@ int SettingsScreen::take_network(int what) {
 }
 
 bool SettingsScreen::refuses(const std::string& path) {
-    // What is not built yet is said so: its pages would claim to have done it.
-    static const struct { const char* page; const char* said; } kNotYet[] = {
-        {"ommon0201", "This menu cannot use the\nNintendo Wi-Fi USB Connector yet."},
-        {"ommon0209", "This menu cannot set up\nAOSS connections yet."}};
-    for (const auto& n : kNotYet)
+    // These two are left to the Wii Menu: their pages would claim to have done it.
+    static const struct { const char* page; const char* said; } kElsewhere[] = {
+        {"ommon0201", "To use the Nintendo Wi-Fi\nUSB Connector, please go to\nthe regular Wii Menu."},
+        {"ommon0209", "To set up an AOSS connection,\nplease go to the regular\nWii Menu."}};
+    for (const auto& n : kElsewhere)
         if (path.find(n.page) != std::string::npos) {
             dialog_.open(n.said, s_.files.text(46));
             told_ = dialog_.active();
