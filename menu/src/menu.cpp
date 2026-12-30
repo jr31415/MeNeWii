@@ -24,6 +24,12 @@ std::vector<Slot> load_slots(Shared& s) {
         v[k].ch = std::make_shared<Channel>(c);
         v[k].icon = channel_icon(s, c);
     }
+    if (s.library.take_fresh()) {                     // the Wii Menu's layout is copied to the card
+        std::vector<std::string> now(kSlots);
+        for (int k = 0; k < kSlots; k++) if (at[k] != kNoChannel) now[k] = at[k] == kDiscDrive ? kDiscKey : all[at[k]].key;
+        s.library.arranged(s.nand, now);
+        s.library.save(s);
+    }
     return v;
 }
 }  // namespace

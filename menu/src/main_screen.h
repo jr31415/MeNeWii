@@ -4,7 +4,7 @@
 
 namespace mnw {
 
-constexpr int kPages = 4, kPerPage = 12, kSlots = kPages * kPerPage;
+constexpr int kPages = 8, kPerPage = 12, kSlots = kPages * kPerPage;    // the Wii Menu has 4 pages
 
 // What sits in one of the 48 places.
 struct Slot {

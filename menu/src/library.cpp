@@ -62,6 +62,7 @@ void Library::load(Shared& s) {
         Bytes b;
         if (card->read(path, b) && parse(b)) return;
     }
+    fresh_ = s.card_store != nullptr;
 }
 
 std::vector<Channel> Library::channels(Shared& s) {
@@ -86,7 +87,8 @@ std::vector<std::string> Library::places(Nand& console, int count) const {
     Bytes b;                                          // "RIPL", then 16 bytes for each place
     if (!console.read(kMenuRecord, b) || !View(b).tag(0, "RIPL")) return v;
     const View d(b);
-    for (int i = 0; i < count && 0x20 + (size_t)i * 16 <= d.n; i++) {
+    constexpr int kConsolePlaces = 48;                // the Wii Menu's four pages
+    for (int i = 0; i < count && i < kConsolePlaces && 0x20 + (size_t)i * 16 <= d.n; i++) {
         const size_t o = 0x10 + i * 16;
         const int type = d.r8(o);                     // 1 the disc drive, 3 a channel
         if (type == 1) v[i] = kDiscKey;

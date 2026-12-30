@@ -26,6 +26,9 @@ public:
 
     void load(Shared& s);                             // reads the record, once there is a card to read it from
     bool loaded() const { return loaded_; }
+    // True, once, when there is a card with no record on it yet: the grid as it first comes out is then
+    // to be written there, and from then on the Wii Menu's own record is not gone by.
+    bool take_fresh() { const bool f = fresh_; fresh_ = false; return f; }
     // Everything with a place on the menu: the installed channels and the sources', less those erased.
     std::vector<Channel> channels(Shared& s);
     // The key each place of the grid was last given: the record's, and until something is arranged,
@@ -45,7 +48,7 @@ private:
     bool parse(const Bytes& file);
     std::vector<std::string> places_;                 // empty: nothing has been arranged
     std::set<std::string> erased_;
-    bool welcomed_ = false, loaded_ = false;
+    bool welcomed_ = false, loaded_ = false, fresh_ = false;
 };
 
 }  // namespace mnw
