@@ -564,6 +564,7 @@ Picture::Picture(Arc arc, const std::string& name, int language, const FontSourc
         if (tail == "_start") start_ = a;
         else if (tail == "_loop") loop_ = a;
         else clips.push_back({a, 0, a->frames});
+        if (f.first >= 0) parts_.push_back(a);
     }
     if (!start_ || !loop_) { if (start_) clips.push_back({start_, 0, start_->frames}); if (loop_) clips.push_back({loop_, 0, loop_->frames}); start_ = loop_ = nullptr; }
 
@@ -575,6 +576,12 @@ Picture::Picture(Arc arc, const std::string& name, int language, const FontSourc
     if (const auto* g = layout.group(mine)) keep.insert(g->begin(), g->end());
     for (const char* l : kLangGroup) if (const auto* g = layout.group(l)) for (Pane& q : layout.panes)
         if (!keep.count(q.name) && std::find(g->begin(), g->end(), q.name) != g->end()) q.gone = true;
+}
+
+void Picture::run_first_part() {
+    if (parts_.empty()) return;
+    clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip& c) { return std::find(parts_.begin(), parts_.end(), c.a) != parts_.end(); }), clips.end());
+    clips.push_back({parts_[0], 0, parts_[0]->frames});
 }
 
 void Picture::shuffle() { if (!scripted) for (Clip& c : clips) if (c.a->loop && c.len > 0) c.at = (float)(std::rand() % c.len); }

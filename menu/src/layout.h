@@ -177,6 +177,9 @@ public:
     void shuffle();                                   // a looping picture goes on from a random point, as icons do
     void advance(float n = 1) { time_ += n; }
     void seek(float t) { time_ = t; }
+    // For a scripted picture whose program has something to say: of the parts it controls only the
+    // first runs, from the start, and has the last word over the picture's own animation.
+    void run_first_part();
     void draw(const Projection& p, const Mtx& at = Mtx(), float alpha = 1);
     Layout layout;
     struct Clip { const Anim* a; float at; int len; };                                      // len: frames until it repeats
@@ -184,6 +187,7 @@ public:
     bool scripted = false;                            // has parts ("Rso") that a program of the channel controls
 private:
     const Anim *start_ = nullptr, *loop_ = nullptr;
+    std::vector<const Anim*> parts_;                  // the program's, in their order
     float time_ = 0;
 };
 
