@@ -33,6 +33,8 @@ std::string trim(std::string s) {
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
+bool system_channel(u64 id) { return (u32)(id >> 32) == 0x00010002u; }
+
 // The first part of a channel's file holds the names in ten languages and the archive's table.
 bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
     c.path = content_path(n, dir, 0);
@@ -191,6 +193,13 @@ std::vector<Channel> find_channels(Nand& n, int language) {
     bool photo = false;
     for (const Channel& c : v) photo = photo || c.code.compare(0, 3, "HAA") == 0;
     if (photo) v.erase(std::remove_if(v.begin(), v.end(), [](const Channel& c) { return c.code.compare(0, 3, "HAY") == 0; }), v.end());
+    // A console's own Forecast or News Channel stands for the one made for every region, which the first
+    // menus came with as a stand-in ("HAFA", "HAGA"): the console shows only its own.
+    std::vector<std::string> own;
+    for (const Channel& c : v) if (system_channel(c.id) && c.code[3] != 'A') own.push_back(c.code.substr(0, 3));
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const Channel& c) {
+        return system_channel(c.id) && c.code[3] == 'A' && std::find(own.begin(), own.end(), c.code.substr(0, 3)) != own.end();
+    }), v.end());
     return v;
 }
 
@@ -219,6 +228,13 @@ std::vector<int> arrange(const std::vector<std::string>& wanted, const std::vect
         if (wanted[i] == kDiscKey && !disc) { v[i] = kDiscDrive; disc = true; }
         else if (!wanted[i].empty())                  // one that is gone leaves its place empty
             for (size_t k = 0; k < c.size(); k++) if (!put[k] && c[k].key == wanted[i]) { v[i] = (int)k; put[k] = true; break; }
+    }
+    // The Wii Menu's record can name a system channel by another region's letter than the one installed
+    // (its own list starts with the ones for every region): it is the same channel.
+    const std::string system = title_key(0x0001000200000000ull).substr(0, 14);   // "title:00010002"
+    for (int i = 0; i < places && i < (int)wanted.size(); i++) {
+        if (v[i] != kNoChannel || wanted[i].size() != 22 || wanted[i].compare(0, 14, system) != 0) continue;
+        for (size_t k = 0; k < c.size(); k++) if (!put[k] && c[k].key.compare(0, 20, wanted[i], 0, 20) == 0) { v[i] = (int)k; put[k] = true; break; }
     }
     auto take = [&](int what) { for (int& p : v) if (p == kNoChannel) { p = what; return; } };
     if (!disc) take(kDiscDrive);
