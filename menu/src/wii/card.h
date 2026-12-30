@@ -15,6 +15,8 @@ public:
     // Takes up the card in the slot afresh, so that one put in since is seen. False: there is none
     // that can be read.
     bool mount();
+    // What the slot was last seen to hold, so that a card taken out and put back is taken up again.
+    void seen(bool there) { if (!there) taken_out_ = true; }
     bool read(const std::string& path, Bytes& out, u32 off, u32 len) override;
     std::vector<std::string> list(const std::string& path) override;
     std::uint64_t room() override;
@@ -35,6 +37,7 @@ public:
 private:
     void unmount();
     bool mounted_ = false;
+    volatile bool taken_out_ = false;                 // since it was mounted
     MountedFiles files_;
     void* file_ = nullptr;                            // the one being written
 };

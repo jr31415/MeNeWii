@@ -20,7 +20,7 @@ typedef int (*IoctlvAsync)(int fd, int cmd, int in, int io, Vector* v, Callback 
 struct alignas(32) Resident {
     u32 magic;
     u32 floor;                                        // the second memory's end, as the game is to see it
-    u32 cios;                                         // the SD card is read through d2x, not the console's slot
+    u32 cios;                                         // the SD card is read through d2x (sd), not the console's slot
     const Segment* segments;
     u32 segments_count;
     const Run* runs;
@@ -36,9 +36,10 @@ struct alignas(32) Resident {
     u32 word, len, pos, end;                          // pos, end: in the virtual space
     u32 state, chunk, skip, bounced, failed, retried;
     u32 wrong_at;                                     // the step that last failed (resident.cpp), for the booter to say
+    int wrong_result, result;                         // what the IOS answered then, and answered last
     u32 step, last, since, widening;                  // of starting the card: the next step, the one to stop at
     u32 site;                                         // whose program's IOS calls are being used
-    int di, sd;                                       // open files; sd: -1 when not open
+    int di, sd;                                       // open files; sd: -1 when not open, the booter's under d2x
     u32 rca, known, sdhc, ready;                      // of the SD card
     alignas(32) u32 block[8];                         // the request as the game made it, and our own reads'
     alignas(32) u32 in[16];

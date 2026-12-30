@@ -21,6 +21,14 @@ namespace mnw {
 
 namespace {
 const char* const kName = "mnwsd";                    // our own, so no other mount of the card is disturbed
+// The slot as libogc gives it, but that what an old mount still holds is never written to a card put in
+// since: it may be another, or have been changed on a computer.
+bool drop_writes = false;
+bool write_unless_dropped(sec_t at, sec_t count, const void* data) { return !drop_writes && __io_wiisd.writeSectors(at, count, data); }
+const DISC_INTERFACE* slot() {
+    static DISC_INTERFACE io = [] { DISC_INTERFACE copy = __io_wiisd; copy.writeSectors = &write_unless_dropped; return copy; }();
+    return &io;
+}
 }
 
 WiiCard::WiiCard() { LWP_MutexInit(&lock, false); }
@@ -28,7 +36,9 @@ WiiCard::~WiiCard() { unmount(); }
 
 void WiiCard::unmount() {
     files_.forget();
+    drop_writes = taken_out_;
     if (mounted_) fatUnmount(kName);
+    drop_writes = false;
     mounted_ = false;
 }
 
@@ -36,7 +46,8 @@ bool WiiCard::mount() {
     LWP_MutexLock(lock);
     unmount();
     __io_wiisd.shutdown();
-    mounted_ = __io_wiisd.startup() && __io_wiisd.isInserted() && fatMountSimple(kName, &__io_wiisd);
+    taken_out_ = false;
+    mounted_ = __io_wiisd.startup() && __io_wiisd.isInserted() && fatMountSimple(kName, slot());
     LWP_MutexUnlock(lock);
     if (!mounted_) report("sd: the card could not be taken up");
     return mounted_;
@@ -67,7 +78,10 @@ std::vector<std::string> WiiCard::list(const std::string& path) {
     return v;
 }
 
-bool WiiCard::ready() { return (mounted_ && __io_wiisd.isInserted()) || (__io_wiisd.isInserted() && mount()); }
+bool WiiCard::ready() {
+    if (!__io_wiisd.isInserted()) { seen(false); return false; }
+    return (mounted_ && !taken_out_) || mount();
+}
 std::vector<Volume::Entry> WiiCard::entries(const std::string& dir) { return files_.entries(kName, dir); }
 bool WiiCard::size(const std::string& path, std::uint64_t& bytes) { return files_.size(kName, path, bytes); }
 bool WiiCard::read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) { return files_.read(kName, path, off, len, out); }
@@ -104,7 +118,7 @@ bool WiiCard::close() {
 }
 
 bool WiiCard::append(const std::string& path, const std::string& text) {
-    if (!mounted_ && !(__io_wiisd.isInserted() && mount())) return false;
+    if (!ready()) return false;
     const std::string f = std::string(kName) + ":" + path;
     for (size_t i = f.find('/', std::strlen(kName) + 2); i != std::string::npos; i = f.find('/', i + 1)) mkdir(f.substr(0, i).c_str(), 0777);
     struct stat st;

@@ -143,16 +143,24 @@ bool WiiUsb::read(const std::string& path, std::uint64_t off, u32 len, Bytes& ou
 }
 
 bool wii_common_key(u8 key[16]) {
-    if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) { report("no hardware access: the common key cannot be read"); return false; }
-    // Words 5 to 8 of it (wiibrew.org/wiki/Hardware/OTP).
-    u32 any = 0;
-    for (int i = 0; i < 4; i++) {
-        *(volatile u32*)0xCD8001EC = 0x80000000u | (5 + i);
-        const u32 word = *(volatile u32*)0xCD8001F0;
-        std::memcpy(key + i * 4, &word, 4);
-        any |= word;
+    // Kept from the first time: opening a disc's partition, as is done to show its banner, takes hardware
+    // access away (Priiloader patches IOS against that), so it is read at the start, before the drive is touched.
+    static u8 kept[16];
+    static bool have = false;
+    if (!have) {
+        if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) { report("no hardware access: the common key cannot be read"); return false; }
+        // Words 5 to 8 of it (wiibrew.org/wiki/Hardware/OTP).
+        u32 any = 0;
+        for (int i = 0; i < 4; i++) {
+            *(volatile u32*)0xCD8001EC = 0x80000000u | (5 + i);
+            const u32 word = *(volatile u32*)0xCD8001F0;
+            std::memcpy(kept + i * 4, &word, 4);
+            any |= word;
+        }
+        have = any != 0;
     }
-    return any != 0;
+    if (have) std::memcpy(key, kept, 16);
+    return have;
 }
 
 }  // namespace mnw

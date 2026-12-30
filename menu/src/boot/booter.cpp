@@ -303,6 +303,14 @@ int main() {
     CONF_Init();
     // A backup is played under the cIOS from the start, and stays under it.
     if (is_backup()) need(IOS_ReloadIOS((int)order.slot) >= 0, "the custom IOS is not installed");
+    // Mods of a game stored on the card are read through d2x, as the game itself is. (A game on a USB
+    // drive leaves the card to the console.)
+    const bool card_through_d2x = mods && is_backup() && order.device == backup::kSd;
+    if (card_through_d2x) {
+        starting = "game with its mods";
+        need(patch::take_card(), "the custom IOS would not give the SD card");
+        starting = "disc";
+    }
 
     // Which IOS the game was made for: its partition's description (TMD) says.
     open_disc();
@@ -328,7 +336,7 @@ int main() {
     if (mods) {
         const char* why = "";
         starting = "game with its mods";
-        need(patch::prepare(drive, mods, mods_size, is_backup(), why), why);
+        need(patch::prepare(drive, mods, mods_size, card_through_d2x, why), why);
         starting = "disc";
     }
 

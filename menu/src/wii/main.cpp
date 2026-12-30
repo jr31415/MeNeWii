@@ -411,12 +411,13 @@ struct CardSlot {
     const bool on = __io_wiisd.startup() || true;     // the slot answers even while it is empty
     int wait = 0;
     ~CardSlot() { __io_wiisd.shutdown(); }
-    void poll(bool& card, mutex_t busy) {
-        if (wait-- > 0 || LWP_MutexTryLock(busy)) return;    // the card is being taken up
-        wait = 60;
+    void poll(bool& card, WiiCard& sd) {
+        if (wait-- > 0 || LWP_MutexTryLock(sd.lock)) return;    // the card is being taken up
         __io_wiisd.startup();                         // a card put in since has to be started
         card = __io_wiisd.isInserted();
-        LWP_MutexUnlock(busy);
+        wait = card ? 20 : 60;                        // with one in, often enough to see it taken out and put back
+        sd.seen(card);
+        LWP_MutexUnlock(sd.lock);
     }
 };
 
@@ -584,6 +585,10 @@ Chosen run() {
     report("=== MeNeWii built " __DATE__ " " __TIME__ " ===");
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     open_nand();
+    {                                                 // while hardware access lasts (volumes.cpp)
+        u8 key[16];
+        wii_common_key(key);
+    }
     // A Wii U says so in a register of its chip, which full hardware access lets be read.
     set.vwii = *(volatile u32*)0xCD800064 == 0xFFFFFFFF && *(volatile u32*)0xCD8005A0 >> 16 == 0xCAFE;
     if (set.vwii) report("this is a Wii U's Wii mode");
@@ -632,7 +637,7 @@ Chosen run() {
     UsbKeyboard keyboard;
     CardSlot card;
     WiiCard sd;                                       // after the slot: let go of before the slot is shut
-    card.poll(sh.card, sd.lock);                      // known before anything else runs, so that it is not taken for new
+    card.poll(sh.card, sd);                           // known before anything else runs, so that it is not taken for new
     sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
     sh.card_decrypt = wii_card_decrypt;
     sh.card_encrypt = wii_card_encrypt;
@@ -680,7 +685,7 @@ Chosen run() {
         keyboard.read(sh);
         read_clock(sh.clock, sh.clock_shift);
         drive.poll(sh.disc);
-        card.poll(sh.card, sd.lock);
+        card.poll(sh.card, sd);
         memcards.poll(sh.memcard);
         out.play(sh.sounds);
         for (int k = menu.frame(); k > 0; k--) wii_step_remotes();

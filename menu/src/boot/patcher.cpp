@@ -53,14 +53,9 @@ bool sd_read(u32 sector, u32 count, u8* to) {
         if (!started) started = __io_wiisd.startup() && __io_wiisd.isInserted();
         return started && __io_wiisd.readSectors(sector, count, to);
     }
-    alignas(32) static char path[32] = "/dev/sdio/sdhc";
     alignas(32) static u32 at[8], n[8];
     alignas(32) static ioctlv vec[3];
-    if (sd_fd < 0) {
-        sd_fd = IOS_Open(path, 1);
-        if (sd_fd < 0) return false;
-        IOS_Ioctl(sd_fd, 0x01, nullptr, 0, nullptr, 0);
-    }
+    if (sd_fd < 0) return false;
     at[0] = sector;
     n[0] = count;
     DCFlushRange(at, sizeof at);
@@ -69,7 +64,7 @@ bool sd_read(u32 sector, u32 count, u8* to) {
     vec[0] = {at, 4};
     vec[1] = {n, 4};
     vec[2] = {to, count * 512};
-    return IOS_Ioctlv(sd_fd, 0x02, 2, 1, vec) >= 0;
+    return IOS_Ioctlv(sd_fd, 0x02, 2, 1, vec) == 0;   // d2x answers 1 for a read that failed
 }
 
 // `len` bytes of the disc from `word` words and `odd` bytes on, into anywhere.
@@ -189,7 +184,8 @@ bool try_read(const Trial& t, const char*& why) {
     for (int ms = 0; ms < 8000 && !answered; ms += 2) usleep(2000);
     const char* wrong = !answered ? "did not answer" : answered != 1 ? "could not read" : std::memcmp(got, t.want, t.len) ? "read something else" : nullptr;
     if (!wrong) return true;
-    std::snprintf(said, sizeof said, "the part that stays with it %s (step %u)", wrong, (unsigned)(answered ? resident->wrong_at : resident->state));
+    std::snprintf(said, sizeof said, "the part that stays with it %s (step %u, answer %d)", wrong,
+                  (unsigned)(answered ? resident->wrong_at : resident->state), answered ? resident->wrong_result : resident->result);
     return fail(why, said);
 }
 
@@ -212,6 +208,14 @@ bool try_resident(const char*& why) {
 }
 
 }  // namespace
+
+bool take_card() {
+    alignas(32) static char path[32] = "/dev/sdio/sdhc";
+    alignas(32) static ioctlv none[1];
+    sd_fd = IOS_Open(path, 1);
+    // Starting the card is asked as an ioctlv of nothing; d2x has no plain ioctls. 0: it did.
+    return sd_fd >= 0 && IOS_Ioctlv(sd_fd, 0x01, 0, 0, none) == 0;
+}
 
 bool prepare(di::Drive& drive, const u8* order, u32 order_size, bool d2x, const char*& why) {
     drive_ = &drive;
@@ -259,7 +263,7 @@ bool prepare(di::Drive& drive, const u8* order, u32 order_size, bool d2x, const 
     resident->boot[0] = kVirtualWord + built.table_at / 4;
     resident->boot[1] = words;
     resident->boot[2] = std::max(words, table_room / 4);
-    resident->sd = -1;
+    resident->sd = d2x ? sd_fd : -1;
 
     // Every program on the disc is looked through for where it reads: the one the apploader loads,
     // the one behind the apploader that OSExec goes through, and each .dol among the files.
@@ -323,7 +327,6 @@ bool finish(const char*& why) {
         ICInvalidateRange((void*)where, len);
     }
     if (!prepare_trials(why)) return false;
-    if (sd_fd >= 0) IOS_Close(sd_fd);
     if (!d2x_) __io_wiisd.shutdown();                 // the part that stays starts it for itself
     DCFlushRange(resident, (u32)(*(volatile u32*)0x80003128) - (u32)resident);
     std::memcpy((void*)kCodeAt, resident_bin, resident_bin_size);

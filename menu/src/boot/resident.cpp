@@ -7,9 +7,10 @@
 // thing, through the program's own library, and goes on when the answer comes. Built by itself, at
 // kCodeAt, with no library and no data of its own (resident.ld).
 //
-// The SD card: under d2x through /dev/sdio/sdhc, the device d2x reads a game's image from itself, so
-// the two cannot upset each other; otherwise through the console's slot, as its sdio driver is spoken
-// to by d2x's own code (cios-lib/sdio.c, by Waninkoko and the d2x developers) and by libogc, whose way
+// The SD card: for a game whose image is on the card, through /dev/sdio/sdhc, the device d2x reads
+// that image from itself, so the two cannot upset each other. The booter opens it, as d2x opens it for
+// no one once a partition is open, and it is never closed: closing it would stop the card for d2x too.
+// Otherwise through the console's slot, as its sdio driver is spoken to by d2x's own code (cios-lib/sdio.c, by Waninkoko and the d2x developers) and by libogc, whose way
 // of starting a card is followed here step for step: the IOS many games run under cannot start an SDHC
 // card by itself, and then it has to be done through the slot's own registers.
 #include "resident.h"
@@ -28,7 +29,7 @@ namespace {
 
 // Named apart from the segments' kinds (patch.h), which would otherwise be hidden by them.
 enum State : u32 {
-    kIdle, kPassing, kStarting, kFromDisc, kOpening, kInit, kReset, kStatus, kRestart, kReopening, kStep, kRead,
+    kIdle, kPassing, kStarting, kFromDisc, kOpening, kReset, kStatus, kRestart, kReopening, kStep, kRead,
     kDeselect, kClose
 };
 constexpr u32 kSectorsAtOnce = 64;
@@ -38,12 +39,12 @@ constexpr u32 kPatience = 2 * 60750000;               // two seconds of the time
 // the bits v are clear, or set. kSend, kToCard: command a, of kind and answer b, with argument v (and the
 // card's address), whose answer is checked as c says.
 enum Op : u8 { kPut, kClear, kSet, kSend, kToCard, kWide, kClockOn };
-enum Check : u8 { kNothing, kEcho, kAwake, kAddress };
+enum Check : u8 { kNothing, kEcho, kAwake, kAddress, kAnyway };     // kAnyway: a refusal is passed over
 struct Step { u8 op, a, b, c; u32 v; };
 constexpr u8 kind(u32 type, u32 answer) { return (u8)(type | answer << 4); }
 constexpr Step kSteps[] = {
     // For a card the IOS has not started: the slot is reset and powered, and the card asked who it is.
-    {kPut, 0x2F, 1, 0, 7}, {kClear, 0x2F, 1, 0, 7}, {kPut, 0x34, 4, 0, 0x13F00C3}, {kPut, 0x38, 4, 0, 0x13F00C3},
+    {kPut, 0x2F, 1, 0, 7}, {kClear, 0x2F, 1, 0, 7}, {kPut, 0x34, 4, kAnyway, 0x13F00C3}, {kPut, 0x38, 4, kAnyway, 0x13F00C3},
     {kPut, 0x29, 1, 0, 0x0E}, {kPut, 0x29, 1, 0, 0x0F}, {kPut, 0x2C, 2, 0, 0}, {kPut, 0x2C, 2, 0, 0x101},
     {kSet, 0x2C, 2, 0, 2}, {kPut, 0x2C, 2, 0, 0x107}, {kPut, 0x2E, 1, 0, 0x0E},
     {kSend, 0, kind(0, 0), kNothing, 0}, {kSend, 8, kind(0, 7), kEcho, 0x1AA},
@@ -142,7 +143,7 @@ void ioctlv(Resident* r, u32 state, int command, int in, int io) {
 inline u32 now() { u32 t; asm volatile("mftb %0" : "=r"(t)); return t; }
 
 void open_sd(Resident* r, u32 state) {
-    const char* path = r->cios ? "/dev/sdio/sdhc" : "/dev/sdio/slot0";
+    const char* path = "/dev/sdio/slot0";
     u32 i = 0;
     do r->path[i] = path[i];
     while (path[i++]);
@@ -223,7 +224,7 @@ void read_sectors(Resident* r, u32 sector, u32 n, u8* to) {
 }
 
 void close_sd(Resident* r) {
-    if (!r->cios && r->ready) {
+    if (r->ready) {
         r->ready = 0;
         command(r, kDeselect, 7, 3, 2, 0);
         return;
@@ -235,10 +236,16 @@ void close_sd(Resident* r) {
 // Something the card was asked failed: once over from the beginning, then the read fails.
 void recover(Resident* r) {
     r->wrong_at = r->state == kStep ? 100 + r->step : r->state;
+    r->wrong_result = r->result;
     if (r->retried) r->failed = 1;
     r->retried = 1;
     r->known = 0;
     r->ready = 0;
+    if (r->cios) {                                    // the booter's open file: only asked again
+        if (r->failed) complete(r);
+        else advance(r);
+        return;
+    }
     if (r->state == kClose || r->state == kOpening || r->state == kReopening || r->sd < 0) {
         r->sd = -1;
         if (r->failed) complete(r);
@@ -346,7 +353,7 @@ void advance(Resident* r) {
         } else zero(to, n);
         r->pos += n;
     }
-    if (r->sd >= 0) close_sd(r);
+    if (r->sd >= 0 && !r->cios) close_sd(r);
     else complete(r);
 }
 
@@ -364,6 +371,7 @@ void arrived(Resident* r) {                           // a piece that was read i
 int on_reply(int result, void* context) {
     Resident* r = (Resident*)context;
     const u32 state = r->state;
+    r->result = result;
     drop(r->reply, sizeof r->reply);
     drop(r->value, sizeof r->value);
     if (state == kPassing) {                          // the disc proper
@@ -380,8 +388,7 @@ int on_reply(int result, void* context) {
             r->sd = result;
             r->widening = 0;
             r->since = now();
-            if (r->cios) ioctl(r, kInit, r->sd, 0x01, nullptr, 0, nullptr, 0);
-            else if (r->known) {                      // started for an earlier read: only to be chosen
+            if (r->known) {                      // started for an earlier read: only to be chosen
                 r->step = kChoose;
                 r->last = kChoose + 1;
                 run(r);
@@ -390,16 +397,18 @@ int on_reply(int result, void* context) {
                 ioctl(r, kReset, r->sd, 0x04, nullptr, 0, r->reply, 4);
             }
         }
-    } else if (state == kInit) {
-        r->ready = 1;
-        advance(r);
     } else if (state == kClose) {
         r->sd = -1;
         if (r->failed) complete(r);
         else advance(r);
     } else if (state == kDeselect) close_fd(r, kClose);
     else if (state == kRestart) open_sd(r, kReopening);
-    else if (result < 0) recover(r);
+    else if (state == kReset) {
+        // A refusal is not the end of it (libogc goes on too): an IOS from before SDHC refuses such a card.
+        r->rca = result < 0 ? 0 : r->reply[0] & 0xFFFF0000;
+        ioctl(r, kStatus, r->sd, 0x0B, nullptr, 0, r->reply, 4);
+    } else if ((result < 0 && !(state == kStep && kSteps[r->step].c == kAnyway)) || (state == kRead && r->cios && result))
+        recover(r);                                   // d2x answers 1 for a read that failed
     else if (state == kReopening) {                   // afresh, to start the card through the registers
         r->sd = result;
         r->sdhc = 1;
@@ -407,13 +416,11 @@ int on_reply(int result, void* context) {
         r->step = 0;
         r->last = kStepsEnd;
         run(r);
-    } else if (state == kReset) {
-        r->rca = r->reply[0] & 0xFFFF0000;
-        ioctl(r, kStatus, r->sd, 0x0B, nullptr, 0, r->reply, 4);
     } else if (state == kStatus) {
         const u32 status = r->reply[0];
         if (!(status & 1)) recover(r);                // no card
-        else if (!(status & 0x10000)) close_fd(r, kRestart);          // the IOS has not started it
+        // The IOS has not started it, or has not said where it is, or that was tried and did not do.
+        else if (!(status & 0x10000) || !r->rca || r->retried) close_fd(r, kRestart);
         else {
             r->sdhc = status >> 20 & 1;
             r->step = kChoose;
