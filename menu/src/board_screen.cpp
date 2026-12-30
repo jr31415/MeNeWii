@@ -251,7 +251,7 @@ u32 BoardScreen::seconds_now() const {
 void BoardScreen::carry(bool input) {
     const Pointer& p = s_.ptr[holder_];
     if (p.on) notes_.carry((p.x - grab_x_) / s_.proj.kx, (grab_y_ - p.y) / s_.proj.ky);
-    if (input && (p.held & (kA | kB)) == (kA | kB)) return;
+    if (input && (p.held & ~p.classic & (kA | kB)) == (kA | kB)) return;
     holder_ = -1;
     s_.play("WIPL_SE_BOARD_RELEASE");
     if (const Letter* moved = notes_.drop()) store_.move(*moved, s_.clock, seconds_now(), s_.patch_file);
@@ -969,7 +969,7 @@ bool BoardScreen::step(bool input) {
             for (int t : {kCal, kAdd, kWii, kArwL, kArwR}) button = button || under(t, p);
             if (!button) on = notes_.under(p.x, p.y);
             if (mode_ != kDay || on < 0 || !(p.down & kA)) continue;
-            if (p.held & kB) {                        // B held and then A: the note is picked up
+            if ((p.held & ~p.classic & kB) && !(p.classic & kA)) {      // B held and then A: the note is picked up
                 holder_ = (int)(&p - s_.ptr);
                 grab_x_ = p.x;
                 grab_y_ = p.y;

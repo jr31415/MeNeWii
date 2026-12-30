@@ -290,8 +290,16 @@ void read_remotes(Shared& sh) {
     static const std::pair<u32, u32> kMap[] = {
         {WPAD_BUTTON_A, kA}, {WPAD_BUTTON_B, kB}, {WPAD_BUTTON_HOME, kHome}, {WPAD_BUTTON_MINUS, kPrev}, {WPAD_BUTTON_PLUS, kNext},
         {WPAD_BUTTON_LEFT, kLeftKey}, {WPAD_BUTTON_RIGHT, kRightKey}, {WPAD_BUTTON_UP, kUpKey}, {WPAD_BUTTON_DOWN, kDownKey}};
+    // A Classic Controller's; its shoulder buttons turn pages as - and + do.
+    static const std::pair<u32, u32> kClassic[] = {
+        {WPAD_CLASSIC_BUTTON_A, kA}, {WPAD_CLASSIC_BUTTON_B, kB}, {WPAD_CLASSIC_BUTTON_HOME, kHome}, {WPAD_CLASSIC_BUTTON_MINUS, kPrev},
+        {WPAD_CLASSIC_BUTTON_PLUS, kNext}, {WPAD_CLASSIC_BUTTON_FULL_L, kPrev}, {WPAD_CLASSIC_BUTTON_FULL_R, kNext},
+        {WPAD_CLASSIC_BUTTON_LEFT, kLeftKey}, {WPAD_CLASSIC_BUTTON_RIGHT, kRightKey}, {WPAD_CLASSIC_BUTTON_UP, kUpKey},
+        {WPAD_CLASSIC_BUTTON_DOWN, kDownKey}};
     auto keys = [](u32 b) { u32 v = 0; for (const auto& m : kMap) if (b & m.first) v |= m.second; return v; };
+    auto classic_keys = [](u32 b) { u32 v = 0; for (const auto& m : kClassic) if (b & m.first) v |= m.second; return v; };
     static Aim aim[4];
+    static StickAim stick[4];
     const bool bar_on_top = sh.set.sensor_bar >= 0 ? sh.set.sensor_bar == 1 : CONF_GetSensorBarPosition() == CONF_SENSORBAR_TOP;
     WPAD_ScanPads();
     for (int i = 0; i < 4; i++) {
@@ -312,6 +320,20 @@ void read_remotes(Shared& sh) {
                 p.light_y[p.lights++] = (767 - d.ry) / 768.0f;
             }
         p.held = keys(WPAD_ButtonsHeld(i)); p.down = keys(WPAD_ButtonsDown(i)); p.up = keys(WPAD_ButtonsUp(i));
+        p.classic = 0;
+        static expansion_t plugged;
+        WPAD_Expansion(i, &plugged);
+        if (!p.connected || plugged.type != WPAD_EXP_CLASSIC) { stick[i].reset(); continue; }
+        // The same bits mean other things with a Nunchuk, so they are only read with a Classic Controller.
+        const u32 held = classic_keys(WPAD_ButtonsHeld(i));
+        p.classic = held & ~p.held;
+        p.held |= held; p.down |= classic_keys(WPAD_ButtonsDown(i)); p.up |= classic_keys(WPAD_ButtonsUp(i));
+        const classic_ctrl_t& c = plugged.classic;
+        float lx = (float)c.ljs.pos.x - c.ljs.center.x, ly = (float)c.ljs.pos.y - c.ljs.center.y;
+        float rx = ((float)c.rjs.pos.x - c.rjs.center.x) * 2, ry = ((float)c.rjs.pos.y - c.rjs.center.y) * 2;  // half as fine
+        StickAim::clamp(lx, ly);
+        StickAim::clamp(rx, ry);
+        stick[i].feed(p, lx, ly, held || rx * rx + ry * ry > 0.0036f, sh.proj.wide);
     }
 }
 

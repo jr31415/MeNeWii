@@ -35,7 +35,7 @@ void MainScreen::carry_aim(int id, float pitch) const {        // a sound from w
 bool MainScreen::pick_up() {
     for (int i = 0; i < kPads; i++) {
         const Pointer& p = s_.ptr[i];
-        if (!p.on || !(p.held & kB) || !(p.down & kA)) continue;
+        if (!p.on || !(p.held & ~p.classic & kB) || !(p.down & ~p.classic & kA)) continue;
         for (int t : under(p)) {
             if (t >= kPerPage) continue;
             const int slot = page * kPerPage + t;
@@ -117,7 +117,7 @@ void MainScreen::carry_step() {
         carry_.arrow[t - kArwL] = now[t] ? 0 : -1;
     }
 
-    if (!(p.held & kA) || !(p.held & kB)) carry_.let_go = true;
+    if ((p.held & ~p.classic & (kA | kB)) != (kA | kB)) carry_.let_go = true;
     if (turning_) return;                             // let go during a turn, it comes down after it
     if (carry_.let_go) { set_down(target); return; }
     for (int side = 0; side < 2; side++) {

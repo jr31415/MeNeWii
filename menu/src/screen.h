@@ -15,6 +15,7 @@ struct Pointer {                                      // one Wii Remote, or the 
     bool connected = false;                           // a remote is there, aimed or not
     int battery = 0;                                  // of it: bars of four
     u32 held = 0, down = 0, up = 0;
+    u32 classic = 0;                                  // of held, what only a Classic Controller holds: it takes hold of nothing
     // What the remote's camera sees: up to four lights, as parts of its view from the left and from the
     // top, as someone behind the remote would see it.
     int lights = 0;

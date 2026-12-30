@@ -34,4 +34,45 @@ private:
     float x_ = 0, y_ = 0;
 };
 
+// What a Classic Controller does in the menu, as the menu's own program has it (read from it): its
+// buttons stand for the remote's, and while the remote is not aimed at the screen its left stick moves a
+// pointer of its own, from the middle, for as long as the controller has been touched in the last three
+// seconds.
+class StickAim {
+public:
+    // A stick in steps of the left one from its middle, to -1..1: the menu takes nothing under 60 of its
+    // library's 1024 steps and all of 308 and over (16 of those to one of the left stick's).
+    static void clamp(float& x, float& y) {
+        const float len = std::sqrt(x * x + y * y), lo = 60 / 16.0f, hi = 308 / 16.0f;
+        const float k = len <= lo ? 0 : len >= hi ? 1 / len : (len - lo) / (hi - lo) / len;
+        x *= k;
+        y *= k;
+    }
+
+    // p: as the remote left it this frame. x, y: the left stick after clamp(), y up. touched: a button of
+    // the controller is held, or its right stick is tilted.
+    void feed(Pointer& p, float x, float y, bool touched, bool wide) {
+        if (p.on) { reset(); return; }                // the remote's own aim comes first
+        const bool tilted = x * x + y * y > 0.0036f;
+        if (tilted) {
+            x_ = std::max(-1.8f, std::min(x_ + x * 0.05f, 1.8f));
+            y_ = std::max(-1.2f, std::min(y_ - y * 0.05f, 1.2f));
+        }
+        if (tilted || touched) left_ = 180;
+        if (--left_ < 0) left_ = 0;
+        if (!left_) return;
+        const float scale = 273.6f * (wide ? 1.15f : 1), half = wide ? 416 : 304;
+        const float lx = std::max(-half - 100, std::min(x_ * scale, half + 100)), ly = std::max(-328.0f, std::min(y_ * scale, 328.0f));
+        p.on = true;
+        p.x = gfx::kW / 2 + lx * gfx::kW / (2 * half);
+        p.y = gfx::kH / 2 + ly;
+        p.roll = 15;                                  // the hand leans, as it is shown without a remote's tilt
+    }
+    void reset() { x_ = y_ = 0.01f; left_ = 0; }
+
+private:
+    float x_ = 0.01f, y_ = 0.01f;
+    int left_ = 0;                                    // frames the pointer stays
+};
+
 }  // namespace mnw
