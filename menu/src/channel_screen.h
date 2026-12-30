@@ -77,7 +77,7 @@ private:
     const Anim *grey_, *usable_;                      // "Start" with nothing to start, and as it was
     enum { kOff, kOpening, kShown, kClosing, kAsking, kStarting, kSettings } state_ = kOff;
     std::unique_ptr<GameSettings> settings_;
-    Tex small_[3];                                    // the screen made small, for its blur
+    Tex small_[2];                                    // the screen at half size, for its blur
     int blurred_ = 0;                                 // ... and which of them has it
     Tex gear_;
     bool gear_over_ = false, riivolution_ = false;

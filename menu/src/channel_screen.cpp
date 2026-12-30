@@ -295,13 +295,10 @@ void ChannelScreen::open_settings() {
     main_.show_arrows(false, false);
 }
 
-// The channel's screen into a picture, and that smaller and smaller, then smeared: the blur behind the panel.
+// The channel's screen into a picture, and that at half the size, then smeared: the blur behind the panel.
 void ChannelScreen::blur() {
-    if (!small_[0]) {
-        small_[0] = gfx::tex_target(gfx::kW / 2, gfx::kH / 2);
-        small_[1] = gfx::tex_target(160, 116);
-        small_[2] = gfx::tex_target(160, 116);
-    }
+    if (!small_[0])
+        for (Tex& t : small_) t = gfx::tex_target(gfx::kW / 2, gfx::kH / 2);
     gfx::target_begin(gfx::kW, gfx::kH, 0xFF);
     screen();
     draw_settings();
@@ -312,11 +309,10 @@ void ChannelScreen::blur() {
         gfx::target_end(to);
     };
     shrink(*picture_, *small_[0]);
-    shrink(*small_[0], *small_[1]);
     // Each pass the average of four copies of the picture, a little apart.
-    int from = 1;
-    for (const float apart : {1.0f, 2.0f, 1.0f}) {
-        const int to = 3 - from;
+    int from = 0;
+    for (const float apart : {1.0f, 0.5f}) {
+        const int to = 1 - from;
         gfx::target_begin(small_[to]->w, small_[to]->h, 0xFF);
         for (int i = 0; i < 4; i++) {
             const float dx = (i & 1 ? apart : -apart) / small_[from]->w, dy = (i & 2 ? apart : -apart) / small_[from]->h;
