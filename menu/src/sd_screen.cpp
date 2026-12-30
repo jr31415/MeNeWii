@@ -180,23 +180,19 @@ void SdScreen::take_job() {
 }
 
 // --- the welcome ------------------------------------------------------------------------
-std::string SdScreen::welcome_path() { return "/title/00000001/00000002/data/iplsave.bin"; }
-
-// The menu's own file says whether the welcome is still to be shown; it ends with an MD5 of the rest.
+// Whether the welcome is still to be shown: the menu's own record says once it has been here, and
+// until then the Wii Menu's file does.
 bool SdScreen::welcome_due() {
-    if (welcomed_) return false;
+    if (welcomed_ || s_.library.welcomed()) return false;
     Bytes b;
-    if (s_.nand.read(welcome_path(), b) && b.size() == 0x4C0 && View(b).tag(0, "RIPL")) return b[0x31F] != 0;
+    if (s_.nand.read(kMenuRecord, b) && b.size() == 0x4C0 && View(b).tag(0, "RIPL")) return b[0x31F] != 0;
     return true;
 }
 
 void SdScreen::welcome_done() {
     welcomed_ = true;
-    Bytes b;
-    if (!s_.nand.read(welcome_path(), b) || b.size() != 0x4C0 || !View(b).tag(0, "RIPL") || !b[0x31F]) return;
-    b[0x31F] = 0;
-    md5(b.data(), 0x4B0, &b[0x4B0]);
-    if (s_.save_file) s_.save_file(welcome_path(), b);
+    s_.library.welcome();
+    s_.library.save_soon(s_);
 }
 
 void SdScreen::page_dialog(int to) {

@@ -16,6 +16,8 @@ struct Channel {
     struct Part { u32 off = 0, len = 0; } icon, banner, sound;
     std::array<u8, 16> ratings{};                     // the age ratings, one for each board
     bool temporary = false;                           // the SD Card Menu's copy (temporary_title)
+    std::string key;                                  // what the menu's record knows it by (title_key)
+    bool startable = true;
 };
 
 // The names and the places of the parts, from the start of a channel's file or of a disc's opening.bnr.
@@ -46,16 +48,16 @@ bool data_only_title(u64 id);
 std::vector<u64> list_user_channels(Nand& n);
 bool load_channel(Nand& n, u64 id, int language, Channel& c);
 u32 channel_blocks(Nand& n, u64 id);
+// A channel's key in the menu's record, the Disc Channel's, and whether a title's program is all there.
+std::string title_key(u64 id);
+extern const char* const kDiscKey;
+bool title_installed(Nand& n, u64 id);
 // What the menu shows in each of its places: an index into `c`, or one of these.
 constexpr int kNoChannel = -1, kDiscDrive = -2;
-// As the Wii Menu arranges them: the disc drive and each channel where the menu last had them;
-// channels it has not seen yet take the first free places.
-std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places);
-// Writes into that record of the menu's what is now in each place: a channel's title ID, or one of these. A place
-// keeps what the record had for it; one that is empty also keeps the line of a title that is not shown.
-constexpr u64 kPlaceEmpty = 0, kPlaceDisc = 1;
-extern const char* const kMenuRecord;              // its path
-bool record_places(Bytes& record, const std::vector<u64>& places);                        // false: not such a file
+// As the Wii Menu arranges them: the disc drive and each channel where `wanted` has its key; channels
+// it has not seen yet take the first free places.
+std::vector<int> arrange(const std::vector<std::string>& wanted, const std::vector<Channel>& c, int places);
+extern const char* const kMenuRecord;              // the Wii Menu's record of its places, which is only read
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p);                        // unwrapped: an archive, or audio
 Bytes load_shared_file(Nand& n, const std::string& name);                                 // one the Wii Menu shares with channels; empty if not found

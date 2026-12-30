@@ -19,6 +19,7 @@
 #include "gc_cards.h"
 #include "save_store.h"
 #include "title_export.h"
+#include "title_import.h"
 #include "menu_words.h"
 #include "disc.h"
 #include "gfx_gx.h"
@@ -507,6 +508,8 @@ Chosen run() {
     sh.save_store = &saves;
     static WiiTitleExport titles_out;
     sh.title_export = &titles_out;
+    static WiiTitleImport titles_in;
+    sh.title_import = &titles_in;
     static WiiGcCards memcards;
     sh.gc_cards = &memcards;
     // Everything else is loaded while the health and safety notice is up.

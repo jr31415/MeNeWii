@@ -31,6 +31,8 @@ public:
     static std::vector<CardChannel> list(Nand& card, Nand& console, const CardDecrypt& decrypt, int language);
     // The channels of the card by place; null where a place is empty. Names only: see icon().
     static std::vector<std::shared_ptr<Channel>> read(Nand& card, Nand& console, const CardDecrypt& decrypt, int language);
+    // A channel file's header, decrypted and found whole. False: there is none such.
+    static bool header(Nand& card, Nand& console, const CardDecrypt& decrypt, u64 id, Bytes& head);
     // Reads a channel's icon off the card into it, to be taken out with load_part. False: damaged.
     static bool icon(Nand& card, Nand& console, const CardDecrypt& decrypt, Channel& c);
 };

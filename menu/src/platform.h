@@ -57,6 +57,17 @@ struct TitleExport {
     virtual void end() = 0;
 };
 
+// Installing a title from the form a card has it in, through IOS. Nothing of it is kept unless commit().
+struct TitleImport {
+    virtual ~TitleImport() {}
+    virtual bool begin(const Bytes& tmd) = 0;         // its description, which IOS checks the signature of
+    virtual bool open(std::uint64_t title, u32 content) = 0;
+    virtual bool write(const u8* data, size_t len) = 0;       // of the open content, encrypted: 16 KB at most
+    virtual bool close() = 0;                         // false: not what the description says it is
+    virtual bool commit() = 0;
+    virtual void end() = 0;
+};
+
 // Writing to the SD card, one file at a time, while the card stays as open_card() took it up.
 struct CardStore {
     virtual ~CardStore() {}

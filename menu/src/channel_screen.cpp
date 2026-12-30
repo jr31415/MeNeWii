@@ -55,6 +55,7 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     }
     Shared* s = &s_;
     const Channel c = *what.ch;
+    p->dead = !c.startable;
     p->id = c.id;
     p->ratings = c.ratings;
     // Universal time, since 2000, for what the Forecast and News Channels have downloaded; failing

@@ -11,13 +11,9 @@ namespace {
 constexpr float kDimAfterMs = 5 * 60 * 1000;
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
-    // As the Wii Menu does, a remembered copy of a channel from an SD card that is gone is forgotten.
-    if (const u64 temporary = temporary_title(s.nand)) {
-        const std::vector<u64> there = list_user_channels(s.nand);
-        if (s.save_settings && std::find(there.begin(), there.end(), temporary) == there.end()) s.save_settings({{"IPL.TID", Bytes(8, 0)}});
-    }
-    const std::vector<Channel> all = find_channels(s.nand, s.set.language);
-    const std::vector<int> at = arrange(s.nand, all, kSlots);
+    s.library.load(s);
+    const std::vector<Channel> all = s.library.channels(s);
+    const std::vector<int> at = arrange(s.library.places(s.nand, kSlots), all, kSlots);
     for (int k = 0; k < kSlots; k++) {
         if (at[k] == kDiscDrive) {
             v[k].kind = Slot::kDisc;                  // the main screen draws this one itself
@@ -81,6 +77,19 @@ void Menu::load() {
     loaded_ = true;
 }
 
+// The places filled again, the empty ones' pictures going on as they were.
+void Menu::refill() {
+    std::vector<Slot> fresh = load_slots(s_);
+    for (int k = 0; k < kSlots; k++) {
+        fresh[k].noise = slots[k].noise;
+        if (fresh[k].icon && fresh[k].kind == Slot::kChannel) fresh[k].icon->shuffle();
+    }
+    slots = std::move(fresh);
+    disc_ = DiscInfo::kEmpty;                         // what is in the drive is read again
+    disc_id_.clear();
+    read_.reset();
+}
+
 // Everything with words in it anew, also the channels' names and pictures. The menu stays where it
 // is: the same page of channels, the clock as it was.
 void Menu::reword() {
@@ -90,18 +99,10 @@ void Menu::reword() {
     home_->forget();
     sd_->forget();
     board_->forget();
-    std::vector<Slot> fresh = load_slots(s_);
-    for (int k = 0; k < kSlots; k++) {
-        fresh[k].noise = slots[k].noise;
-        if (fresh[k].icon && fresh[k].kind == Slot::kChannel) fresh[k].icon->shuffle();
-    }
-    slots = std::move(fresh);
+    refill();
     main->reword();
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
-    disc_ = DiscInfo::kEmpty;                         // what is in the drive is read again, for its name
-    disc_id_.clear();
-    read_.reset();
 }
 
 // Some of the screens' parts are made for one shape of TV: those screens are built anew, on the
@@ -259,9 +260,16 @@ void Menu::step() {
         main->messages(board_->count_today());
         counted_day_ = s_.clock.day;
     }
+    const bool clear = !fade_.busy() && !switching_;
+    // A card put in after the start brings the menu's record with it.
+    if (s_.card && !had_card_ && !s_.library.loaded()) late_card_ = true;
+    had_card_ = s_.card;
+    if (late_card_ && clear && screen_ == kGrid && !channel->active() && !main->carrying()) {
+        late_card_ = false;
+        refill();
+    }
     watch_disc();
     main->sd_inserted = s_.card;
-    const bool clear = !fade_.busy() && !switching_;
     fade_.step();
     if (switching_ && !fade_.busy() && !fade_.at) {
         // What comes next is loaded in the dark, once the dark is on the screen: the console takes

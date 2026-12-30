@@ -27,7 +27,6 @@ private:
     void look();                                      // at the card, and puts up what there is to say
     void page_dialog(int to);                         // the welcome's or the help's page
     void tile(int page, int i, const Mtx& m, float alpha);
-    static std::string welcome_path();
     // Work on the card goes on beside the picture: first the names and places, then icons by page.
     struct Job {
         std::atomic<bool> done{false};

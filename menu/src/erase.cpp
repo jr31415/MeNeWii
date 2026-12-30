@@ -1,6 +1,9 @@
 #include "erase.h"
 
+#include "sysconf.h"
 #include "titles.h"
+
+#include <algorithm>
 
 namespace mnw {
 
@@ -127,9 +130,18 @@ bool erase_channel(Shared& s, u64 id) {
     if (!delete_meta(s, id) || !delete_contents(s, id)) return false;
     if ((((u32)id & 0xFFFFFF00) == kRemote || empty_title(s, id)) && !delete_title(s, id)) return false;
     delete_downloads(s, (u32)id);
-    // The SD Card Menu's copy is then forgotten too.
-    if (id == temporary_title(s.nand) && s.save_settings) s.save_settings({{"IPL.TID", Bytes(8, 0)}});
+    count_channels(s, -1);
     return true;
+}
+
+void count_channels(Shared& s, int delta) {
+    constexpr int kMost = 48;
+    const Sysconf settings(s.nand);
+    const View v = settings.bytes("IPL.INC");
+    if (v.n != 4 || !s.save_settings) return;
+    const int n = std::max(0, std::min(kMost, (int)v.r32(0) + delta));
+    const auto word = [](int x) { return Bytes{0, 0, (u8)(x >> 8), (u8)x}; };
+    s.save_settings({{"IPL.INC", word(n)}, {"IPL.FRC", word(kMost - n)}});
 }
 
 }  // namespace mnw

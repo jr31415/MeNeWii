@@ -43,6 +43,7 @@ public:
     int page = 0, chosen = 0;                         // chosen: slot number for kOpen
     Mtx tile_at(int slot) const;                      // where a slot is on the current page
     bool holds(int pad) const { return carry_.state == Carry::kHeld && carry_.pad == pad; }    // a channel: its hand is closed
+    bool carrying() const { return carry_.state != Carry::kIdle; }
     void put_back();                                  // a channel held or just let go: all as at rest, at once
     bool sd_inserted = false;
     // How many messages the board has for today: the envelope button shows the number, which pulses.

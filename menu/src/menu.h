@@ -40,6 +40,7 @@ private:
     };
     void watch_disc();
     void reword();                                    // the settings left the console in another language
+    void refill();                                    // the channels' places, anew
     void reshape();                                   // ... or changed the TV's shape
     void watch_idle();
     void home_step();                                 // the HOME Menu is up: all else stands still
@@ -59,6 +60,7 @@ private:
     std::unique_ptr<Cursors> cursors_;
     std::unique_ptr<HomeMenu> home_;
     bool restarting_ = false;
+    bool had_card_ = false, late_card_ = false;       // an SD card was seen; its record is yet to be taken up
     float mail_ms_ = 60000;                           // since the inbox was last looked at
     bool arrived_ = false;                            // mail came in that the board has not been opened since
     float arrival_ms_ = 0;                            // since the envelope last pulsed for it

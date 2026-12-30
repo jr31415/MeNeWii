@@ -25,7 +25,7 @@ bool sums_right(Bytes block, size_t at, const CardValues& v) {
     return !std::memcmp(kept, sum, 16);
 }
 
-bool header(Nand& card, const CardDecrypt& decrypt, const std::string& code, const CardValues& v, Bytes& head) {
+bool read_header(Nand& card, const CardDecrypt& decrypt, const std::string& code, const CardValues& v, Bytes& head) {
     if (!card.read(content_file(code), head, 0, kHead) || head.size() != kHead || !decrypt(v.start, head)) return false;
     return sums_right(head, 0x0C, v) && View(head).r32(4) == code_of(code);
 }
@@ -49,7 +49,7 @@ std::vector<CardChannel> SdChannels::list(Nand& card, Nand& console, const CardD
         c.channel.id = 0x0001000100000000ull | code_of(code);
         c.channel.code = code;
         Bytes head;
-        c.broken = !values || !header(card, decrypt, code, *values, head) || !banner_names(View(head), 0x80, language, c.channel);
+        c.broken = !values || !read_header(card, decrypt, code, *values, head) || !banner_names(View(head), 0x80, language, c.channel);
         if (!c.broken) c.channel.id = View(head).r64(0);
         out.push_back(std::move(c));
     }
@@ -63,7 +63,7 @@ std::vector<std::shared_ptr<Channel>> SdChannels::read(Nand& card, Nand& console
         for (const std::string& code : card.list(kRoot)) {
             if (code.size() != 4 || (!values && !(values = card_values(console)))) continue;
             Bytes head;
-            if (!header(card, decrypt, code, *values, head)) continue;
+            if (!read_header(card, decrypt, code, *values, head)) continue;
             std::shared_ptr<Channel> c = std::make_shared<Channel>();
             c->id = View(head).r64(0);
             c->code = code;
@@ -94,11 +94,20 @@ std::vector<std::shared_ptr<Channel>> SdChannels::read(Nand& card, Nand& console
     return places;
 }
 
+bool SdChannels::header(Nand& card, Nand& console, const CardDecrypt& decrypt, u64 id, Bytes& head) {
+    const u32 low = (u32)id;
+    const std::string code = fmt("%c%c%c%c", low >> 24, (low >> 16) & 255, (low >> 8) & 255, low & 255);
+    try {
+        const CardValues* values = card_values(console);
+        return values && read_header(card, decrypt, code, *values, head);
+    } catch (const Error&) { return false; }
+}
+
 bool SdChannels::icon(Nand& card, Nand& console, const CardDecrypt& decrypt, Channel& c) {
     try {
         Bytes head;
         const CardValues* values = card_values(console);
-        if (!values || !header(card, decrypt, c.code, *values, head)) return false;
+        if (!values || !read_header(card, decrypt, c.code, *values, head)) return false;
         const u32 size = View(head).r32(8), rounded = (size + 63) & ~63u;
         if (!size || size > kIconMost) return false;
         Bytes data;

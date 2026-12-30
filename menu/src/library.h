@@ -1,0 +1,51 @@
+// The menu's own record of its channels, kept on the SD card in /menewii/menu.txt: where each one is
+// on the grid, which have been erased from the menu, and whether the SD Card Menu's welcome has been
+// seen. Arranging and erasing change only this: the console's memory, and the Wii Menu's own record
+// there, are only read. Without a card, what is changed lasts until the menu is left.
+#pragma once
+#include <set>
+
+#include "titles.h"
+
+namespace mnw {
+
+struct Shared;
+
+// Channels that are not installed on the console: where disc backups and added channels are to come
+// in. Each has a key that begins with a name of the source's own ("wad:...") and is the same from one
+// start to the next, carries its file's bytes in `data`, and is not startable unless something can
+// start it.
+struct ChannelSource {
+    virtual ~ChannelSource() {}
+    virtual std::vector<Channel> channels(Nand& console, int language) = 0;
+};
+
+class Library {
+public:
+    std::vector<std::shared_ptr<ChannelSource>> sources;
+
+    void load(Shared& s);                             // reads the record, once there is a card to read it from
+    bool loaded() const { return loaded_; }
+    // Everything with a place on the menu: the installed channels and the sources', less those erased.
+    std::vector<Channel> channels(Shared& s);
+    // The key each place of the grid was last given: the record's, and until something is arranged,
+    // the Wii Menu's.
+    std::vector<std::string> places(Nand& console, int count) const;
+    void arranged(Nand& console, const std::vector<std::string>& now);     // the grid as it is after a move
+    bool erased(u64 id) const { return erased_.count(title_key(id)) != 0; }
+    void erase(u64 id) { erased_.insert(title_key(id)); }     // off the menu
+    void restore(u64 id) { erased_.erase(title_key(id)); }    // back on it
+    bool welcomed() const { return welcomed_; }
+    void welcome() { welcomed_ = true; }
+    bool save(Shared& s) const;                       // false: there is a card and it could not be written
+    void save_soon(Shared& s) const;                  // ... beside the picture
+
+private:
+    std::string text() const;
+    bool parse(const Bytes& file);
+    std::vector<std::string> places_;                 // empty: nothing has been arranged
+    std::set<std::string> erased_;
+    bool welcomed_ = false, loaded_ = false;
+};
+
+}  // namespace mnw

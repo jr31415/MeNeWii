@@ -147,17 +147,17 @@ void MainScreen::set_down(int target) {
     carry_aim(s_.play(set ? "WIPL_SE_CH_SET" : "WIPL_SE_CH_NOT_MOVE"));
 }
 
-// The two places trade what they hold, and the menu's record of the places is written at once.
+// The two places trade what they hold, and the menu's own record of the places is written at once.
 void MainScreen::move_channel(int from, int to) {
     std::swap(slots_[from], slots_[to]);
     std::swap(slots_[from].noise, slots_[to].noise);  // the picture of an empty place belongs to the place
-    std::vector<u64> places(kSlots, kPlaceEmpty);
+    std::vector<std::string> now(kSlots);
     for (int k = 0; k < kSlots; k++) {
-        if (slots_[k].kind == Slot::kDisc) places[k] = kPlaceDisc;
-        else if (slots_[k].kind == Slot::kChannel) places[k] = slots_[k].ch->id;
+        if (slots_[k].kind == Slot::kDisc) now[k] = kDiscKey;
+        else if (slots_[k].kind == Slot::kChannel) now[k] = slots_[k].ch->key;
     }
-    Bytes b;
-    if (s_.nand.read(kMenuRecord, b) && record_places(b, places) && s_.save_file) s_.save_file(kMenuRecord, b);
+    s_.library.arranged(s_.nand, now);
+    s_.library.save_soon(s_);
 }
 
 void MainScreen::put_back() {

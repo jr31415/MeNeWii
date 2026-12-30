@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "card_install.h"
 #include "erase.h"
 #include "gc_save.h"
 #include "save_card.h"
@@ -26,10 +27,24 @@ constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 
               kMsgGcNoCardToCopy = 218, kMsgGcDeviceToCopy = 220, kMsgGcCantCopy = 217, kMsgGcExistsToCopy = 225, kMsgGcNoRoomToCopy = 226,
               kMsgGcEmpty = 230, kMsgGcDevice = 232, kMsgGcCard = 234, kMsgGcMoveAsk = 243, kMsgGcCopyAsk = 244,
               kMsgGcCopying = 249, kMsgGcMoving = 250, kMsgSlotA = 319, kMsgSlotB = 320,
-              kMsgSdMenuData = 303;
+              kMsgSdMenuData = 303,
+              // A card's channel that cannot go to the console.
+              kMsgNoRoomForChannel = 294, kMsgCantCopyHere = 300, kMsgCantMoveHere = 304, kMsgCopyNewer = 312, kMsgMoveNewer = 313;
 constexpr float kWordsAt = 20;                        // the frame of the changing over at which the new words go in
 constexpr int kZoom = 12;                             // frames the window takes to reach the middle
 constexpr float kEdge = 244;                          // name tags stay this side of the picture's edges
+
+// Why a card's channel is not put on the console; 0: it can be.
+u32 card_note(CardInstall r, bool moving) {
+    switch (r) {
+    case CardInstall::kOk: case CardInstall::kShown: return 0;
+    case CardInstall::kExists: return kMsgOnWii;
+    case CardInstall::kNoRoom: return kMsgNoRoomForChannel;
+    case CardInstall::kNewer: return moving ? kMsgMoveNewer : kMsgCopyNewer;
+    case CardInstall::kCantHere: return moving ? kMsgCantMoveHere : kMsgCantCopyHere;
+    default: return moving ? kMsgMoveFailed : kMsgCopyFailed;
+    }
+}
 
 // An animation is over in the frame that shows its last picture: what follows it starts in the next.
 bool finished(const Play& p) { return !p.on || p.at == p.to; }
@@ -210,6 +225,7 @@ void DataScreen::read() {
                 if (s->gc_cards) s->gc_cards->close();
             } else if (!card && channels) {
                 std::vector<u64> ids = list_user_channels(s->nand);
+                ids.erase(std::remove_if(ids.begin(), ids.end(), [s](u64 id) { return s->library.erased(id); }), ids.end());
                 const u64 temporary = temporary_title(s->nand);       // listed first
                 const auto at = std::find(ids.begin(), ids.end(), temporary);
                 if (at != ids.end()) std::rotate(ids.begin(), at, at + 1);
@@ -333,7 +349,11 @@ void DataScreen::press(Act act) {
             } else if (no_copy) check->note = moving ? kMsgCantMove : kMsgCantCopy;
             else if (from_card) {
                 if (!present) check->note = kMsgNoCard;
-                else if (may_restore_save(*s, id) == CardRestore::kExists) check->note = kMsgOnWii;
+                else if (channel) {
+                    Nand* card = s->open_card ? s->open_card() : nullptr;
+                    if (!card) check->note = kMsgCardBad;
+                    else check->note = card_note(may_install_channel(*s, *card, id), moving);
+                } else if (may_restore_save(*s, id) == CardRestore::kExists) check->note = kMsgOnWii;
             }
             else if (moving && no_move) check->note = kMsgPartOnly;
             else if (!present) check->note = kMsgNoCard;
@@ -383,14 +403,26 @@ void DataScreen::start_work() {
     }
     say(act == kActErase ? (from_card ? kMsgErasingCard : kMsgErasing)
         : act == kActMove ? (from_card ? kMsgMovingToWii : kMsgMoving) : from_card ? kMsgToWii : kMsgCopying);
-    if (channel && !from_card && act != kActCopy) s_.channels_changed = true;
+    if (channel && (from_card ? act != kActErase : act != kActCopy)) s_.channels_changed = true;
     s_.background([s, work, id, channel, act, from_card] {
         const bool moving = act == kActMove;
         try {
-            if (act == kActErase) {
-                work->ok = from_card ? s->card_store->remove(channel ? card_channel_path(id) : card_save_path(id))
-                           : channel ? erase_channel(*s, id) : erase_save(*s, id);
+            if (act == kActErase && channel && !from_card) {
+                // Off the menu only: the channel stays installed.
+                s->library.erase(id);
+                work->ok = s->library.save(*s);
+                if (!work->ok) s->library.restore(id);
                 work->note = work->ok ? kMsgErased : kMsgEraseFailed;
+            } else if (act == kActErase) {
+                work->ok = from_card ? s->card_store->remove(channel ? card_channel_path(id) : card_save_path(id)) : erase_save(*s, id);
+                work->note = work->ok ? kMsgErased : kMsgEraseFailed;
+            } else if (from_card && channel) {
+                Nand* card = s->open_card ? s->open_card() : nullptr;
+                const CardInstall r = card ? install_channel_from_card(*s, *card, id) : CardInstall::kFailed;
+                // The card's copy goes only when what it holds is on the console.
+                work->ok = r == CardInstall::kShown || (r == CardInstall::kOk && (!moving || s->card_store->remove(card_channel_path(id))));
+                work->note = work->ok ? (moving ? kMsgMoved : kMsgCopied) : card_note(r, moving);
+                if (!work->ok && !work->note) work->note = moving ? kMsgMoveFailed : kMsgCopyFailed;
             } else if (!from_card) {
                 // A move is a copy, and then, only if all of it is on the card, an erase.
                 work->ok = (channel ? copy_channel_to_card(*s, id) : copy_save_to_card(*s, id)) == CardCopy::kOk;
@@ -720,8 +752,8 @@ void DataScreen::step_window(bool input) {
         if (input && s_.pressed(kA, under)) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
-            // A channel cannot be brought back from a card: that would install it.
-            if (k == kActErase || kind_ != kChannels || tab_ == kWiiTab) { press((Act)k); break; }
+            press((Act)k);
+            break;
         }
     }
 }

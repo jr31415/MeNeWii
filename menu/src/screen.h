@@ -1,6 +1,7 @@
 // What the menu's screens share: the console, the menu's files, the picture's proportions and
 // the pointers. Times are frames, as in the console's own animations.
 #pragma once
+#include "library.h"
 #include "words.h"
 #include "sd_channels.h"
 #include "files.h"
@@ -93,6 +94,7 @@ struct Shared {
     std::function<bool(const u8 hash[20], const u8 signature[60], const Bytes& certificates)> verify{};
     SaveStore* save_store = nullptr;
     TitleExport* title_export = nullptr;
+    TitleImport* title_import = nullptr;
     // The GameCube's Memory Cards, and whether there is something in each slot, kept up to date like
     // the SD card. Null where there are no slots.
     GcCards* gc_cards = nullptr;
@@ -112,7 +114,8 @@ struct Shared {
     // Removes a title, or only its program files, through the console's title manager. False, or
     // empty: the files are removed one by one instead.
     std::function<bool(std::uint64_t title, bool contents_only)> es_delete{};
-    bool channels_changed = false;                    // one was erased: the menu's grid is to be made anew
+    bool channels_changed = false;                    // one came or went: the menu's grid is to be made anew
+    Library library{};                                // the menu's own record of its channels
     bool no_home = false;                             // the HOME Menu stays shut while files are being changed
     // Writes part of one of the console's files; its size stays.
     std::function<bool(const std::string& path, u32 off, const Bytes& data)> patch_file{};

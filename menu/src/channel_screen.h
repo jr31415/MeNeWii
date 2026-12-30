@@ -34,11 +34,12 @@ private:
         std::shared_ptr<Picture> banner;              // null: none, or it could not be read
         std::shared_ptr<Wave> sound;
         int disc = -1;                                // -1: a channel; else what the drive holds (DiscInfo::State)
+        bool dead = false;                            // a channel nothing can start
         u64 id = 0;                                   // the channel's title, and its ratings or the disc's
         std::array<u8, 16> ratings{};
         std::atomic<bool> done{false};
         bool own() const { return disc >= 0 && disc != DiscInfo::kWii; }            // the menu's own screen and tune
-        bool greyed() const { return own() && disc != DiscInfo::kGameCube; }        // there is nothing to start
+        bool greyed() const { return dead || (own() && disc != DiscInfo::kGameCube); }        // there is nothing to start
         DiscInfo::State state() const { return (DiscInfo::State)disc; }
     };
     struct Button { const char* hit; const Anim *on, *off, *select; Play focus, press; bool over; };
