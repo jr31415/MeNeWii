@@ -65,7 +65,22 @@ std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
     try { icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
     catch (const std::exception&) {}                  // the channel stays usable without its picture
     if (icon) fit_language(*icon, c, s.set.language);
-    if (Picture* p = icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
+    // Which of its parts a scripted icon shows with nothing from the internet is its program's business,
+    // which is not run: these are what the console was seen to show.
+    const std::string kind = c.code.substr(0, 3);
+    if (icon && kind == "HAJ") {                      // Everybody Votes: no question, so no bar for one
+        if (Pane* q = icon->layout.pane("N_message_00")) q->show(false);
+    } else if (icon && kind == "HAT") {               // the Nintendo Channel: its name, standing still
+        icon->clips.clear();
+    } else if (icon && kind == "HAP" && icon->scripted && icon->clips.size() > 2) {      // Check Mii Out: its figures, the last part
+        const Picture::Clip still = icon->clips.back(), figures = icon->clips[icon->clips.size() - 2];
+        icon->clips = {still, figures};               // the one frame of "_start" first: the figures move from there
+        icon->clips[1].at = -22;
+        // What the other parts hold is for what was downloaded: unfilled, it must not show.
+        for (const auto& g : icon->layout.groups())
+            if (g.first.compare(0, 3, "Rso") == 0 && g.first != "Rso4")
+                for (const std::string& pane : g.second) if (Pane* q = icon->layout.pane(pane)) q->show(false);
+    } else if (Picture* p = icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
         bool intro = ends_with(p->layout.anim_files().back(), "_start");
         p->clips = {intro ? p->clips.back() : p->clips.front()};
         p->clips[0].at = intro ? 1 : -22;         // they get going once the screen has appeared
