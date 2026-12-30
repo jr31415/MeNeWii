@@ -46,6 +46,7 @@ struct Use {
 
 struct Option {
     std::string id, name;
+    std::string file;                                 // the XML file that has it; the first, where several do
     std::vector<std::string> choices;                 // by name
     std::vector<std::vector<Use>> uses;               // what each turns on
     int chosen = 0;                                   // 0: disabled; else the choice, counted from 1

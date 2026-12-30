@@ -1,6 +1,6 @@
 // The settings of a disc's game, a window over its channel's blurred screen: a grid of the settings
 // there are, and behind "Launch with patches" the options of the Riivolution mods on the SD card, a
-// page to a mod. MeNeWii's own, made of the console's parts: the window, its buttons and its way of coming and
+// page to each XML file. MeNeWii's own, made of the console's parts: the window, its buttons and its way of coming and
 // going from layout/common/dlgwdw.ash, the page arrows from cmnbtn.ash.
 #pragma once
 #include "riivolution.h"
@@ -35,7 +35,10 @@ private:
     struct Arrow { bool over = false; Play focus, press; };
 
     void show(Page page);                             // makes the page's buttons
+    void gather();                                    // the pages, from what was read
     void fit();                                       // how the page's options are laid out
+    riiv::Option& option(int n);                      // the nth of the page
+    std::string label(int n);                         // ... and what it is called there
     void add(int id, float x, float y, float width, const std::string& label, float lettering = 1);
     Mtx place(const Button& b);                       // fits the layout's button to this one, and says where it goes
     Mtx arrow_place(int side);                        // 0 left, 1 right
@@ -63,7 +66,11 @@ private:
     riiv::Disc disc_;
     riiv::Mods mods_;
     bool read_ = false;                               // the card has been looked through
-    std::vector<std::pair<int, int>> pages_;          // each page of options: its section and first option
+    struct Sheet {                                    // a page of options
+        std::string file, name;                       // the XML file's, and what the page is headed
+        std::vector<std::pair<int, int>> options;     // each one's section, and place in it
+    };
+    std::vector<Sheet> pages_;
     bool crowded_ = false;                            // some page needs columns side by side: "Launch" moves down
     int count_ = 0, columns_ = 1, rows_ = 1;          // of the page on show
     float step_ = 0, small_ = 1;                      // from row to row, and how much its buttons shrink

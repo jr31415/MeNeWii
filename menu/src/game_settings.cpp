@@ -6,7 +6,7 @@ namespace {
 const char* const kWindow = "my_DialogWindow_a2";
 const char* const kButtons = "my_IplTop_e";
 constexpr float kOpacity = 0.93f;                     // of the window: what is behind shows through a little
-// A mod's options all go on its page, smaller and then in columns the more there are; past this many,
+// An XML file's options all go on its page, smaller and then in columns the more there are; past this many,
 // which no button could be pointed at, on a second one.
 constexpr int kMost = 18, kOneColumn = 4, kTwoColumns = 12;
 // Where each column's names begin and its toggles end, with one, two and three of them.
@@ -97,24 +97,15 @@ void GameSettings::show(Page page) {
             at_ = 0;
             mods_ = riiv::Mods();
             if (Volume* card = s_.open_volume ? s_.open_volume(0) : nullptr) mods_ = riiv::read(*card, disc_);
-            // A mod to a page.
-            pages_.clear();
-            crowded_ = false;
-            for (int i = 0; i < (int)mods_.sections.size(); i++) {
-                const int n = (int)mods_.sections[i].options.size();
-                for (int at = 0; at < n; at += kMost) pages_.push_back({i, at});
-                crowded_ = crowded_ || n > kOneColumn;
-            }
+            gather();
         }
         if (!pages_.empty()) {
             fit();
-            const riiv::Section& section = mods_.sections[pages_[at_].first];
-            const int from = pages_[at_].second;
             for (int n = 0; n < count_; n++) {
                 // Down the first column, then down the next.
                 const int column = n / rows_, row = n % rows_;
                 const float x = kEnds[columns_ - 1][column] - kToggle * 0.45f * small_;
-                add(kOption + from + n, x, kRowsTop - step_ * (row + 0.5f), kToggle, choice(section.options[from + n]));
+                add(kOption + n, x, kRowsTop - step_ * (row + 0.5f), kToggle, choice(option(n)));
                 buttons_.back().scale = small_;
             }
             // At the bottom right, over the rule; where the columns reach down there, beside "Back".
@@ -125,8 +116,52 @@ void GameSettings::show(Page page) {
     add(kBack, kBackX, kBackY, 236, "Back");
 }
 
+void GameSettings::gather() {
+    // A file's options to a page, in the order they were read, whatever sections it puts them in.
+    std::vector<Sheet> files;
+    for (int i = 0; i < (int)mods_.sections.size(); i++)
+        for (int k = 0; k < (int)mods_.sections[i].options.size(); k++) {
+            const std::string& file = mods_.sections[i].options[k].file;
+            auto of = std::find_if(files.begin(), files.end(), [&](const Sheet& s) { return s.file == file; });
+            if (of == files.end()) of = files.insert(files.end(), Sheet{file, "", {}});
+            of->options.push_back({i, k});
+        }
+    // Headed by the mod's section; by the file's name where it has several, or another has the same.
+    for (Sheet& s : files) {
+        const bool one = std::all_of(s.options.begin(), s.options.end(), [&](const std::pair<int, int>& o) { return o.first == s.options[0].first; });
+        if (one) s.name = mods_.sections[s.options[0].first].name;
+    }
+    std::vector<std::string> names;
+    for (const Sheet& s : files) names.push_back(s.name);
+    for (Sheet& s : files)
+        if (s.name.empty() || std::count(names.begin(), names.end(), s.name) > 1) s.name = s.file.substr(0, s.file.rfind('.'));
+    pages_.clear();
+    crowded_ = false;
+    for (const Sheet& s : files) {
+        for (size_t from = 0; from < s.options.size(); from += kMost)
+            pages_.push_back({s.file, s.name, std::vector<std::pair<int, int>>(s.options.begin() + from, s.options.begin() + std::min(s.options.size(), from + kMost))});
+        crowded_ = crowded_ || (int)s.options.size() > kOneColumn;
+    }
+}
+
+riiv::Option& GameSettings::option(int n) {
+    const std::pair<int, int>& at = pages_[at_].options[n];
+    return mods_.sections[at.first].options[at.second];
+}
+
+// Two sections of a file may name an option alike ("Enabled"): then the section tells them apart.
+std::string GameSettings::label(int n) {
+    const std::string& name = option(n).name;
+    for (int other = 0; other < count_; other++)
+        if (other != n && option(other).name == name) {
+            const riiv::Section& section = mods_.sections[pages_[at_].options[n].first];
+            return section.options.size() == 1 ? section.name : section.name + ": " + name;
+        }
+    return name;
+}
+
 void GameSettings::fit() {
-    count_ = std::min(kMost, (int)mods_.sections[pages_[at_].first].options.size() - pages_[at_].second);
+    count_ = (int)pages_[at_].options.size();
     columns_ = count_ <= kOneColumn ? 1 : count_ <= kTwoColumns ? 2 : 3;
     rows_ = (count_ + columns_ - 1) / columns_;
     step_ = std::min(kRowStep, kRowsHigh / rows_);
@@ -210,7 +245,7 @@ void GameSettings::chosen(int id) {
         t_ = 0;
         leaving_ = kLaunch;
     } else {
-        riiv::Option& o = mods_.sections[pages_[at_].first].options[id - kOption];
+        riiv::Option& o = option(id - kOption);
         o.chosen = (o.chosen + 1) % ((int)o.choices.size() + 1);
         for (Button& b : buttons_) if (b.id == id) b.label = choice(o);
     }
@@ -307,10 +342,8 @@ void GameSettings::draw() {
         if (pages_.empty())
             write(mods_.unread ? "The mods' XML files could not be read." : "There are no patches for this game\non the SD card.", 0, 46, 0.8f, 1);
         else {
-            const riiv::Section& section = mods_.sections[pages_[at_].first];
-            const int from = pages_[at_].second;
             if (trouble_.empty()) {
-                write(shortened(section.name, 24), kLeft, 122, 0.66f, 0);
+                write(shortened(pages_[at_].name, 40), kLeft, 122, 0.66f, 0);
                 write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 218, 122, 0.66f, 2);
             } else write(trouble_, 0, 122, 0.5f, 1);
             // Each name from its column's edge to its toggle, cut short where it does not fit.
@@ -319,7 +352,7 @@ void GameSettings::draw() {
                 const Button& b = buttons_[n];
                 const float x = kNames[columns_ - 1][n / rows_];
                 const float room = b.x - kToggle * 0.45f * b.scale - x - 4;
-                write(shortened(section.options[from + n].name, (size_t)std::max(5.0f, room / (12.5f * size))), x, b.y, size, 0);
+                write(shortened(label(n), (size_t)std::max(5.0f, room / (12.5f * size))), x, b.y, size, 0);
             }
         }
     }

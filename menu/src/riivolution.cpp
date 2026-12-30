@@ -157,6 +157,7 @@ std::vector<Section> sections_of(const Node& options, const std::string& file) {
             Option option;
             option.name = o.value("name");
             option.id = o.find("id") ? o.value("id") : section.id + option.name;
+            option.file = file;
             option.chosen = number(o.value("default"));
             Params of_option;
             params_of(o, of_option);
