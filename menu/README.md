@@ -53,7 +53,9 @@ So that the menu does not open every image at each start, each added channel's n
 
 A USB drive can be FAT32, NTFS or ext2, 3 or 4, with an MBR or GPT table or none (`src/disk_fs.h`, read only). The SD card stays FAT32, which the Homebrew Channel needs anyway. Not read: exFAT, and files NTFS has compressed or encrypted.
 
-**Disc backups** are started with a d2x cIOS already on the console, usually in slot 249 (MeNeWii installs none): it is told where the file lies and the game is loaded from there. The game saves to the console's memory, as from its disc. Without d2x, Start is greyed out. **Never yet tried on a console**, and there are none of the patches for particular games that USB loaders carry, so some may not run. **WAD channels show but cannot be started yet.**
+**Disc backups** are started with a d2x cIOS already on the console, usually in slot 249 (MeNeWii installs none): it is told where the file lies and the game is loaded from there. The game saves to the console's memory, as from its disc. Without d2x, Start is greyed out. **Never yet tried on a console**, and there are none of the patches for particular games that USB loaders carry, so some may not run.
+
+**WAD channels** start only if everything they need is their program: homebrew, and forwarders to an app on the card or drive. The program is read from the file and run under the IOS MeNeWii is running under; where the WAD has a small loader that would read it from an installed title, the program itself is taken. Nothing is installed, so d2x is not needed. Virtual Console, WiiWare and other channels with data of their own show, with Start greyed out: they would need an emulated NAND, which is not built. Tried in Dolphin with made-up WADs, not on a console.
 
 Reading the banners needs the console's common key, which is read from the console itself; no key is in this repository. On a Wii U the settings are not reached (the Wii button there goes to Data Management).
 

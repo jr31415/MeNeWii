@@ -23,4 +23,8 @@ struct Order {
     List list;
 };
 
+// Instead of an order: a program (.dol) to be run, which follows these words.
+constexpr u32 kProgram = 0x4D4E5744;                  // "MNWD"
+struct Program { u32 magic, size, spare[6]; };
+
 }  // namespace backup

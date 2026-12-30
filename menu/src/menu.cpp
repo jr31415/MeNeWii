@@ -421,7 +421,7 @@ void Menu::grid_step(bool input) {
             const Slot& what = slots[channel->slot()];
             leave = Leave::kTitle;
             title = channel->title();
-            if (what.ch && !what.ch->key.compare(0, 5, "game:"))
+            if (what.ch && (!what.ch->key.compare(0, 5, "game:") || !what.ch->key.compare(0, 4, "wad:")))
                 for (const Library::Added& a : s_.library.added())
                     if (a.key == what.ch->key) { leave = Leave::kBackup; backup = a; }
             note_start(what);

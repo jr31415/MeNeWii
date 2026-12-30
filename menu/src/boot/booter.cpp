@@ -115,6 +115,32 @@ void set_low_memory(u32 tv) {
     DCFlushRange((void*)0x80000000, 0x100);
 }
 
+// A program in place of a game: its parts are put where it says, under the IOS MeNeWii ran under (with
+// the same access to the hardware), and it is entered. The menu checked that the parts fit.
+[[noreturn]] void run_program(const u8* dol) {
+    struct Head { u32 from[18], to[18], len[18], bss, bss_len, entry; };
+    Head h;
+    std::memcpy(&h, dol, sizeof h);
+    SYS_ResetSystem(SYS_SHUTDOWN, 0, 0);
+    u32 level;
+    _CPU_ISR_Disable(level);
+    (void)level;
+    // What is to be noughts first: some of the program's own parts may lie within it.
+    if (h.bss >= 0x80003400 && h.bss < 0x81330000) {
+        const u32 n = h.bss_len < 0x81330000 - h.bss ? h.bss_len : 0x81330000 - h.bss;
+        std::memset((void*)h.bss, 0, n);
+        DCFlushRange((void*)h.bss, n);
+    }
+    for (int i = 0; i < 18; i++) {
+        if (!h.len[i]) continue;
+        std::memcpy((void*)h.to[i], dol + h.from[i], h.len[i]);
+        DCFlushRange((void*)h.to[i], h.len[i]);
+        ICInvalidateRange((void*)h.to[i], h.len[i]);
+    }
+    ((void (*)())h.entry)();
+    for (;;) {}
+}
+
 }  // namespace
 
 int main() {
@@ -122,6 +148,13 @@ int main() {
     backup::Order* left = (backup::Order*)backup::kAt;
     DCInvalidateRange(left, sizeof order);
     order.magic = 0;
+    if (left->magic == backup::kProgram) {
+        const backup::Program* program = (const backup::Program*)left;
+        DCInvalidateRange((void*)left, sizeof *program + program->size);
+        left->magic = 0;                              // so that it is run once
+        DCFlushRange(left, 32);
+        run_program((const u8*)(program + 1));
+    }
     if (left->magic == backup::kMagic && left->list.num <= backup::kMostRuns) {
         std::memcpy(&order, left, sizeof order);
         left->magic = 0;

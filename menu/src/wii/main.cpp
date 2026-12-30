@@ -5,6 +5,8 @@
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
+#include <ogc/usb.h>
+#include <ogc/usbstorage.h>
 #include <ogc/wiilaunch.h>
 #include <sdcard/wiisd_io.h>
 #include <unistd.h>
@@ -423,8 +425,9 @@ void read_clock(Clock& c, std::int64_t shift) {
 }
 
 // A Wii game is started by a program of its own that sits high in memory, out of the game's way.
-// order: what to start instead of the disc in the drive, or null.
-[[noreturn]] void start_wii_disc(const backup::Order* order) {
+// what: what to start instead of the disc in the drive (a backup::Order, or a backup::Program with its
+// program after it), of `bytes` bytes, or null.
+[[noreturn]] void start_wii_disc(const void* what, size_t bytes) {
     struct Dol { u32 from[18], to[18], len[18], bss, bss_len, entry; };
     const Dol& d = *(const Dol*)booter_dol;
     VIDEO_WaitVSync();                                // the black picture is up
@@ -432,10 +435,10 @@ void read_clock(Clock& c, std::int64_t shift) {
     u32 level;
     _CPU_ISR_Disable(level);
     (void)level;
-    // Left where the booter looks: a backup's place on the card or drive, or nothing.
-    if (order) std::memmove((void*)backup::kAt, order, sizeof *order);    // the menu's memory may be there
+    // Left where the booter looks: a backup's place on the card or drive, a program, or nothing.
+    if (what) std::memmove((void*)backup::kAt, what, bytes);    // the menu's memory may be there
     else *(u32*)backup::kAt = 0;
-    DCFlushRange((void*)backup::kAt, order ? sizeof *order : 32);
+    DCFlushRange((void*)backup::kAt, what ? bytes : 32);
     for (int i = 0; i < 18; i++) {
         if (!d.len[i]) continue;
         std::memcpy((void*)d.to[i], booter_dol + d.from[i], d.len[i]);
@@ -469,12 +472,25 @@ struct Chosen {
     u64 title = 0;                                    // for kTitle
     DiscInfo disc;                                    // for kDisc
     bool progressive = false;                         // the console's setting as the menu left it
-    std::shared_ptr<backup::Order> backup;            // for kBackup
+    std::shared_ptr<backup::Order> backup;            // for kBackup: a disc's image
+    std::shared_ptr<Bytes> program;                   // ... or a WAD's program, after the words that say so
     std::string problem;                              // ... or why it cannot be started
 };
 
 // Where a disc backup lies, for d2x to read it from.
 void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard& sd, WiiUsb& usb) {
+    if (!which.key.compare(0, 4, "wad:")) {           // its program, read from the file
+        Volume* v = which.volume ? (usb.ready() ? (Volume*)&usb : nullptr) : (sd.ready() ? &sd : nullptr);
+        u8 key[16];
+        Bytes dol;
+        if (!v || !wii_common_key(key) || !wad_program(*v, which.path, key, &dol)) { c.problem = "The channel's program could not be read from the file."; return; }
+        c.program = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size());
+        const backup::Program head{backup::kProgram, (u32)dol.size(), {}};
+        std::memcpy(c.program->data(), &head, sizeof head);
+        std::memcpy(c.program->data() + sizeof head, dol.data(), dol.size());
+        report("backup: %s is run, %u bytes", which.key.c_str(), (unsigned)dol.size());
+        return;
+    }
     const int slot = find_cios(nand);
     std::unique_ptr<Disk> card;
     Volume* v = nullptr;
@@ -625,7 +641,7 @@ Chosen run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();
-    Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, ""};
+    Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, ""};
     if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
     write_log();
     write_log = nullptr;
@@ -648,8 +664,8 @@ int main(int, char**) {
     try { chosen = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
-    if (chosen.leave == Leave::kBackup && !chosen.backup) problem = chosen.problem;
-    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || (chosen.leave == Leave::kBackup && chosen.backup)) {   // everything of the menu is shut down by now
+    if (chosen.leave == Leave::kBackup && !chosen.backup && !chosen.program) problem = chosen.problem;
+    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || (chosen.leave == Leave::kBackup && (chosen.backup || chosen.program))) {   // everything of the menu is shut down by now
         WPAD_Shutdown();
         ISFS_Deinitialize();
         if (chosen.leave == Leave::kTitle) {
@@ -657,11 +673,16 @@ int main(int, char**) {
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
         } else if (chosen.leave == Leave::kBackup) {
-            start_wii_disc(chosen.backup.get());
+            if (chosen.program) {                     // it will want the card and drives afresh
+                __io_usbstorage.shutdown();
+                USB_Deinitialize();
+                start_wii_disc(chosen.program->data(), chosen.program->size());
+            }
+            start_wii_disc(chosen.backup.get(), sizeof *chosen.backup);
         } else if (chosen.disc.state == DiscInfo::kGameCube) {
             problem = start_gamecube(chosen.disc.region, chosen.progressive);
         } else {
-            start_wii_disc(nullptr);
+            start_wii_disc(nullptr, 0);
         }
         ISFS_Initialize();
         WPAD_Init();

@@ -33,6 +33,19 @@ std::vector<Backup> find_backups(Volume& v, int which);
 // the console's. Throws Error if the file is not what it should be.
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]);
 
+// The program of a WAD channel that has all it needs in it (homebrew, or a forwarder to an app on the
+// card), to be run straight from the file. False for one that has its data in other parts, which only
+// an installed title can reach (Virtual Console, WiiWare). Where there is a small loader that would
+// read the program from an installed title, the program itself is taken. `dol` null: only asked whether.
+bool wad_program(Volume& v, const std::string& path, const u8 common_key[16], Bytes* dol);
+
+// Where a program may be put: between the low words the system keeps and the program that puts it
+// there, or in the second memory below where it waits to be put.
+constexpr u32 kProgramLow = 0x80003400, kProgramHigh = 0x81330000, kProgramLow2 = 0x90000000, kProgramHigh2 = 0x92000000;
+constexpr u32 kMostProgram = 16u << 20;
+// Whether these first 0x100 bytes are those of a program (a .dol) of `size` bytes that can be run so.
+bool is_program(const u8* head, u64 size);
+
 // Where a disc's image lies on its card or drive, as the d2x cIOS takes it: which sectors of the
 // device hold which of the disc. What no run covers, up to `size`, reads as noughts.
 struct DiscMap {

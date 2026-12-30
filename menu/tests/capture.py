@@ -2,7 +2,7 @@
 """Runs the real Wii Menu, or MeNeWii, in Dolphin with scripted remote input and keeps every
 frame and the sound. Used to compare the two. Pictures that stay the same are kept too, so frame n is always the same moment of the sound.
 
-  capture.py <Wii folder> <script> <out folder> [--dol menu.dol] [--set IPL.LNG=3 ...] [--speed 1.0] [--disc gc.iso]
+  capture.py <Wii folder> <script> <out folder> [--dol menu.dol] [--set IPL.LNG=3 ...] [--speed 1.0] [--disc gc.iso] [--sd folder]
   --disc is in the drive from the start (disc/make.py builds two of our own); the script line "eject" takes it out
   --set changes console settings: IPL.LNG language (0 ja 1 en 2 de 3 fr 4 es 5 it 6 nl 9 ko), IPL.AR 1 for 16:9
 
@@ -25,7 +25,8 @@ def ini(path, sections):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("nand"); ap.add_argument("script"); ap.add_argument("out")
-    ap.add_argument("--dol"); ap.add_argument("--disc"); ap.add_argument("--log", nargs="*", default=[]); ap.add_argument("--xfb-ram", action="store_true");   # also shows what a program writes straight to the screen buffer
+    ap.add_argument("--dol"); ap.add_argument("--disc"); ap.add_argument("--sd");             # a folder the SD card starts with
+    ap.add_argument("--log", nargs="*", default=[]); ap.add_argument("--xfb-ram", action="store_true");   # also shows what a program writes straight to the screen buffer
     ap.add_argument("--set", nargs="*", default=[]); ap.add_argument("--speed", default="0")                          # 0 = as fast as possible
     ap.add_argument("--patience", type=float, default=25)        # seconds without a new frame before giving up
     ap.add_argument("--rtc", default="0x6950d5b0"); ap.add_argument("--no-frames", action="store_true"); ap.add_argument("--keep-nand")
@@ -45,6 +46,7 @@ def main():
         "Display": {"RenderWindowWidth": 320, "RenderWindowHeight": 240, "RenderToMain": False, "Fullscreen": False, "KeepWindowOnTop": False},
         "Input": {"BackgroundInput": True}, "Movie": {"DumpFrames": not a.no_frames, "DumpFramesSilent": True},
         "DSP": {"Backend": "No Audio Output", "DumpAudio": True, "DumpAudioSilent": True, "Volume": 100}})
+    if a.sd: shutil.copytree(a.sd, u + "/Load/WiiSDSync")
     ini(u + "/Config/GFX.ini", {"Settings": {"InternalResolution": 1, "DumpFramesAsImages": True, "FrameDumpsResolutionType": 2, "MSAA": 1, "ShaderCompilationMode": 0, "WaitForShadersBeforeStarting": True, "PNGCompressionLevel": 1},
                                 "Hacks": {"EFBToTextureEnable": False, "XFBToTextureEnable": not a.xfb_ram, "ImmediateXFBEnable": False, "SkipDuplicateXFBs": False}, "Hardware": {"VSync": False}})
     ir = {"Up": "`Axis MAIN Y +`", "Down": "`Axis MAIN Y -`", "Left": "`Axis MAIN X -`", "Right": "`Axis MAIN X +`"}

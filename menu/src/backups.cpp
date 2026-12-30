@@ -266,6 +266,9 @@ Bytes wad_banner(Volume& v, const std::string& path, const u8 common_key[16]) {
     throw Error("no banner in the WAD");
 }
 
+// A part of a WAD: where it lies in the file, and what the description says of it.
+struct WadPart { u64 at, size; u16 index; u8 sum[20]; };
+
 std::string without_spaces(std::string s) {
     while (!s.empty() && s.back() == ' ') s.pop_back();
     return s;
@@ -413,6 +416,64 @@ bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std:
     } catch (const Error& e) { why = e.what(); return false; }
 }
 
+bool is_program(const u8* head, u64 size) {
+    if (size < 0x100 || size > kMostProgram) return false;
+    const View h(head, 0x100);
+    const u32 entry = h.r32(0xE0);
+    bool entered = false;
+    for (int i = 0; i < 18; i++) {                    // 7 of code, then 11 of data
+        const u32 off = h.r32(i * 4), at = h.r32(0x48 + i * 4), len = h.r32(0x90 + i * 4);
+        if (!len) continue;
+        if (off < 0x100 || off > size || len > size - off) return false;
+        const u64 end = (u64)at + len;
+        if (!((at >= kProgramLow && end <= kProgramHigh) || (at >= kProgramLow2 && end <= kProgramHigh2))) return false;
+        if (i < 7 && entry >= at && entry < end) entered = true;
+    }
+    return entered;
+}
+
+bool wad_program(Volume& v, const std::string& path, const u8 common_key[16], Bytes* dol) {
+    try {
+        Wad w;
+        Bytes ticket, tmd;
+        u64 bytes = 0;
+        if (!wad_layout(v, path, w) || !v.size(path, bytes) || !v.read(path, w.ticket_at, w.ticket_len, ticket) || !v.read(path, w.tmd_at, w.tmd_len, tmd)) return false;
+        const View t(tmd);
+        const AesDecrypt key = title_key_of(View(ticket), common_key);
+        const u16 boot = t.r16(0x1E0);
+        std::vector<WadPart> programs;
+        u64 at = w.data_at;
+        for (u32 i = 0; i < t.r16(0x1DE); i++) {
+            const size_t o = 0x1E4 + i * 36;
+            WadPart part{at, t.r64(o + 8), t.r16(o + 4), {}};
+            t.need(o + 16, 20);
+            std::memcpy(part.sum, t.p + o + 16, 20);
+            at = (at + part.size + 63) & ~63ull;
+            if (part.index == 0) continue;            // the banner
+            Bytes head;
+            if (part.size < 0x100 || part.size > kMostProgram || !v.read(path, part.at, 0x100, head)) return false;
+            const u8 iv[16] = {(u8)(part.index >> 8), (u8)part.index};
+            key.cbc(iv, head.data(), head.size());
+            if (!is_program(head.data(), part.size)) return false;     // something only an install would reach
+            programs.push_back(part);
+        }
+        if (programs.empty() || programs.size() > 2) return false;
+        // Of two, one is the loader the console would start and the other what it then loads: the larger.
+        const WadPart* run = &programs[0];
+        for (const WadPart& p : programs)
+            if (p.size > run->size) run = &p;
+        if (programs.size() == 1 && run->index != boot) return false;
+        if (!dol) return true;
+        if (run->at + ((run->size + 15) & ~15ull) > bytes || !v.read(path, run->at, (u32)((run->size + 15) & ~15ull), *dol)) return false;
+        const u8 iv[16] = {(u8)(run->index >> 8), (u8)run->index};
+        key.cbc(iv, dol->data(), dol->size());
+        dol->resize((size_t)run->size);
+        u8 sum[20];
+        sha1(dol->data(), dol->size(), sum);
+        return !std::memcmp(sum, run->sum, 20);
+    } catch (const std::exception&) { return false; }
+}
+
 std::shared_ptr<const Bytes> BackupSource::banner(const Backup& b) {
     const std::string of = fmt("%d:", b.volume) + b.path;
     if (of == last_key_ && last_) return last_;
@@ -431,7 +492,7 @@ std::string cache_file(const std::string& key, const char* kind) {
     for (char& c : name) if (!std::isalnum((unsigned char)c)) c = '_';
     return "/menewii/cache/" + name + kind;
 }
-constexpr u32 kCacheTag = 0x4D4E5743, kCacheVersion = 1, kCacheHead = 0x44;     // "MNWC"
+constexpr u32 kCacheTag = 0x4D4E5743, kCacheVersion = 2, kCacheHead = 0x48;     // "MNWC"
 void put32(Bytes& b, u32 v) { for (int k = 24; k >= 0; k -= 8) b.push_back((u8)(v >> k)); }
 
 bool read_whole(Volume& card, const std::string& path, u32 most, Bytes& out) {
@@ -441,13 +502,15 @@ bool read_whole(Volume& card, const std::string& path, u32 most, Bytes& out) {
 
 // The head of the small file: 'MNWC', version, language, the source's size (two words), where the icon,
 // banner and sound are in the banner file, that file's length and SHA-1; then the two names with their
-// lengths, the icon, and the SHA-1 of all that is before it.
+// lengths, the icon, and the SHA-1 of all that is before it. Before the names: for a WAD, whether it has
+// a program that can be run.
 struct Kept {
     u32 language;
     std::uint64_t size;
     Channel::Part icon, banner, sound;
     u32 whole;                                        // of the banner file
     u8 sum[20];
+    bool runs;
     std::string name, line2;
     Bytes picture;
 };
@@ -469,6 +532,7 @@ bool read_kept(Volume& card, const std::string& key, Kept& k) {
         k.whole = v.r32(44);
         v.need(48, 20);
         std::memcpy(k.sum, v.p + 48, 20);
+        k.runs = v.r32(68) != 0;
         size_t at = kCacheHead;
         for (std::string* s : {&k.name, &k.line2}) {
             const u32 n = v.r32(at);
@@ -494,6 +558,7 @@ bool BackupSource::from_cache(const Backup& b, int language, std::uint64_t size,
     c.icon = k.icon;
     c.banner = k.banner;
     c.sound = k.sound;
+    if (!b.disc) c.startable = k.runs;
     c.icon_data = std::make_shared<const Bytes>(std::move(k.picture));
     return true;
 }
@@ -511,6 +576,7 @@ void BackupSource::to_cache(const Backup& b, int language, std::uint64_t size, c
     u8 sum[20];
     sha1(data.data(), data.size(), sum);
     small.insert(small.end(), sum, sum + 20);
+    put32(small, !b.disc && c.startable);
     for (const std::string* s : {&c.name, &c.line2}) {
         put32(small, (u32)s->size());
         small.insert(small.end(), s->begin(), s->end());
@@ -544,8 +610,10 @@ bool BackupSource::load(const Backup& b, int language, Channel& c) {
     c.key = b.key;
     c.code = b.code;
     c.path = b.path;
-    c.startable = b.disc && can_play;                 // nothing can start a WAD yet
+    c.startable = b.disc && can_play;
     if (!from_cache(b, language, size, c)) {
+        u8 key[16];
+        if (!b.disc) c.startable = common_key && common_key(key) && wad_program(*v, b.path, key, nullptr);
         const std::shared_ptr<const Bytes> data = banner(b);
         if (!data) return false;
         try { if (!parse_banner(View(*data), language, c)) return false; }

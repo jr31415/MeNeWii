@@ -1011,6 +1011,7 @@ void SettingsScreen::backup_toggle(int i) {
     source.volume = s_.open_volume;
     source.common_key = s_.common_key;
     source.store = s_.card_store;
+    const char* told = nullptr;
     if (s_.library.is_added(b.key)) {
         s_.library.remove(b.key);
         source.forget(b.key);
@@ -1023,11 +1024,13 @@ void SettingsScreen::backup_toggle(int i) {
         Channel c;
         if (!v || !source.load(b, s_.set.language, c)) { tell("This file could not be read. It\nmay be damaged or incomplete."); return; }
         s_.library.add(b.key, b.volume, b.path);
+        if (!b.disc && !c.startable) told = "Added. It cannot be started: its\ndata has to be installed on the\nconsole, which MeNeWii does not do.";
     }
     s_.channels_changed = true;
     if (!s_.library.save(s_)) tell("The change could not be kept:\nthere is no SD card to write to.");
     const std::string at = browser_->path();          // a copy: the page that holds it goes
     browser_->open(at);                               // the list as it is now
+    if (told) tell(told);
 }
 
 void SettingsScreen::log(const std::string& what) {
