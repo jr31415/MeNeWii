@@ -33,6 +33,9 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     arw_r_ = {btn_.anim(kBtn, "G_ArwR_Focus"), Play(), 10600, 10612, 10800, 10812, 0, 0};
     sd_in_ = sd_.anim("mn_Sdcard_Btn_BtnL_In"); sd_over_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOver"); sd_out_ = sd_.anim("mn_Sdcard_Btn_BtnL_RollOut"); sd_on_ = sd_.anim("mn_Sdcard_Btn_BtnL_On");
     sd_hide_ = sd_.anim("mn_Sdcard_Btn_BtnL_Out");
+    sd_flash_a_ = sd_.anim("mn_Sdcard_Btn_Insert", "Insert");       // each is for its own group of panes: the rest of
+    sd_glow_a_ = sd_.anim("mn_Sdcard_Btn_On_Roop", "On_Roop");     // the file only stands still
+    sd_glow_.start(sd_glow_a_);                       // for good: it shows on the picture of a card that is in
     lift_a_ = grid_.anim_only("my_IplTop_a", {"N_Ch"});
 
     grid_.anim("my_IplTop_a")->apply(0);
@@ -184,7 +187,7 @@ void MainScreen::come_back_from_board() {
 }
 
 MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
-    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &lift_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &signal_, &arrival_}) p->next();
+    for (Play* p : {&scroll_, &clk_p_, &loop_p_, &end_l_, &end_r_, &ac_l_, &ac_r_, &sd_p_, &sd_glow_, &sd_flash_, &lift_, &set_.p, &bbs_.p, &arw_l_.p, &arw_r_.p, &signal_, &arrival_}) p->next();
     for (Play& p : glow_p_) p.next();
     if (left_) { for (Play& p : glow_p_) p = Play(); left_ = false; }
     balloons_.step();
@@ -327,6 +330,8 @@ void MainScreen::draw_sheet(const Mtx& view, const Mtx& bar) {
     }
     sd_.at("N_Btn_On").show(sd_inserted); sd_.at("N_Btn_Off").show(!sd_inserted);
     sd_p_.apply();
+    sd_glow_.apply();
+    if (sd_flash_.on) sd_flash_.apply();              // over whatever else the button is doing
     sd_.draw(p, bar);
     disc_alpha_ = 0;
     grid_.draw(p, view);

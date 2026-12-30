@@ -248,6 +248,12 @@ void Menu::step() {
         if (!back_->step(loaded_)) return;
         back_.reset();
     }
+    // A card going in or coming out is heard, and seen on the SD button; one that was there all along is not.
+    if (!health_ && loaded_ && card_heard_ >= 0 && s_.card != (card_heard_ == 1)) {
+        s_.play(s_.card ? "WIPL_SE_SDCARD_IN" : "WIPL_SE_SDCARD_OUT");
+        if (s_.card) main->card_in();
+    }
+    card_heard_ = s_.card;
     if (health_) {
         if (black_ || health_->step()) black_++;
         if (black_ < 56 || !loaded_) return;          // the console takes this long to put up the first screen

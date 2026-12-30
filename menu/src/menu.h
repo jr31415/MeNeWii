@@ -62,6 +62,7 @@ private:
     std::unique_ptr<HomeMenu> home_;
     bool restarting_ = false;
     bool had_card_ = false, late_card_ = false;       // an SD card was seen; its record is yet to be taken up
+    int card_heard_ = -1;                             // whether one was in when last listened for; -1: not asked yet
     float mail_ms_ = 60000;                           // since the inbox was last looked at
     bool arrived_ = false;                            // mail came in that the board has not been opened since
     float arrival_ms_ = 0;                            // since the envelope last pulsed for it

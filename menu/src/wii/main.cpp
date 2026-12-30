@@ -632,6 +632,7 @@ Chosen run() {
     UsbKeyboard keyboard;
     CardSlot card;
     WiiCard sd;                                       // after the slot: let go of before the slot is shut
+    card.poll(sh.card, sd.lock);                      // known before anything else runs, so that it is not taken for new
     sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
     sh.card_decrypt = wii_card_decrypt;
     sh.card_encrypt = wii_card_encrypt;

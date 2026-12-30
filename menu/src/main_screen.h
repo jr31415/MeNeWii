@@ -46,6 +46,7 @@ public:
     bool carrying() const { return carry_.state != Carry::kIdle; }
     void put_back();                                  // a channel held or just let go: all as at rest, at once
     bool sd_inserted = false;
+    void card_in() { sd_flash_.once(sd_flash_a_); }   // a card has just gone into the slot
     // How many messages the board has for today: the envelope button shows the number, which pulses.
     void messages(int count);
     // The pulse for mail that has just come in: once through, or put back as it was.
@@ -99,6 +100,8 @@ private:
     float disc_alpha_ = 0;                            // 0: it was not
     const Anim *scroll_a_, *noise_a_, *glow_on_, *glow_off_, *clk_change_, *clk_min_, *arw_loop_, *arw_end_l_, *arw_end_r_, *arw_ac_l_, *arw_ac_r_;
     const Anim *sd_in_, *sd_over_, *sd_out_, *sd_on_, *sd_hide_, *lift_a_;
+    const Anim *sd_glow_a_, *sd_flash_a_;
+    Play sd_glow_, sd_flash_;
     Btn set_, bbs_, arw_l_, arw_r_;
     Play scroll_, clk_p_, loop_p_, end_l_, end_r_, ac_l_, ac_r_, sd_p_, lift_;
     const Anim* signal_a_ = nullptr;
