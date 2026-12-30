@@ -1,21 +1,22 @@
 #include "game_settings.h"
 
-#include <cmath>
-
 namespace mnw {
 
 namespace {
 const char* const kWindow = "my_DialogWindow_a2";
-constexpr int kComes = 12, kGoes = 8;                 // frames for the panel to come and to go
-constexpr float kRise = 40;                           // how far below its place it starts, layout units
-constexpr float kOpacity = 0.82f;                     // of the window: what is behind shows through
-constexpr int kRows = 3;                              // options of a page
-// The panel, in layout units: it leaves the channel's own two buttons showing under it.
-constexpr float kWide = 416, kHigh = 304, kMiddle = 38;
-constexpr float kTitleY = 163, kTopLine = 142, kBottomLine = -64, kBackY = -89;
-constexpr float kRowY = 96, kRowStep = 44, kRowScale = 0.6f;
-constexpr float kRight = 108;                         // the middle of the column of buttons at the right
-constexpr u32 kLine = rgba(52, 190, 237);             // the blue of the buttons' rims
+const char* const kButtons = "my_IplTop_e";
+constexpr float kOpacity = 0.93f;                     // of the window: what is behind shows through a little
+constexpr int kRows = 2;                              // options of a page
+// The window, in layout units: the file's width, and low enough that the channel's screen shows round
+// it. Its picture is clear for 15 units in from the top and bottom: it is seen from 199 to -127.
+constexpr float kTop = 214, kBottom = -142, kMiddle = (kTop + kBottom) / 2, kHigh = kTop - kBottom;
+constexpr float kLeft = -218;                         // where its words begin
+constexpr float kTitleY = 166, kTopLine = 141, kBottomLine = -52;
+constexpr float kRowY = 78, kRowStep = 66, kToggleX = 24;
+constexpr float kLaunchX = 168, kLaunchY = -16;       // at the bottom right, over the rule
+constexpr float kBackX = 118, kBackY = -89;           // under it, where the file's right-hand button is
+constexpr float kArrowX = 254, kArrowY = 45;
+constexpr u32 kRule = rgba(180, 180, 180);
 
 // The first letters of a text too long for its place, and three dots.
 std::string shortened(const std::string& s, size_t most) {
@@ -27,22 +28,35 @@ std::string shortened(const std::string& s, size_t most) {
 }
 }  // namespace
 
-GameSettings::GameSettings(Shared& s) : s_(s), lyt_(s.files.layout("dlgWdw"), kWindow, s.files.fonts) {
+GameSettings::GameSettings(Shared& s)
+    : s_(s), lyt_(s.files.layout("dlgWdw"), kWindow, s.files.fonts), arrows_(s.files.layout("cmnBtn"), kButtons, s.files.fonts) {
     const std::string n = kWindow;
+    in_ = lyt_.anim(n + "_DialogIn");
+    out_ = lyt_.anim(n + "_DialogOut");
     on_ = lyt_.anim(n + "_FocusBtn_on", "G_FocusBtnB");
     off_ = lyt_.anim(n + "_FocusBtn_off", "G_FocusBtnB");
     press_ = lyt_.anim(n + "_SelectBtn_Ac", "G_SelectBtnB");
-    if (!on_ || !off_ || !press_) throw Error("the dialog window's animations are missing");
-    for (const char* p : {"N_Base", "T_Dialog", "N_BtnB0", "N_BtnB", "B_BtnB", "T_BtnB"}) lyt_.at(p);
-    // The window is nine pieces, three by three, the corners 16 by 32. Its pane is 512 by 384.
+    if (!in_ || !out_ || !on_ || !off_ || !press_) throw Error("the dialog window's animations are missing");
+    for (const char* p : {"N_Dialog", "N_Base", "T_Dialog", "N_BtnB0", "N_BtnB", "B_BtnB", "T_BtnB"}) lyt_.at(p);
+    words_[0] = lyt_.at("T_Dialog").fw; words_[1] = lyt_.at("T_Dialog").fh;
+    label_[0] = lyt_.at("T_BtnB").fw; label_[1] = lyt_.at("T_BtnB").fh;
+    // The window is nine pieces, three by three, the corners 16 by 32; only its height is changed.
     for (int i = 0; i < 7; i++) {
         Pane& q = lyt_.at(fmt("Picture_%02d", i));
-        if (i == 3) { q.srt[Pane::W] = kWide - 2; q.srt[Pane::H] = kHigh - 64; continue; }
-        const int column = i < 3 ? i : i - 4;
-        q.srt[Pane::X] = (column - 1) * (kWide / 2 - 8);
-        q.srt[Pane::Y] = i < 3 ? kHigh / 2 - 32 : -(kHigh / 2 - 16);
-        if (column == 1) q.srt[Pane::W] = kWide - 32;
+        if (i == 3) q.srt[Pane::H] = kHigh - 64;
+        else q.srt[Pane::Y] = i < 3 ? kHigh / 2 - 32 : -(kHigh / 2 - 16);
     }
+    roll_ = arrows_.anim(kButtons, "G_ArwRoop");
+    for (int side = 0; side < 2; side++) {
+        const std::string g = side ? "G_ArwR_" : "G_ArwL_";
+        end_[side] = arrows_.anim(kButtons, g + "End");
+        over_[side] = arrows_.anim(kButtons, g + "Focus");
+        hit_[side] = arrows_.anim(kButtons, g + "Ac");
+        if (!end_[side] || !over_[side] || !hit_[side]) throw Error("the arrows' animations are missing");
+    }
+    for (const char* p : {"N_ArwL", "N_ArwR", "B_ArwL", "B_ArwR"}) arrows_.at(p);
+    if (const Anim* rest = arrows_.anim(kButtons)) rest->apply(0);
+    rolling_.start(roll_, 10000, 10055, true);
 }
 
 void GameSettings::open(const riiv::Disc& disc) {
@@ -54,9 +68,9 @@ void GameSettings::open(const riiv::Disc& disc) {
     show(kList);
 }
 
-void GameSettings::add(int id, float x, float y, float width, float scale, const std::string& label, float font) {
+void GameSettings::add(int id, float x, float y, float width, const std::string& label, float lettering) {
     Button b;
-    b.id = id; b.x = x; b.y = y; b.width = width; b.scale = scale; b.label = label; b.font = font;
+    b.id = id; b.x = x; b.y = y; b.width = width; b.label = label; b.lettering = lettering;
     buttons_.push_back(std::move(b));
 }
 
@@ -65,11 +79,12 @@ void GameSettings::show(Page page) {
     buttons_.clear();
     pressed_ = -1;
     trouble_.clear();
+    for (Arrow& a : arrow_) a = Arrow();
     if (page == kList) {
         // Two to a row. More settings take the places after this one.
-        add(kPatchesButton, -96, 100, 212, 0.9f, "Launch with\npatches", 27);
+        add(kPatchesButton, -116, 85, 236, "Launch with\npatches", 0.85f);
     } else {
-        if (!read_) {                                 // once: what is picked stays picked while the panel is up
+        if (!read_) {                                 // once: what is picked stays picked while the window is up
             read_ = true;
             at_ = 0;
             mods_ = riiv::Mods();
@@ -83,25 +98,32 @@ void GameSettings::show(Page page) {
             const riiv::Section& section = mods_.sections[pages_[at_].first];
             const int from = pages_[at_].second;
             for (int i = from; i < (int)section.options.size() && i < from + kRows; i++)
-                add(kOption + i, kRight, kRowY - (i - from) * kRowStep, 190, kRowScale, choice(section.options[i]), 34);
-            if (pages_.size() > 1) {
-                add(kPrevious, -185, kRowY - kRowStep, 62, kRowScale, "<", 38);
-                add(kNextPage, 185, kRowY - kRowStep, 62, kRowScale, ">", 38);
-            }
-            add(kLaunchButton, kRight, -38, 190, kRowScale, "Launch", 36);
+                add(kOption + i, kToggleX, kRowY - (i - from) * kRowStep, 148, choice(section.options[i]));
+            add(kLaunchButton, kLaunchX, kLaunchY, 150, "Launch");
         }
     }
-    add(kBack, kRight, kBackY, 190, kRowScale, "Back", 36);
+    add(kBack, kBackX, kBackY, 236, "Back");
 }
 
 std::string GameSettings::choice(const riiv::Option& o) const {
     if (!o.chosen) return "No";
-    return o.choices.size() == 1 ? "Yes" : shortened(o.choices[o.chosen - 1], 11);
+    return o.choices.size() == 1 ? "Yes" : shortened(o.choices[o.chosen - 1], 10);
+}
+
+void GameSettings::pose() {
+    const Anim* a = phase_ == kGoing ? out_ : in_;
+    const bool moving = phase_ == kComing || phase_ == kGoing;
+    a->apply(moving ? std::min(t_ + between_frames, (float)(a->frames - 1)) : (float)(in_->frames - 1));
+    Pane& dialog = lyt_.at("N_Dialog");
+    rise_ = dialog.srt[Pane::Y];
+    ink_ = clamp01(dialog.vc[16] / 255);
+    dialog.srt[Pane::X] = dialog.srt[Pane::Y] = 0;    // what is drawn is moved by hand
 }
 
 // The layout has one button to each side. The right-hand one is put where each of ours goes, its
 // middle piece and what lies over it made as wide as that one is.
 Mtx GameSettings::place(const Button& b) {
+    pose();
     off_->apply((float)(off_->frames - 1));           // as it is with no pointer on it
     lyt_.at("N_BtnB_Ac").alpha(0);
     b.focus.apply();
@@ -116,23 +138,34 @@ Mtx GameSettings::place(const Button& b) {
             }
     lyt_.at("T_BtnB").srt[Pane::W] = b.width - 16;
     lyt_.at("B_BtnB").srt[Pane::W] = b.width + 6;
-    return Mtx::translate(b.x * s_.proj.adjust(), b.y - kRise * (1 - shown())) * Mtx::scale(b.scale, b.scale);
+    const Mtx m = lyt_.world("N_BtnB", s_.proj);
+    return Mtx::translate(b.x * s_.proj.adjust() - m.m[0][3], b.y + rise_ - m.m[1][3]);
+}
+
+Mtx GameSettings::arrow_place(int side) {
+    rolling_.apply();
+    end_[side]->apply(10160);                         // slid in
+    Arrow& a = arrow_[side];
+    if (a.focus.a) a.focus.apply(); else over_[side]->apply(10812);
+    a.press.apply();
+    const Mtx m = arrows_.world(side ? "N_ArwR" : "N_ArwL", s_.proj);
+    return Mtx::translate((side ? kArrowX : -kArrowX) * s_.proj.adjust() - m.m[0][3], kArrowY - m.m[1][3]);
 }
 
 float GameSettings::shown() const {
-    float t = 1;
-    if (phase_ == kComing) t = clamp01((t_ + between_frames) / kComes);
-    else if (phase_ == kGoing) t = clamp01(1 - (t_ + between_frames) / kGoes);
-    else if (phase_ == kAway) t = 0;
-    return t * (2 - t);
+    if (phase_ == kComing) return clamp01((t_ + between_frames) / (in_->frames - 1));
+    if (phase_ == kGoing) return clamp01(1 - (t_ + between_frames) / (out_->frames - 1));
+    return phase_ == kAway ? 0.0f : 1.0f;
 }
 
 void GameSettings::turn(int by) {
-    if (page_ != kPatches || pages_.size() < 2) return;
+    if (!paged()) return;
     const int n = (int)pages_.size();
     at_ = (at_ + by + n) % n;
-    s_.play("WIPL_SE_DECIDE");
+    s_.play("WSD_SELECT");                            // as the grid's pages turn
+    const Arrow kept[2] = {arrow_[0], arrow_[1]};
     show(kPatches);
+    for (int side = 0; side < 2; side++) arrow_[side] = kept[side];
 }
 
 void GameSettings::chosen(int id) {
@@ -140,9 +173,7 @@ void GameSettings::chosen(int id) {
     else if (id == kBack) {
         if (page_ == kPatches) show(kList);
         else { phase_ = kGoing; t_ = 0; leaving_ = kClosed; }
-    } else if (id == kPrevious) turn(-1);
-    else if (id == kNextPage) turn(1);
-    else if (id == kLaunchButton) {
+    } else if (id == kLaunchButton) {
         // The launch reads the choices from the card.
         if (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_)) { trouble_ = "The choices could not be\nsaved to the SD card."; return; }
         phase_ = kGoing;
@@ -158,29 +189,45 @@ void GameSettings::chosen(int id) {
 GameSettings::Event GameSettings::step() {
     if (phase_ == kAway) return kNone;
     t_++;
+    rolling_.next();
+    for (Arrow& a : arrow_) { a.focus.next(); a.press.next(); }
     for (Button& b : buttons_) { b.focus.next(); b.press.next(); }
-    if (phase_ == kComing) { if (t_ >= kComes) phase_ = kUp; return kNone; }
+    if (phase_ == kComing) { if (t_ >= in_->frames - 1) phase_ = kUp; return kNone; }
     if (phase_ == kGoing) {
-        if (t_ < kGoes) return kNone;
+        if (t_ < out_->frames - 1) return kNone;
         phase_ = kAway;
         return leaving_;
     }
     if (phase_ == kPressed) {                         // with the flash's last frame
         for (Button& b : buttons_)
             if (b.id == pressed_ && b.press.at >= b.press.to) {
-                const bool was_over = b.over;
                 const int id = b.id;
                 phase_ = kUp;
                 b.press = Play();
-                b.over = was_over;
                 chosen(id);
                 break;                                // the page may have been made anew
             }
         return kNone;
     }
     if (s_.down() & kB) { s_.play("WIPL_SE_CANCEL"); chosen(kBack); return kNone; }
-    if (s_.down() & (kPrev | kLeftKey)) { turn(-1); return kNone; }
-    if (s_.down() & (kNext | kRightKey)) { turn(1); return kNone; }
+    if (paged() && (s_.down() & (kPrev | kLeftKey))) { turn(-1); return kNone; }
+    if (paged() && (s_.down() & (kNext | kRightKey))) { turn(1); return kNone; }
+    for (int side = 0; paged() && side < 2; side++) {
+        const Mtx at = arrow_place(side);
+        auto on = [&](const Pointer& p) { return arrows_.hit(side ? "B_ArwR" : "B_ArwL", p.x, p.y, s_.proj, at); };
+        const bool over = s_.any(on);
+        Arrow& a = arrow_[side];
+        if (over != a.over) {
+            a.over = over;
+            a.focus.start(over_[side], over ? 10600 : 10800, over ? 10612 : 10812);
+            if (over) s_.hover("WIPL_SE_BT_TARGETTING", on);
+        }
+        if (s_.pressed(kA, on)) {
+            a.press.start(hit_[side], 10700, 10726);
+            turn(side ? 1 : -1);
+            return kNone;
+        }
+    }
     for (Button& b : buttons_) {
         const Mtx at = place(b);
         auto on = [&](const Pointer& p) { return lyt_.hit("B_BtnB", p.x, p.y, s_.proj, at); };
@@ -201,51 +248,56 @@ GameSettings::Event GameSettings::step() {
     return kNone;
 }
 
-void GameSettings::write(const std::string& text, float x, float y, float height, int column, float alpha, float rise) {
+void GameSettings::write(const std::string& text, float x, float y, float size, int column) {
+    pose();
     Pane& q = lyt_.at("T_Dialog");
     lyt_.set_text("T_Dialog", text);
-    q.fh = height;
-    q.fw = height * 27.2f / 31.45f;                   // the window's own proportions
+    q.fw = words_[0] * size;
+    q.fh = words_[1] * size;
     q.align = (u8)(3 + column);
     q.srt[Pane::X] = q.srt[Pane::Y] = 0;
     const float from_edge = (column - 1) * q.srt[Pane::W] / 2;
-    lyt_.draw_only("T_Dialog", s_.proj, Mtx::translate((x - from_edge) * s_.proj.adjust(), y - rise), alpha);
+    lyt_.draw_only("T_Dialog", s_.proj, Mtx::translate((x - from_edge) * s_.proj.adjust(), y + rise_), ink_);
 }
 
-void GameSettings::line(float y, float alpha, float rise) const {
+void GameSettings::rule(float y) const {
     const Projection& p = s_.proj;
-    const float w = (kWide - 28) * p.adjust() * p.kx;
-    gfx::fill(p.cx - w / 2, p.cy - (y - rise) * p.ky - 1, w, 2, fade(kLine, alpha));
+    const float w = 484 * p.adjust() * p.kx;
+    gfx::fill(p.cx - w / 2, p.cy - (y + rise_) * p.ky - 1, w, 2, fade(kRule, ink_));
 }
 
 void GameSettings::draw() {
     if (phase_ == kAway) return;
-    const float alpha = shown(), rise = kRise * (1 - alpha);
-    lyt_.draw_only("N_Base", s_.proj, Mtx::translate(0, kMiddle - rise), alpha * kOpacity);
-    write(page_ == kList ? "Settings" : "Launch with patches", 0, kTitleY, 28, 1, alpha, rise);
-    line(kTopLine, alpha, rise);
-    line(kBottomLine, alpha, rise);
+    pose();
+    lyt_.draw_only("N_Base", s_.proj, Mtx::translate(0, kMiddle + rise_), ink_ * kOpacity);
+    write(page_ == kList ? "Settings" : "Launch with patches", kLeft, kTitleY, 1, 0);
+    rule(kTopLine);
+    rule(kBottomLine);
     if (page_ == kPatches) {
         if (pages_.empty())
-            write(mods_.unread ? "The mods' XML files could not be read." : "There are no patches for this game\non the SD card.", 0, 48, 22, 1, alpha, rise);
+            write(mods_.unread ? "The mods' XML files could not be read." : "There are no patches for this game\non the SD card.", 0, 46, 0.8f, 1);
         else {
             const riiv::Section& section = mods_.sections[pages_[at_].first];
             const int from = pages_[at_].second;
-            write(shortened(section.name, 20), -160, 123, 21, 0, alpha, rise);
-            write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 160, 123, 21, 2, alpha, rise);
+            write(shortened(section.name, 24), kLeft, 121, 0.66f, 0);
+            write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 218, 121, 0.66f, 2);
             for (int i = from; i < (int)section.options.size() && i < from + kRows; i++)
-                write(shortened(section.options[i].name, 19), -158, kRowY - (i - from) * kRowStep, 24, 0, alpha, rise);
+                write(shortened(section.options[i].name, 17), kLeft, kRowY - (i - from) * kRowStep, 0.78f, 0);
         }
-        if (!trouble_.empty()) write(trouble_, -188, -38, 17, 0, alpha, rise);
+        if (!trouble_.empty()) write(trouble_, kLeft, -32, 0.56f, 0);
     }
     for (Button& b : buttons_) {
-        const Mtx place_at = place(b);
+        const Mtx at = place(b);
         Pane& label = lyt_.at("T_BtnB");
         lyt_.set_text("T_BtnB", b.label);
-        label.fh = b.font;
-        label.fw = b.font * 27.2f / 31.45f;
-        label.line_space = 2;                          // a label of two lines keeps them apart
-        lyt_.draw_only("N_BtnB0", s_.proj, place_at, alpha);
+        label.fw = label_[0] * b.lettering;
+        label.fh = label_[1] * b.lettering;
+        label.line_space = 2;                         // a label of two lines keeps them apart
+        lyt_.draw_only("N_BtnB0", s_.proj, at, ink_);
+    }
+    for (int side = 0; paged() && side < 2 && phase_ != kComing && phase_ != kGoing; side++) {
+        const Mtx at = arrow_place(side);
+        arrows_.draw_only(side ? "N_ArwR" : "N_ArwL", s_.proj, at, 1);
     }
 }
 

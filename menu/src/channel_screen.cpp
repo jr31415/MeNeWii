@@ -479,7 +479,7 @@ void ChannelScreen::draw() {
         const float a = settings_->shown();
         gfx::image(*picture_, 0, 0, gfx::kW, gfx::kH);
         gfx::image(*small_[blurred_], 0, 0, gfx::kW, gfx::kH, rgba(255, 255, 255, (int)(255 * a)));
-        gfx::fill(0, 0, gfx::kW, gfx::kH, rgba(0, 0, 0, (int)(60 * a)));
+        gfx::fill(0, 0, gfx::kW, gfx::kH, rgba(0, 0, 0, (int)(110 * a)));
         settings_->draw();
         fade_.draw();
         return;

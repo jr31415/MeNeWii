@@ -1,6 +1,7 @@
-// The settings of a disc's game, a panel over its channel's blurred screen: a grid of the settings
+// The settings of a disc's game, a window over its channel's blurred screen: a grid of the settings
 // there are, and behind "Launch with patches" the options of the Riivolution mods on the SD card, in
-// pages. MeNeWii's own; its window and buttons are the console's, from layout/common/dlgwdw.ash.
+// pages. MeNeWii's own, made of the console's parts: the window, its buttons and its way of coming and
+// going from layout/common/dlgwdw.ash, the page arrows from cmnbtn.ash.
 #pragma once
 #include "riivolution.h"
 #include "screen.h"
@@ -21,33 +22,42 @@ public:
 private:
     enum Page { kList, kPatches };
     enum Phase { kAway, kComing, kUp, kPressed, kGoing };
-    enum Id { kBack, kPatchesButton, kPrevious, kNextPage, kLaunchButton, kOption };    // kOption + its index in the section
+    enum Id { kBack, kPatchesButton, kLaunchButton, kOption };    // kOption + its index in the section
     struct Button {
         int id;
-        float x, y, width, scale;                     // its middle in layout units; its width before scaling
+        float x, y, width;                            // its middle in layout units; its width before the file's own scale
         std::string label;
-        float font;                                   // height of the label's letters
+        float lettering;                              // of the file's letter size
         bool over = false;
         Play focus, press;
     };
+    struct Arrow { bool over = false; Play focus, press; };
 
     void show(Page page);                             // makes the page's buttons
-    void add(int id, float x, float y, float width, float scale, const std::string& label, float font = 31.45f);
+    void add(int id, float x, float y, float width, const std::string& label, float lettering = 1);
     Mtx place(const Button& b);                       // fits the layout's button to this one, and says where it goes
+    Mtx arrow_place(int side);                        // 0 left, 1 right
+    bool paged() const { return page_ == kPatches && pages_.size() > 1; }
     void chosen(int id);
     void turn(int by);
     std::string choice(const riiv::Option& o) const;
-    void write(const std::string& text, float x, float y, float height, int column, float alpha, float rise);   // column: 0 left, 1 middle, 2 right
-    void line(float y, float alpha, float rise) const;
+    void pose();                                      // the window as the file has it this frame, coming or going
+    void write(const std::string& text, float x, float y, float size, int column);    // size: of the file's; column: 0 left, 1 middle, 2 right
+    void rule(float y) const;                         // a line across the window
 
     Shared& s_;
-    Layout lyt_;
-    const Anim *off_, *on_, *press_;                  // the right-hand button's
+    Layout lyt_, arrows_;
+    const Anim *in_, *out_, *off_, *on_, *press_;     // the right-hand button's
+    const Anim *roll_, *end_[2], *over_[2], *hit_[2]; // the arrows'
+    Arrow arrow_[2];
+    Play rolling_;
+    float words_[2], label_[2];                       // letter sizes, as the files have them
     std::vector<Button> buttons_;
     Page page_ = kList;
     Phase phase_ = kAway;
-    Event leaving_ = kClosed;                         // what the panel's going means
+    Event leaving_ = kClosed;                         // what the window's going means
     int t_ = 0, pressed_ = -1;
+    float rise_ = 0, ink_ = 1;                        // how far the window is from its place, and how much it shows
     riiv::Disc disc_;
     riiv::Mods mods_;
     bool read_ = false;                               // the card has been looked through
