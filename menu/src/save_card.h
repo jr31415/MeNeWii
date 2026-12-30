@@ -23,4 +23,12 @@ CardCopy may_copy_save_to_card(Shared& s, Nand& card, u64 id);
 // "nocopy" folder stays on the console. Nothing is left on the card if it fails.
 CardCopy copy_save_to_card(Shared& s, u64 id);
 
+enum class CardRestore { kOk, kPartly, kExists, kNotPlayed, kNoRoom, kBad, kFailed };
+// Whether there is nothing in the way of copying a card's save back to the console: kOk or kExists.
+// What else may stop it shows while copying, as in the Wii Menu.
+CardRestore may_restore_save(Shared& s, u64 id);
+// Copies it back. kBad: the file is damaged or not signed by a console. kPartly: it held files that
+// are not to be copied, which were left. A save that is there already is never written over.
+CardRestore restore_save_from_card(Shared& s, Nand& card, u64 id);
+
 }  // namespace mnw

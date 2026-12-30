@@ -75,6 +75,10 @@ struct Shared {
     std::function<bool(u8 certificate[0x180])> device_cert{};
     std::function<bool(u32& id)> device_id{};
     CardStore* card_store = nullptr;
+    // The other way: the console's check of a signature with its certificates (the console's own,
+    // then the signer's), and the writing into a title's save.
+    std::function<bool(const u8 hash[20], const u8 signature[60], const Bytes& certificates)> verify{};
+    SaveStore* save_store = nullptr;
     // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
     // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
     std::vector<u32> typed{};

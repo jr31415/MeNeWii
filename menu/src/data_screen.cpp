@@ -15,7 +15,10 @@ constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 
               kMsgCopyAsk = 261, kMsgCopying = 262, kMsgCopied = 263, kMsgCopyFailed = 227,
               kMsgMoveAsk = 267, kMsgMoving = 268, kMsgMoved = 269, kMsgMoveFailed = 215,
               kMsgCantCopy = 284, kMsgCantMove = 205, kMsgPartOnly = 311, kMsgCardBad = 56, kMsgCardFailed = 151,
-              kMsgCardFull = 278, kMsgOnCard = 295, kMsgOk = 46, kMsgBack = 315;
+              kMsgCardFull = 278, kMsgOnCard = 295, kMsgOk = 46, kMsgBack = 315,
+              // From the card back to the console.
+              kMsgToWiiAsk = 272, kMsgToWii = 273, kMsgWiiFull = 274, kMsgMoveToWiiAsk = 275, kMsgMovingToWii = 276,
+              kMsgNotAllCopied = 291, kMsgPlayToCopy = 292, kMsgOnWii = 296, kMsgNotAllMoved = 307, kMsgPlayToMove = 310;
 constexpr float kWordsAt = 20;                        // the frame of the changing over at which the new words go in
 constexpr int kZoom = 12;                             // frames the window takes to reach the middle
 constexpr float kEdge = 244;                          // name tags stay this side of the picture's edges
@@ -225,12 +228,16 @@ void DataScreen::press(Act act) {
     Shared* s = &s_;
     const u64 id = v.id;
     const bool moving = act == kActMove, no_move = v.no_move, no_copy = v.no_copy, present = s_.card;
-    const bool erasing = act == kActErase;            // of a save on the card
-    s_.background([s, check, id, moving, no_move, no_copy, present, erasing] {
+    const bool erasing = act == kActErase, from_card = tab_ == kSdTab;    // erasing: only of a card's save comes here
+    s_.background([s, check, id, moving, no_move, no_copy, present, erasing, from_card] {
         try {
             if (erasing) {
                 if (!present || !s->card_store || !s->open_card || !s->open_card()) check->note = kMsgCardFailed;
             } else if (no_copy) check->note = moving ? kMsgCantMove : kMsgCantCopy;
+            else if (from_card) {
+                if (!present) check->note = kMsgNoCard;
+                else if (may_restore_save(*s, id) == CardRestore::kExists) check->note = kMsgOnWii;
+            }
             else if (moving && no_move) check->note = kMsgPartOnly;
             else if (!present) check->note = kMsgNoCard;
             else if (Nand* card = s->open_card ? s->open_card() : nullptr) {
@@ -258,18 +265,35 @@ void DataScreen::start_work() {
     s_.play("WIPL_SE_COPYING");
     if (Pane* q = win_.pane("N_Wait")) q->show(true);
     if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
-    say(act == kActMove ? kMsgMoving : act == kActCopy ? kMsgCopying : from_card ? kMsgErasingCard : kMsgErasing);
+    say(act == kActErase ? (from_card ? kMsgErasingCard : kMsgErasing)
+        : act == kActMove ? (from_card ? kMsgMovingToWii : kMsgMoving) : from_card ? kMsgToWii : kMsgCopying);
     if (channel) s_.channels_changed = true;
     s_.background([s, work, id, channel, act, from_card] {
+        const bool moving = act == kActMove;
         try {
-            if (from_card) work->ok = s->card_store->remove(card_save_path(id));     // only erasing, so far
-            else if (act == kActErase) work->ok = channel ? erase_channel(*s, id) : erase_save(*s, id);
-            else {
+            if (act == kActErase) {
+                work->ok = from_card ? s->card_store->remove(card_save_path(id)) : channel ? erase_channel(*s, id) : erase_save(*s, id);
+                work->note = work->ok ? kMsgErased : kMsgEraseFailed;
+            } else if (!from_card) {
                 // A move is a copy, and then, only if all of it is on the card, an erase.
                 work->ok = copy_save_to_card(*s, id) == CardCopy::kOk;
-                if (work->ok && act == kActMove) work->ok = erase_save(*s, id);
+                if (work->ok && moving) work->ok = erase_save(*s, id);
+                work->note = work->ok ? (moving ? kMsgMoved : kMsgCopied) : (moving ? kMsgMoveFailed : kMsgCopyFailed);
+            } else {
+                Nand* card = s->open_card ? s->open_card() : nullptr;
+                const CardRestore r = card ? restore_save_from_card(*s, *card, id) : CardRestore::kFailed;
+                // The card's file goes only when all of it is on the console.
+                work->ok = r == CardRestore::kOk && (!moving || s->card_store->remove(card_save_path(id)));
+                switch (r) {
+                case CardRestore::kOk: work->note = work->ok ? (moving ? kMsgMoved : kMsgCopied) : kMsgMoveFailed; break;
+                case CardRestore::kPartly: work->note = moving ? kMsgNotAllMoved : kMsgNotAllCopied; break;
+                case CardRestore::kExists: work->note = kMsgOnWii; break;
+                case CardRestore::kNotPlayed: work->note = moving ? kMsgPlayToMove : kMsgPlayToCopy; break;
+                case CardRestore::kNoRoom: work->note = kMsgWiiFull; break;
+                default: work->note = moving ? kMsgMoveFailed : kMsgCopyFailed; break;
+                }
             }
-        } catch (const Error&) { work->ok = false; }
+        } catch (const Error&) { work->ok = false; work->note = kMsgCopyFailed; }
         work->done = true;
     });
     state_ = kWorking;
@@ -296,9 +320,7 @@ void DataScreen::finish_work() {
     wait_p_ = Play();
     window_picture_.reset();
     if (Pane* q = win_.pane("N_Wait")) q->show(false);
-    if (act_ == kActCopy) say(work_->ok ? kMsgCopied : kMsgCopyFailed);
-    else if (act_ == kActMove) say(work_->ok ? kMsgMoved : kMsgMoveFailed);
-    else say(work_->ok ? kMsgErased : kMsgEraseFailed);
+    say(work_->note);
     reloaded_ = act_ == kActCopy;                     // nothing here is changed by a copy
     if (!reloaded_) read();                           // the grid behind, without what has gone
     state_ = kSaid;
@@ -327,7 +349,8 @@ void DataScreen::step_act(bool input) {
             state_ = kNote;
             break;
         }
-        win_.set_text("T_Message_00", s_.files.text(act_ == kActMove ? kMsgMoveAsk : act_ == kActCopy ? kMsgCopyAsk : kMsgEraseAsk));
+        win_.set_text("T_Message_00", s_.files.text(act_ == kActErase ? kMsgEraseAsk
+            : act_ == kActMove ? (tab_ == kSdTab ? kMsgMoveToWiiAsk : kMsgMoveAsk) : tab_ == kSdTab ? kMsgToWiiAsk : kMsgCopyAsk));
         bar_ = kHide;
         state_ = kAskComing;
         break;
@@ -550,8 +573,8 @@ void DataScreen::step_window(bool input) {
         if (input && s_.pressed(kA, under)) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
-            // A channel cannot be moved or copied yet, nor a save from the card.
-            if (k == kActErase || (kind_ == kSaveData && tab_ == kWiiTab)) { press((Act)k); break; }
+            // A channel cannot be moved or copied yet.
+            if (k == kActErase || kind_ == kSaveData) { press((Act)k); break; }
         }
     }
 }

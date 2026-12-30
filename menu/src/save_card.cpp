@@ -15,6 +15,8 @@ constexpr u32 kBannerLeast = 0x60A0, kBannerMost = 0xF0A0;
 constexpr u32 kNameMost = 0x44, kChunk = 64 * 1024, kPerm = 0x3F;
 constexpr u32 kBlock = 128 * 1024;                    // as blocks are shown
 constexpr int kDeepest = 8;
+constexpr u32 kPathRoom = 63 - 30;                    // past "/title/xxxxxxxx/xxxxxxxx/data/"
+constexpr u32 kEntriesMost = 4096;
 
 std::string title_dir(u64 id) { return fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id); }
 
@@ -46,6 +48,34 @@ bool walk(Nand& n, const std::string& data, const std::string& under, int depth,
         n.attributes(path, e.perm, e.attr);
         out.push_back(e);
         if (e.folder && !walk(n, data, "/" + e.name, depth + 1, out)) return false;
+    }
+    return true;
+}
+
+// The header of a card's save, decrypted: whole, by its checksum, and of the title with this code.
+bool read_head(Shared& s, Nand& card, const CardValues& values, const std::string& path, u32 code, Bytes& head) {
+    if (!s.card_decrypt || !card.read(path, head, 0, kHead) || head.size() != kHead || !s.card_decrypt(values.start, head)) return false;
+    u8 kept[16], sum[16];
+    std::memcpy(kept, &head[0x0E], 16);
+    std::memcpy(&head[0x0E], values.blank, 16);
+    md5(head.data(), head.size(), sum);
+    const u32 banner = View(head).r32(8);
+    return !std::memcmp(kept, sum, 16) && (u32)View(head).r64(0) == code && banner >= kBannerLeast && banner <= kBannerMost;
+}
+
+// A name from a card may be used as a path under the data folder: plain parts, none that climbs out,
+// and short enough for internal memory's 63 letters.
+bool stays_under(const std::string& name) {
+    if (name.empty() || name.size() > kPathRoom) return false;
+    size_t from = 0;
+    for (size_t i = 0; i <= name.size(); i++) {
+        if (i < name.size() && name[i] != '/') {
+            if ((u8)name[i] < 0x20 || (u8)name[i] > 0x7E || name[i] == ':' || name[i] == '\\') return false;
+            continue;
+        }
+        const std::string part = name.substr(from, i - from);
+        if (part.empty() || part == "." || part == ".." || part.size() > 12) return false;
+        from = i + 1;
     }
     return true;
 }
@@ -89,18 +119,10 @@ std::vector<Save> list_card_saves(Shared& s, Nand& card) {
         v.broken = true;
         // The header: whole, by its checksum, and of the title the folder says.
         Bytes head;
-        if (values && s.card_decrypt && card.read(path, head, 0, kHead) && head.size() == kHead && s.card_decrypt(values->start, head)) {
-            u8 kept[16], sum[16];
-            std::memcpy(kept, &head[0x0E], 16);
-            std::memcpy(&head[0x0E], values->blank, 16);
-            md5(head.data(), head.size(), sum);
-            const View h(head);
-            const u32 banner = h.r32(8);
-            if (!std::memcmp(kept, sum, 16) && (u32)h.r64(0) == code && banner <= kHead - 0x20 && parse_save_banner(h.sub(0x20, banner), v)) {
-                v.id = h.r64(0);
-                v.broken = false;
-                if (v.flags & 1) v.no_copy = v.no_move = true;
-            }
+        if (values && read_head(s, card, *values, path, code, head) && parse_save_banner(View(head).sub(0x20, View(head).r32(8)), v)) {
+            v.id = View(head).r64(0);
+            v.broken = false;
+            if (v.flags & 1) v.no_copy = v.no_move = true;
         }
         out.push_back(std::move(v));
     }
@@ -228,6 +250,126 @@ CardCopy copy_save_to_card(Shared& s, u64 id) {
     if (card->close() && ok) return CardCopy::kOk;
     card->remove(path);
     return CardCopy::kFailed;
+}
+
+CardRestore may_restore_save(Shared& s, u64 id) {
+    if (!s.save_store) return CardRestore::kFailed;
+    return s.save_store->check(id) == SaveStore::kExists ? CardRestore::kExists : CardRestore::kOk;
+}
+
+CardRestore restore_save_from_card(Shared& s, Nand& card, u64 id) {
+    SaveStore* store = s.save_store;
+    const CardValues* values = card_values(s.nand);
+    // A title that is only its data would have to be installed; that is not done yet.
+    if (!store || !s.card_decrypt || !s.verify || !values || data_only_title(id)) return CardRestore::kFailed;
+    const std::string path = card_save_path(id);
+    u32 size = 0;
+    Bytes head, info;
+    if (!card.size(path, size) || size < kHead + kInfo + kSeal) return CardRestore::kBad;
+    if (!read_head(s, card, *values, path, (u32)id, head) || View(head).r64(0) != id) return CardRestore::kBad;
+    if (!card.read(path, info, kHead, kInfo) || info.size() != kInfo) return CardRestore::kBad;
+    const View in(info);
+    const u32 count = in.r32(0x0C), files = in.r32(0x10);
+    if (in.r32(0) != 0x70 || in.r32(4) != 0x426B0001 || in.r64(0x60) != id || count > kEntriesMost || files > size - kHead - kInfo - kSeal)
+        return CardRestore::kBad;
+
+    // Every entry is looked at before anything is written.
+    struct Item {
+        std::string name;
+        bool folder, skip;
+        u32 size, at;
+        u8 perm, attr, iv[16];
+    };
+    std::vector<Item> items;
+    std::vector<std::string> folders;
+    bool left = false;
+    u32 at = kHead + kInfo;
+    const u32 end = at + files;
+    for (u32 i = 0; i < count; i++) {
+        Bytes e;
+        if (end - at < kEntry || !card.read(path, e, at, kEntry) || e.size() != kEntry || View(e).r32(0) != 0x03ADF17E) return CardRestore::kBad;
+        const u8* name = &e[11];
+        const u8* stop = (const u8*)std::memchr(name, 0, 0x45);
+        const int type = e[10];
+        if (!stop || (type != 1 && type != 2)) return CardRestore::kBad;
+        Item it;
+        it.name.assign((const char*)name, stop - name);
+        it.folder = type == 2;
+        it.size = it.folder ? 0 : View(e).r32(4);
+        it.perm = e[8];
+        it.attr = e[9];
+        std::memcpy(it.iv, &e[0x50], 16);
+        at += kEntry;
+        it.at = at;
+        if (it.size > end - at || padded(it.size) > end - at) return CardRestore::kBad;
+        at += padded(it.size);
+        // What a game keeps on the console stays off it, even from a file that holds it.
+        it.skip = it.name == "nocopy" || it.name.compare(0, 7, "nocopy/") == 0;
+        left = left || it.skip;
+        if (!it.skip) {
+            if (!stays_under(it.name) || it.name == "banner.bin") return CardRestore::kBad;
+            const size_t slash = it.name.rfind('/');
+            if (slash != std::string::npos && std::find(folders.begin(), folders.end(), it.name.substr(0, slash)) == folders.end())
+                return CardRestore::kBad;
+            if (it.folder) folders.push_back(it.name);
+        }
+        items.push_back(it);
+    }
+    if (at != end) return CardRestore::kBad;
+
+    Sha1 hash;
+    for (u32 off = kHead; off < end;) {
+        const u32 n = std::min(kChunk, end - off);
+        Bytes chunk;
+        if (!card.read(path, chunk, off, n) || chunk.size() != n) return CardRestore::kFailed;
+        hash.add(chunk.data(), n);
+        off += n;
+    }
+    u8 digest[20];
+    hash.finish(digest);
+    Bytes seal;
+    if (!card.read(path, seal, end, kSeal) || seal.size() != kSeal) return CardRestore::kBad;
+    // The check takes the certificates above the console's too, ahead of the file's two.
+    Bytes chain = values->issuers;
+    chain.insert(chain.end(), seal.begin() + 0x40, seal.end());
+    if (!s.verify(digest, seal.data(), chain))
+        return CardRestore::kBad;
+
+    const u32 banner = View(head).r32(8);
+    const int room = free_blocks(s.nand);
+    if (room >= 0 && ((u64)banner + files + kBlock - 1) / kBlock > (u64)room) return CardRestore::kNoRoom;
+
+    const SaveStore::Result r = store->begin(id);
+    if (r == SaveStore::kExists) return CardRestore::kExists;
+    if (r == SaveStore::kNotPlayed) return CardRestore::kNotPlayed;
+    if (r != SaveStore::kOk) return CardRestore::kFailed;
+    auto all = [&] {
+        if (!store->create("banner.bin", head[0x0C], head[0x0D]) || !store->write(&head[0x20], banner)) return false;
+        for (Item& it : items) {
+            if (it.skip) continue;
+            if (it.folder) {
+                if (!store->folder(it.name, it.perm, it.attr)) return false;
+                continue;
+            }
+            if (!store->create(it.name, it.perm, it.attr)) return false;
+            u8 iv[16];
+            std::memcpy(iv, it.iv, 16);
+            for (u32 off = 0; off < it.size;) {
+                const u32 n = std::min(kChunk, it.size - off);
+                Bytes chunk;
+                if (!card.read(path, chunk, it.at + off, padded(n)) || chunk.size() != padded(n)) return false;
+                u8 next[16];
+                std::memcpy(next, &chunk[chunk.size() - 16], 16);
+                if (!s.card_decrypt(iv, chunk) || !store->write(chunk.data(), n)) return false;
+                std::memcpy(iv, next, 16);
+                off += n;
+            }
+        }
+        return store->commit();
+    };
+    const bool ok = all();
+    store->end();
+    return !ok ? CardRestore::kFailed : left ? CardRestore::kPartly : CardRestore::kOk;
 }
 
 }  // namespace mnw

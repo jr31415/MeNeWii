@@ -144,10 +144,12 @@ u8* whole_file(const char* name, u32& size) {
     return data;
 }
 
+}  // namespace
+
 // Makes this program the Wii Menu as far as IOS is concerned, from the console's own certificates
 // and the menu's ticket and description; nothing of ours is written. A save is then signed as the
 // menu signs one. Dolphin, and an IOS that has not been relaxed, refuse.
-bool identify_as_menu() {
+bool wii_identify_as_menu() {
     u32 certs_size = 0, tmd_size = 0, ticket_size = 0, key = 0;
     u8* certs = whole_file("/sys/cert.sys", certs_size);
     u8* tmd = whole_file("/title/00000001/00000002/content/title.tmd", tmd_size);
@@ -159,7 +161,6 @@ bool identify_as_menu() {
     std::free(ticket);
     return ok;
 }
-}  // namespace
 
 bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]) {
     static u8 in[64] ATTRIBUTE_ALIGN(64), sig[64] ATTRIBUTE_ALIGN(32), cert[0x180] ATTRIBUTE_ALIGN(32);     // libogc wants 64 for what is signed
@@ -167,7 +168,7 @@ bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]) {
     // The signature is made for the title this program is. Started in the menu's place it may be the
     // menu already; otherwise it says it is, and if it may not, signs as whatever it was started as.
     static u64 title ATTRIBUTE_ALIGN(32);
-    if (ES_GetTitleID(&title) < 0 || title != 0x0000000100000002ull) identify_as_menu();
+    if (ES_GetTitleID(&title) < 0 || title != 0x0000000100000002ull) wii_identify_as_menu();
     if (ES_Sign(in, 20, sig, (signed_blob*)cert) < 0) return false;
     std::memcpy(signature, sig, 60);
     std::memcpy(certificate, cert, 0x180);

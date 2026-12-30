@@ -16,6 +16,7 @@
 
 #include "aim.h"
 #include "card.h"
+#include "save_store.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -455,6 +456,9 @@ Chosen run() {
     sh.device_cert = wii_device_cert;
     sh.device_id = wii_device_id;
     sh.card_store = &sd;
+    static WiiSaveStore saves(nand.lock);
+    sh.verify = wii_verify;
+    sh.save_store = &saves;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;

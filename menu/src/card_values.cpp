@@ -4,6 +4,22 @@
 
 namespace mnw {
 
+namespace {
+// Adds the certificate called `name`, signed by `issuer`, if the program holds it. Its kind of
+// signature (`type`) says where the two names are and how long it is.
+void take_certificate(const Bytes& program, u32 type, const char* issuer, const char* name, Bytes& out) {
+    const bool root = type == 0x00010000;       // RSA-4096, for a CA; else RSA-2048, for an MS
+    const size_t issuer_at = root ? 0x240 : 0x140, name_at = issuer_at + 0x44, size = root ? 0x400 : 0x240;
+    for (size_t at = 0; at + size <= program.size(); at += 4) {
+        if (View(&program[at], 4).r32(0) != type || std::memcmp(&program[at + issuer_at], issuer, std::strlen(issuer) + 1) ||
+            std::memcmp(&program[at + name_at], name, std::strlen(name) + 1))
+            continue;
+        out.insert(out.end(), program.begin() + at, program.begin() + at + size);
+        return;
+    }
+}
+}  // namespace
+
 const CardValues* card_values(Nand& console) {
     // They are known by their fingerprint, not by what they are: the sum of their eight words, to
     // pass over almost every place at once, and then their SHA-1.
@@ -24,6 +40,10 @@ const CardValues* card_values(Nand& console) {
                 if (std::memcmp(print, kPrint, 20)) continue;
                 std::memcpy(values.start, &dol[at], 16);
                 std::memcpy(values.blank, &dol[at + 16], 16);
+                take_certificate(dol, 0x00010000, "Root", "CA00000001", values.issuers);
+                take_certificate(dol, 0x00010001, "Root-CA00000001", "MS00000002", values.issuers);
+                take_certificate(dol, 0x00010000, "Root", "CA00000002", values.issuers);
+                take_certificate(dol, 0x00010001, "Root-CA00000002", "MS00000003", values.issuers);
                 return true;
             }
             return false;

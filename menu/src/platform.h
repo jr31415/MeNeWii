@@ -30,6 +30,21 @@ struct Nand {
     // What a folder and all in it take up: blocks of 16 KB, and files and folders. False: cannot say.
     virtual bool usage(const std::string&, u32&, u32&) { return false; }
 };
+// Putting a save back into a title's data folder, owned by the title, as the Wii Menu does: the files
+// are put aside first, and moved in only when all are written. Names are from the data folder; a
+// folder comes before what it holds. Nothing else may use internal memory from begin() to end().
+struct SaveStore {
+    enum Result { kOk, kNotPlayed, kExists, kFailed };
+    virtual ~SaveStore() {}
+    virtual Result check(std::uint64_t title) = 0;    // whether begin() would take it: installed, and no save yet
+    virtual Result begin(std::uint64_t title) = 0;
+    virtual bool folder(const std::string& name, u8 perm, u8 attr) = 0;
+    virtual bool create(const std::string& name, u8 perm, u8 attr) = 0;
+    virtual bool write(const u8* data, size_t len) = 0;           // at the end of the file last created
+    virtual bool commit() = 0;
+    virtual void end() = 0;                           // drops what was not committed
+};
+
 // Writing to the SD card, one file at a time, while the card stays as open_card() took it up.
 struct CardStore {
     virtual ~CardStore() {}

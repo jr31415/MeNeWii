@@ -36,5 +36,6 @@ bool wii_card_encrypt(const u8 iv[16], Bytes& data);
 bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]);
 bool wii_device_cert(u8 certificate[0x180]);
 bool wii_device_id(u32& id);
+bool wii_identify_as_menu();
 
 }  // namespace mnw
