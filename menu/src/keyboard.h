@@ -5,7 +5,8 @@
 // from romaji, and a telephone's keypad of them.
 // A keyboard on a USB port types into it too: Enter is its OK and Escape its Quit.
 #pragma once
-#include "screen.h"
+#include "keyboard_tables.h"
+#include "sign_window.h"
 
 namespace mnw {
 
@@ -45,7 +46,7 @@ public:
 private:
     enum Phase { kAway, kAsked, kComing, kUp, kGoing };
     // What a button does; which of its kind is in Button::n.
-    enum Do { kQuit, kOk, kToTypewriter, kToKeypad, kChar, kDelete, kShift, kCaps, kSpace, kKana, kMark, kScript, kRoma, kTab, kPad, kPadMode, kPadCase, kEnter };
+    enum Do { kQuit, kOk, kToTypewriter, kToKeypad, kChar, kDelete, kShift, kCaps, kSpace, kKana, kMark, kScript, kRoma, kTab, kPad, kPadMode, kPadCase, kEnter, kPredict, kSign };
     struct Button {                                   // anything that can be pointed at and pressed
         Do what;
         int n;
@@ -69,7 +70,9 @@ private:
     void put(const char32_t* kana);                   // ... which it has become
     void arrange();                                   // shows the panes of the view and mode that are up
     void marks(bool at_once = false);                 // which of the kana marks the last letter can take
+    KeyLayout layout() const;                         // the typewriter's letters: the console's language's
     u32 ascii(int key) const;                         // what a key of the typewriter gives now
+    void language_keys();                             // shows the keys this language has, and how they are marked
     std::u32string taps(int key) const;               // what presses of a key of the keypad go through
     void letters();                                   // what the keys show
     void show_text();
@@ -103,6 +106,8 @@ private:
     int erasing_ = 0;                                 // frames Backspace has been held
     int eraser_ = -1;                                 // whose remote holds it
     int key_held_ = 0;                                // frames a USB keyboard's Backspace has been down
+    SignWindow signs_;                                // over a memo's keys
+    bool predict_ = false;                            // the dictionary's book, open or shut
 };
 
 }  // namespace mnw

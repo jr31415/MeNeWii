@@ -15,15 +15,16 @@ constexpr float kRise = 200;
 constexpr int kEraseFirst = 36, kEraseEvery = 9;      // Backspace held down
 constexpr int kTapTime = 90;                          // the keypad takes a letter as final this long after the last press
 
-// The typewriter's keys 0 to 49: what they give as they are and with Shift. 41 to 43 are Japan's.
-const char32_t kPlain[] = U"1234567890-qwertyuiopasdfghjkl:zxcvbnm,.=123[]'`/@";
-const char32_t kShifted[] = U"!\\#$%^&*()_QWERTYUIOPASDFGHJKL;ZXCVBNM<>+123{}\"?~¦";
 // The keypad's keys, 0 to 10 without 9, and what their presses go through.
 const char32_t* const kTaps[] = {U".,?@-_!1", U"abc2", U"def3", U"ghi4", U"jkl5", U"mno6", U"pqrs7", U"tuv8", U"wxyz9", U"", U" 0"};
 // (U+E057 is the console font's own sign for a space.)
 const char* const kLabels[] = {".,?@", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", ("\xEE\x81\x97" "0")};
 const char* const kDigits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0"};
 const char* const kModes[] = {"Abc", "abc", "ABC", "123"};
+// By the console's language: the dictionary's name, the signs' first page and the word that shuts them.
+const char* const kCodes[] = {"", "EN", "DE", "FR", "ES", "IT", "NL"};
+const int kSigns[] = {0, 0, 0, 1, 2, 1, 3};
+const char* const kClose[] = {"Close", "Close", "Schließen", "Fermer", "Cerrar", "Chiudi", "Sluiten"};
 
 // The kana table, row by row, and the keypad's kana keys. 9 is the key that marks the last one.
 const char32_t kTable[] = U"あかさたなはまやらわいきしちにひみゆりをうくすつぬふむよるんえけせてねへめ！れ、おこそとのほも？ろ。";
@@ -107,7 +108,7 @@ bool letter(u32 c) { return lower(c) || upper(c); }
 std::string utf8(u32 c) { std::string s; put_utf8(s, c); return s; }
 }  // namespace
 
-Keyboard::Keyboard(Shared& s) : s_(s) {}
+Keyboard::Keyboard(Shared& s) : s_(s), signs_(s) {}
 
 bool Keyboard::load() {
     if (keys_) return true;
@@ -121,7 +122,8 @@ bool Keyboard::load() {
         box_ = one_line_.get();
         pad_ = make("fs_vk_cellphone_a");
         keys_ = make("fs_vk_ascii_keytop_a");
-        for (const char* n : {"N_KeyChange_USEU", "N_modeSelect_kr", "P_key_41", "P_key_42", "P_key_43", "P_key_LF", "P_SHIFTMark", "P_CAPSMark", "P_key_HENKAN",
+        signs_.load(a);
+        for (const char* n : {"N_modeSelect_kr", "P_key_LF", "P_key_HENKAN",
                               "W_JP_Chng_sign", "P_Gkey_00", "P_Gkey_11", "P_Gkey_22", "P_Gkey_33", "P_Gkey_44", "P_Gkey_LF", "P_Gkey_HENKAN"})
             if (Pane* p = keys_->pane(n)) p->show(false);
         for (const char* n : {"N_CP_onlyEU", "N_CP_LF_all", "N_othersBT_JP", "P_HENKAN_JP"})
@@ -159,13 +161,15 @@ bool Keyboard::load() {
             return button(what, n, keys_.get(), "P_" + name, "B_" + name, key, "P_" + model);
         };
         typewriter_.clear();
-        for (int i = 0; i < 50; i++)
-            if (i < 41 || i > 43) typewriter_.push_back(top(kChar, i, fmt("key_%02d", i), "key_00"));
+        for (int i = 0; i < 50; i++) typewriter_.push_back(top(kChar, i, fmt("key_%02d", i), "key_00"));
         typewriter_.push_back(top(kDelete, 0, "key_DELETE", "key_DELETE"));
         typewriter_.push_back(top(kShift, 0, "key_SHIFT", "key_SHIFT"));
         typewriter_.push_back(top(kCaps, 0, "key_CAPS", "key_CAPS"));
         typewriter_.push_back(top(kSpace, 0, "key_SPACE", "key_SPACE"));
         typewriter_.push_back(top(kEnter, 0, "key_LF", "key_LF"));
+        // A memo's two more: the dictionary and the signs.
+        const char* const more[] = {"USEU_prdc_lang", "USEU_Chng_sign"};
+        for (int i = 0; i < 2; i++) typewriter_.push_back(button(i ? kSign : kPredict, 0, keys_.get(), std::string("W_") + more[i], std::string("B_") + more[i], key, std::string("W_") + more[i]));
         grid_.clear();
         for (int i = 0; i < 56; i++)                  // five rows of eleven, the first column not used; the long mark
             if (i == 55 || i % 11) grid_.push_back(top(kKana, i, fmt("Gkey_%02d", i), i == 55 ? "Gkey_55" : "Gkey_00"));
@@ -210,7 +214,8 @@ void Keyboard::open(const Field& f) {
     if (!load()) return;
     two_lines_ = f.two_lines;
     page_ = f.page;
-    bar_->set_text("T_BT_cancel", s_.files.text(page_ ? 35 : 37));       // "Back" keeps what was written, "Quit" does not
+    // "Back" keeps what was written, "Quit" does not. (On a memo the Dutch console says "Stoppen", another message.)
+    bar_->set_text("T_BT_cancel", s_.files.text(page_ ? (s_.set.language == 6 ? 38 : 35) : 37));
     masked_ = f.masked;
     box_ = (two_lines_ ? two_line_ : one_line_).get();
     const bool own = korea_ && !two_lines_;
@@ -259,6 +264,8 @@ void Keyboard::open(const Field& f) {
     if (Pane* p = keys_->pane("P_key_LF")) p->show(page_);
     if (Pane* p = pad_->pane("N_CP_LF_all")) p->show(page_);
     for (auto* list : lists()) for (Button& b : *list) if (b.what == kEnter) b.off = !page_;
+    language_keys();
+    signs_.shut();
     arrange();
     // What is chosen is lit: the view, the mode, the tab, the script and what romaji makes.
     for (auto* list : lists())
@@ -333,9 +340,41 @@ void Keyboard::marks(bool at_once) {
     }
 }
 
+KeyLayout Keyboard::layout() const {
+    if (japan_ || korea_) return kKeysUS;
+    switch (s_.set.language) {
+    case 1: return s_.set.region == 2 ? kKeysUK : kKeysUS;
+    case 2: return kKeysGerman;
+    case 3: return kKeysFrench;
+    case 4: return kKeysSpanish;
+    case 5: return kKeysItalian;
+    case 6: return kKeysDutch;
+    default: return kKeysUS;
+    }
+}
+
+void Keyboard::language_keys() {
+    auto show = [&](const char* name, bool on) { if (Pane* p = keys_->pane(name)) p->show(on); };
+    const int language = s_.set.language >= 1 && s_.set.language <= 6 && !japan_ && !korea_ ? s_.set.language : 1;
+    const bool words = language == 1 || language == 6;          // the others have arrows on Caps and Shift and a bare space bar
+    for (const char* n : {"T_key_CAPS", "T_key_SHIFT", "T_key_SPACE"}) show(n, words);
+    for (const char* n : {"P_CAPSMark", "P_SHIFTMark"}) show(n, !words);
+    const bool more = page_ && !japan_ && !korea_;
+    show("N_KeyChange_USEU", more);
+    show("P_prdc_ON", predict_);
+    show("P_prdc_OFF", !predict_);
+    keys_->set_text("T_USEU_prdc_lang", kCodes[language]);
+    keys_->set_text("T_USEU_Chng_sign", language >= 3 && language <= 5 ? "€åα" : "€éα");
+    for (Button& b : typewriter_) {
+        if (b.what == kPredict || b.what == kSign) b.off = !more;
+        if (b.what != kChar) continue;
+        b.off = kKeys[layout()][0][b.n] == U' ';
+        if (Pane* p = keys_->pane(b.pane)) p->show(!b.off);
+    }
+}
+
 u32 Keyboard::ascii(int n) const {
-    u32 c = shift_ ? (u32)kShifted[n] : (u32)kPlain[n];
-    if (letter(c)) c = (u32)(shift_ != caps_ ? kShifted[n] : kPlain[n]);
+    u32 c = (u32)kKeys[layout()][(shift_ ? 2 : 0) + (caps_ ? 1 : 0)][n];
     // Spelling kana, a few of the keys give Japan's signs.
     if (jp_ && roma_ && !shift_) {
         if (n == 10) c = U'ー';
@@ -358,8 +397,7 @@ std::u32string Keyboard::taps(int key) const {
 }
 
 void Keyboard::letters() {
-    for (int i = 0; i < 50; i++)
-        if (i < 41 || i > 43) keys_->set_text(fmt("T_key_%02d", i), utf8(ascii(i)));
+    for (int i = 0; i < 50; i++) keys_->set_text(fmt("T_key_%02d", i), utf8(ascii(i)));
     for (int i = 0; i < 55; i++)
         if (i % 11) keys_->set_text(fmt("T_Gkey_%02d", i), utf8(script((u32)kTable[i - i / 11 - 1], kata_)));
     keys_->set_text("T_Gkey_55", "ー");
@@ -479,6 +517,7 @@ void Keyboard::erase() {
 
 void Keyboard::finish(bool ok) {
     commit();
+    signs_.shut();
     animate(tools_[ok ? 1 : 0], "pushed");
     confirmed_ = ok;
     phase_ = kGoing;
@@ -515,6 +554,19 @@ void Keyboard::press(int i) {
     case kSpace: commit(); type(' '); break;
     case kEnter: commit(); type('\n'); break;
     case kDelete: erase(); break;
+    case kPredict:                                    // the book opens and shuts; no words are suggested yet
+        predict_ = !predict_;
+        language_keys();
+        s_.play(predict_ ? "WIPL_SE_SK_PREDICT_ON" : "WIPL_SE_SK_PREDICT_OFF");
+        break;
+    case kSign: {
+        commit();
+        s_.play("WIPL_SE_BT_PUSH");
+        const int language = s_.set.language >= 1 && s_.set.language <= 6 ? s_.set.language : 1;
+        signs_.open(kSignFirst[kSigns[language]], kClose[language]);
+        for (Button& o : typewriter_) if (o.over) { o.over = false; if (&o != &b) animate(o, "focus-out"); }
+        break;
+    }
     case kShift:                                      // Shift, and Shift again: Caps
         if (shift_) caps_ = true;
         shift_ = !shift_;
@@ -642,13 +694,18 @@ bool Keyboard::step(bool input) {
     if (phase_ == kAsked && t_ >= kWaitIn) { phase_ = kComing; t_ = 0; }
     else if (phase_ == kComing && t_ >= kMove) { phase_ = kUp; t_ = 0; }
     else if (phase_ == kGoing && t_ >= kWaitOut + kMove) { phase_ = kAway; return true; }
-    if (phase_ != kUp || !input) return false;
+    if (phase_ != kUp) return false;
+    if (signs_.active()) {                            // the signs' window is over the keys, and has the pointer
+        if (const u32 c = signs_.step(input)) type(c);
+        return false;
+    }
+    if (!input) return false;
 
     hover();
     const std::vector<Button*> all = shown();
     int back = 0;                                     // where Backspace is in `all`
     for (size_t i = 0; i < all.size(); i++) if (all[i]->what == kDelete) back = (int)i;
-    for (int n = 0; n < kPads && phase_ == kUp; n++) {
+    for (int n = 0; n < kPads && phase_ == kUp && !signs_.active(); n++) {
         const Pointer& p = s_.ptr[n];
         if (!p.on || !(p.down & kA)) continue;
         for (size_t i = 0; i < all.size(); i++) {
@@ -692,7 +749,7 @@ void Keyboard::draw() {
     bar_->draw(s_.proj, Mtx(), a);
     if (!page_) box_->draw(s_.proj, at, a);
     (phone_ ? pad_ : keys_)->draw(s_.proj, at, a);
-    if (page_) return;                                // the page shows the text and the cursor
+    if (page_) { signs_.draw(a); return; }            // the page shows the text and the cursor
 
     // After the text: the keypad's letter under way, in red, and the cursor.
     const Pane& line = box_->at(text_pane_);
