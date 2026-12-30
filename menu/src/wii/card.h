@@ -22,6 +22,8 @@ public:
     bool close() override;
     bool remove(const std::string& path) override;
     bool size(const std::string& path, u32& bytes) override;
+    // Adds to the end of a text file, taking up the card first if need be; for the log.
+    bool append(const std::string& path, const std::string& text);
     mutex_t lock = LWP_MUTEX_NULL;                    // held while the slot's driver is restarted
 
 private:

@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "card_values.h"
+#include "report.h"
 #include "sd_channels.h"
 #include "titles.h"
 
@@ -18,6 +19,11 @@ constexpr u32 kBlock = 128 * 1024;                    // as blocks are shown
 constexpr int kDeepest = 8;
 constexpr u32 kPathRoom = 63 - 30;                    // past "/title/xxxxxxxx/xxxxxxxx/data/"
 constexpr u32 kEntriesMost = 4096;
+
+CardCopy failed(int line) {
+    report("copy to the card: gave up at save_card.cpp:%d", line);
+    return CardCopy::kFailed;
+}
 
 std::string title_dir(u64 id) { return fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id); }
 
@@ -142,19 +148,19 @@ bool can_export(Shared& s) {
 }  // namespace
 
 CardCopy may_copy_channel_to_card(Shared& s, Nand& card, u64 id) {
-    if (!can_export(s)) return CardCopy::kFailed;
+    if (!can_export(s)) return failed(__LINE__);
     // A file there already stays, unless it is too short to be anything: as the Wii Menu has it.
     Bytes past;
     if (card.read(card_channel_path(id), past, kHead, 1) && !past.empty()) return CardCopy::kExists;
     ChannelParts p;
-    if (!gather_channel(s, id, p)) return CardCopy::kFailed;
+    if (!gather_channel(s, id, p)) return failed(__LINE__);
     return p.total > s.card_store->room() || p.total > 0xFFFFFFFFull ? CardCopy::kNoRoom : CardCopy::kOk;
 }
 
 CardCopy copy_channel_to_card(Shared& s, u64 id) {
     CardStore* card = s.card_store;
     ChannelParts p;
-    if (!can_export(s) || !gather_channel(s, id, p)) return CardCopy::kFailed;
+    if (!can_export(s) || !gather_channel(s, id, p)) return failed(__LINE__);
     if (p.total > card->room() || p.total > 0xFFFFFFFFull) return CardCopy::kNoRoom;
     const CardValues* values = card_values(s.nand);
 
@@ -171,14 +177,14 @@ CardCopy copy_channel_to_card(Shared& s, u64 id) {
     u8 sum[16];
     md5(head.data(), head.size(), sum);
     std::memcpy(&head[0x0C], sum, 16);
-    if (!s.card_encrypt(values->start, head) || !s.card_encrypt(values->start, icon)) return CardCopy::kFailed;
+    if (!s.card_encrypt(values->start, head) || !s.card_encrypt(values->start, icon)) return failed(__LINE__);
 
     u32 console = 0;
     Bytes own(kCert, 0), signer(kCert, 0);
-    if (!s.device_id(console) || !s.device_cert(own.data())) return CardCopy::kFailed;
+    if (!s.device_id(console) || !s.device_cert(own.data())) return failed(__LINE__);
 
     const std::string path = card_channel_path(id);
-    if (!card->create(path)) return CardCopy::kFailed;
+    if (!card->create(path)) return failed(__LINE__);
     u32 at = kChannelHead + (u32)icon.size();
     Sha1 hash;
     auto put = [&](const Bytes& b) {
@@ -233,8 +239,9 @@ CardCopy copy_channel_to_card(Shared& s, u64 id) {
     };
     const bool ok = all();
     if (card->close() && ok) return CardCopy::kOk;
+    report("copy to the card: the file was not completed");
     card->remove(path);
-    return CardCopy::kFailed;
+    return failed(__LINE__);
 }
 
 std::string card_save_path(u64 id) {
@@ -285,18 +292,18 @@ bool save_on_card(Nand& card, u64 id) {
 }
 
 CardCopy may_copy_save_to_card(Shared& s, Nand& card, u64 id) {
-    if (!s.card_store || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id || !card_values(s.nand)) return CardCopy::kFailed;
+    if (!s.card_store || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id || !card_values(s.nand)) return failed(__LINE__);
     if (save_on_card(card, id)) return CardCopy::kExists;
     std::vector<Entry> entries;
-    if (!walk(s.nand, title_dir(id) + "/data", "", 0, entries)) return CardCopy::kFailed;
+    if (!walk(s.nand, title_dir(id) + "/data", "", 0, entries)) return failed(__LINE__);
     return file_size(entries) > s.card_store->room() ? CardCopy::kNoRoom : CardCopy::kOk;
 }
 
 CardCopy copy_save_to_card(Shared& s, u64 id) {
     CardStore* card = s.card_store;
-    if (!card || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id) return CardCopy::kFailed;
+    if (!card || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id) return failed(__LINE__);
     const CardValues* values = card_values(s.nand);
-    if (!values) return CardCopy::kFailed;
+    if (!values) return failed(__LINE__);
 
     // The banner: a game's is a file of its save, a data-only title's its first content.
     const std::string data = title_dir(id) + "/data";
@@ -304,16 +311,16 @@ CardCopy copy_save_to_card(Shared& s, u64 id) {
     u8 perm = kPerm, attr = 0;
     if (data_only_title(id)) {
         const std::string path = content_path(s.nand, title_dir(id), 0);
-        if (path.empty() || !s.nand.read(path, banner, 0x40)) return CardCopy::kFailed;
+        if (path.empty() || !s.nand.read(path, banner, 0x40)) return failed(__LINE__);
     } else {
-        if (!s.nand.read(data + "/banner.bin", banner)) return CardCopy::kFailed;
+        if (!s.nand.read(data + "/banner.bin", banner)) return failed(__LINE__);
         s.nand.attributes(data + "/banner.bin", perm, attr);
     }
-    if (banner.size() < kBannerLeast || banner.size() > kBannerMost || std::memcmp(banner.data(), "WIBN", 4)) return CardCopy::kFailed;
-    if (View(banner).r32(4) & 1) return CardCopy::kFailed;                       // not to be copied
+    if (banner.size() < kBannerLeast || banner.size() > kBannerMost || std::memcmp(banner.data(), "WIBN", 4)) return failed(__LINE__);
+    if (View(banner).r32(4) & 1) return failed(__LINE__);                       // not to be copied
 
     std::vector<Entry> entries;
-    if (!walk(s.nand, data, "", 0, entries)) return CardCopy::kFailed;
+    if (!walk(s.nand, data, "", 0, entries)) return failed(__LINE__);
     const u64 total = file_size(entries), files = total - kHead - kInfo - kSeal;
     if (total > 0xFFFFFFFFull || total > card->room()) return CardCopy::kNoRoom;
 
@@ -327,16 +334,16 @@ CardCopy copy_save_to_card(Shared& s, u64 id) {
     u8 sum[16];
     md5(head.data(), head.size(), sum);
     std::memcpy(&head[0x0E], sum, 16);
-    if (!s.card_encrypt(values->start, head)) return CardCopy::kFailed;
+    if (!s.card_encrypt(values->start, head)) return failed(__LINE__);
 
     u32 console = 0;
     u8 mac[6] = {};
     Bytes own(kCert, 0), signer(kCert, 0);
-    if (!s.device_id(console) || !s.device_cert(own.data())) return CardCopy::kFailed;
+    if (!s.device_id(console) || !s.device_cert(own.data())) return failed(__LINE__);
     if (s.mac_address) s.mac_address(mac);
 
     const std::string path = card_save_path(id);
-    if (!card->create(path)) return CardCopy::kFailed;
+    if (!card->create(path)) return failed(__LINE__);
     u32 at = kHead;
     Sha1 hash;
     auto put = [&](const Bytes& b) {
@@ -396,8 +403,9 @@ CardCopy copy_save_to_card(Shared& s, u64 id) {
     };
     const bool ok = all();
     if (card->close() && ok) return CardCopy::kOk;
+    report("copy to the card: the file was not completed");
     card->remove(path);
-    return CardCopy::kFailed;
+    return failed(__LINE__);
 }
 
 CardRestore may_restore_save(Shared& s, u64 id) {

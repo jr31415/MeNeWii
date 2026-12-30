@@ -17,10 +17,13 @@
 #include "aim.h"
 #include "card.h"
 #include "gc_cards.h"
+#include "log.h"
 #include "save_store.h"
 #include "title_export.h"
 #include "title_import.h"
 #include "menu_words.h"
+#include "report.h"
+#include "card_values.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -43,17 +46,57 @@ volatile bool power_pressed, reset_pressed;
 // possible because the loader keeps full hardware access (<ahb_access/> in meta.xml). The second
 // check's place is the one libruntimeiospatch names.
 void open_nand() {
-    if (*(volatile u32*)0xCD800064 == 0xFFFFFFFF) {
+    int files_done = 0, identity_done = 0, user_done = 0;
+    const u32 access = *(volatile u32*)0xCD800064;
+    if (access == 0xFFFFFFFF) {
         *(volatile u16*)0xCD8B420A = 0;               // lift write protection on IOS memory
-        static const u8 files[] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66}, identity[] = {0x28, 0x03, 0xD1, 0x23};
-        for (u8* p = (u8*)0x93400000; p < (u8*)0x94000000 - sizeof files; p += 2) {
-            if (p[0] == files[0] && !std::memcmp(p, files, sizeof files)) p[2] = 0xE0;
-            else if (p[0] == identity[0] && !std::memcmp(p, identity, sizeof identity)) p[2] = p[3] = 0;
+        static const u8 files[] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66}, identity[] = {0x28, 0x03, 0xD1, 0x23}, user[] = {0xD1, 0x2A, 0x1C, 0x39};
+        // IOS says where its own memory begins.
+        u32 from = *(volatile u32*)0x80003134;
+        if (from < 0x90000000 || from >= 0x93F00000) from = 0x93400000;
+        for (u8* p = (u8*)from; p < (u8*)0x94000000 - sizeof files; p += 2) {
+            if (p[0] == files[0] && !std::memcmp(p, files, sizeof files)) p[2] = 0xE0, files_done++;
+            else if (p[0] == identity[0] && !std::memcmp(p, identity, sizeof identity)) p[2] = p[3] = 0, identity_done++;
+            else if (p[0] == user[0] && !std::memcmp(p, user, sizeof user)) p[0] = 0x46, p[1] = 0xC0, user_done++;
             else continue;
             DCFlushRange((void*)((u32)p & ~31), 64);
         }
     }
     ISFS_Initialize();
+    report("IOS%d rev %d, full hardware access %s; patched: files %d, identify %d, user %d", (int)IOS_GetVersion(), (int)IOS_GetRevision(),
+           access == 0xFFFFFFFF ? "yes" : "NO", files_done, identity_done, user_done);
+}
+
+// Tries each thing the console does for a copy to the SD card, and says in the log what it answered.
+void self_test(Nand& nand) {
+    static u64 title ATTRIBUTE_ALIGN(32);
+    const s32 t = ES_GetTitleID(&title);
+    report("test: running as %08x%08x (%d)", (unsigned)(title >> 32), (unsigned)title, (int)t);
+    u32 id = 0;
+    static u8 cert[0x180];
+    report("test: device id %s, device certificate %s", wii_device_id(id) ? "ok" : "FAILED", wii_device_cert(cert) ? "ok" : "FAILED");
+    const u8 iv[16] = {};
+    Bytes block(16, 0);
+    report("test: card encryption %s", wii_card_encrypt(iv, block) ? "ok" : "FAILED");
+    const u8 hash[20] = {};
+    u8 signature[60];
+    report("test: signing %s", wii_sign(hash, signature, cert) ? "ok" : "FAILED");
+    ES_GetTitleID(&title);
+    report("test: now running as %08x%08x", (unsigned)(title >> 32), (unsigned)title);
+    report("test: menu's card values %s", card_values(nand) ? "found" : "NOT FOUND");
+    // Somebody else's save folder, closed to all but its owner.
+    const std::vector<std::string> games = nand.list("/title/00010000");
+    int open = 0, saves = 0;
+    for (const std::string& g : games) {
+        const std::string data = "/title/00010000/" + g + "/data";
+        u32 size = 0;
+        if (nand.size(data + "/banner.bin", size)) saves++;
+        if (!nand.list(data).empty()) open++;
+    }
+    report("test: %u game folders, %d save folders readable, %d banners", (unsigned)games.size(), open, saves);
+    const s32 fd = ISFS_Open("/shared2/sys/net/02/config.dat", ISFS_OPEN_RW);
+    report("test: network settings open for writing: %d", (int)fd);
+    if (fd >= 0) ISFS_Close(fd);
 }
 
 // Read-only.
@@ -294,6 +337,8 @@ void set_dimmed(bool dimmed) {
 // One piece of work at a time beside the picture: reading what a channel shows when it is opened.
 lwp_t worker = LWP_THREAD_NULL;
 std::function<void()> job;
+volatile bool working;
+std::function<void()> write_log;                      // puts what has gathered on the card
 void finish_background() {
     if (worker != LWP_THREAD_NULL) LWP_JoinThread(worker, nullptr);
     worker = LWP_THREAD_NULL;
@@ -301,9 +346,11 @@ void finish_background() {
 void background(std::function<void()> f) {
     finish_background();
     job = std::move(f);
-    if (LWP_CreateThread(&worker, [](void*) -> void* { job(); job = nullptr; return nullptr; }, nullptr, nullptr, 256 * 1024, 40) < 0) {
+    working = true;
+    if (LWP_CreateThread(&worker, [](void*) -> void* { job(); job = nullptr; if (write_log) write_log(); working = false; return nullptr; }, nullptr, nullptr, 256 * 1024, 40) < 0) {
         worker = LWP_THREAD_NULL;
         job(); job = nullptr;
+        working = false;
     }
 }
 
@@ -451,6 +498,8 @@ Chosen run() {
     set.mono = CONF_GetSoundMode() == CONF_SOUND_MONO;
     bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
     gfx::gx_init(wide);
+    wii_log_start();
+    report("=== MeNeWii built " __DATE__ " " __TIME__ " ===");
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     open_nand();
     IsfsNand nand;
@@ -513,14 +562,21 @@ Chosen run() {
     static WiiGcCards memcards;
     sh.gc_cards = &memcards;
     // Everything else is loaded while the health and safety notice is up.
-    struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
+    static std::string unwritten;
+    write_log = [&sd] {
+        unwritten += wii_log_take();
+        if (!unwritten.empty() && sd.append("/menewii/log.txt", unwritten)) unwritten.clear();
+    };
+    struct Loader { Menu& menu; Nand& nand; std::string problem; volatile bool done; } loader{menu, nand, "", false};
     lwp_t thread;
     LWP_CreateThread(&thread, [](void* p) -> void* {
         Loader& j = *(Loader*)p;
-        try { j.menu.load(); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        try { j.menu.load(); self_test(j.nand); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        j.done = true;
         return nullptr;
     }, &loader, nullptr, 256 * 1024, 40);
     gfx::gx_black(false);
+    int frames = 0;
     // The power and Reset buttons are acted on once the picture has faded out.
     while (!menu.shut() && (menu.leave == Leave::kNone || power_pressed || reset_pressed) && loader.problem.empty()) {
         if (power_pressed || reset_pressed) menu.shut_down();
@@ -535,6 +591,7 @@ Chosen run() {
         gfx::frame_begin();
         menu.draw();
         gfx::frame_end();
+        if (loader.done && !working && !(++frames % 120)) write_log();
     }
     gfx::gx_black(true);
     VIDEO_WaitVSync();
@@ -544,6 +601,8 @@ Chosen run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();
+    write_log();
+    write_log = nullptr;
     if (!loader.problem.empty()) throw Error(loader.problem);
     return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0};
 }

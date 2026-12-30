@@ -1,4 +1,6 @@
 #include "net.h"
+
+#include "report.h"
 #include <gccore.h>
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
@@ -44,11 +46,12 @@ int why_down() {
 int through() {
     s32 up = -EAGAIN;
     for (int i = 0; i < 100 && up == -EAGAIN; i++) { up = net_init(); if (up == -EAGAIN) usleep(100 * 1000); }
-    if (up < 0) return why_down();
+    report("net: up %d", (int)up);
+    if (up < 0) { const int why = why_down(); report("net: why down %d", why); return why; }
     const hostent* host = net_gethostbyname(kServer);
-    if (!host || !host->h_addr_list || !host->h_addr_list[0]) return -52100;
+    if (!host || !host->h_addr_list || !host->h_addr_list[0]) { report("net: the test server's name was not found"); return -52100; }
     const s32 s = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (s < 0) return -52200;
+    if (s < 0) { report("net: no socket: %d", (int)s); return -52200; }
     sockaddr_in to;
     std::memset(&to, 0, sizeof to);
     to.sin_len = 8;
@@ -64,6 +67,7 @@ int through() {
         good = got == 12 && !std::memcmp(answer, "HTTP/1.", 7) && !std::memcmp(answer + 9, "200", 3);
     }
     net_close(s);
+    report("net: the test server %s", good ? "answered" : "did not answer");
     return good ? 1 : -52200;
 }
 
@@ -83,16 +87,21 @@ void* scan(void*) {
     std::memset(records, 0, sizeof records);
     // The driver is asked for, used and given back. (libogc's WD_ScanOnce keeps it if it cannot start.)
     const s32 lock = NCD_LockWirelessDriver();
-    const bool started_up = WD_Init(AOSSAPScan) >= 0;
+    const s32 init = WD_Init(AOSSAPScan);
+    const bool started_up = init >= 0;
+    report("net: scan: lock %d, start %d", (int)lock, (int)init);
     bool good = false;
     if (started_up) {
         ScanParameters how;
         WD_SetDefaultScanParameters(&how);
-        good = WD_Scan(&how, records, sizeof records) >= 0;
+        const s32 r = WD_Scan(&how, records, sizeof records);
+        good = r >= 0;
+        report("net: scan: %d", (int)r);
         WD_Deinit();
     }
     NCD_UnlockWirelessDriver(lock);
     if (good) seen = parse_scan(records, sizeof records);
+    report("net: scan found %u", (unsigned)seen.size());
     scanned = good ? 1 : -1;
     return nullptr;
 }

@@ -12,7 +12,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <cstring>
+
+#include "report.h"
 
 namespace mnw {
 
@@ -34,6 +37,7 @@ bool WiiCard::mount() {
     __io_wiisd.shutdown();
     mounted_ = __io_wiisd.startup() && __io_wiisd.isInserted() && fatMountSimple(kName, &__io_wiisd);
     LWP_MutexUnlock(lock);
+    if (!mounted_) report("sd: the card could not be taken up");
     return mounted_;
 }
 
@@ -74,18 +78,34 @@ bool WiiCard::create(const std::string& path) {
     const std::string f = std::string(kName) + ":" + path;
     for (size_t i = f.find('/', std::strlen(kName) + 2); i != std::string::npos; i = f.find('/', i + 1)) mkdir(f.substr(0, i).c_str(), 0777);
     file_ = std::fopen(f.c_str(), "w+b");
+    if (!file_) report("sd: cannot create %s (errno %d)", path.c_str(), errno);
     return file_ != nullptr;
 }
 
 bool WiiCard::write(u32 at, const u8* data, size_t len) {
     FILE* h = (FILE*)file_;
-    return h && !std::fseek(h, (long)at, SEEK_SET) && std::fwrite(data, 1, len, h) == len;
+    const bool ok = h && !std::fseek(h, (long)at, SEEK_SET) && std::fwrite(data, 1, len, h) == len;
+    if (!ok) report("sd: write of %u at %u failed (errno %d, file %s)", (unsigned)len, (unsigned)at, errno, h ? "open" : "not open");
+    return ok;
 }
 
 bool WiiCard::close() {
     const bool ok = !file_ || !std::fclose((FILE*)file_);
+    if (!ok) report("sd: closing the file failed (errno %d)", errno);
     file_ = nullptr;
     return ok;
+}
+
+bool WiiCard::append(const std::string& path, const std::string& text) {
+    if (!mounted_ && !(__io_wiisd.isInserted() && mount())) return false;
+    const std::string f = std::string(kName) + ":" + path;
+    for (size_t i = f.find('/', std::strlen(kName) + 2); i != std::string::npos; i = f.find('/', i + 1)) mkdir(f.substr(0, i).c_str(), 0777);
+    struct stat st;
+    const bool full = !stat(f.c_str(), &st) && st.st_size > 256 * 1024;    // begun again when it has grown long
+    FILE* h = std::fopen(f.c_str(), full ? "wb" : "ab");
+    if (!h) return false;
+    const bool ok = std::fwrite(text.data(), 1, text.size(), h) == text.size();
+    return !std::fclose(h) && ok;
 }
 
 bool WiiCard::remove(const std::string& path) {
@@ -114,7 +134,8 @@ bool with_card_key(s32 (*work)(u32, u32*, const void*, u32, void*), bool encrypt
         std::memcpy(in, &data[at], n);
         std::memcpy(chain, from, 16);
         if (!encrypting) std::memcpy(from, in + n - 16, 16);             // where the next piece goes on from
-        if (work(ES_KEY_SDCARD, chain, in, n, out) < 0) return false;
+        const s32 r = work(ES_KEY_SDCARD, chain, in, n, out);
+        if (r < 0) { report("es: %s with the card key failed: %d", encrypting ? "encrypting" : "decrypting", (int)r); return false; }
         if (encrypting) std::memcpy(from, out + n - 16, 16);
         std::memcpy(&data[at], out, n);
         at += n;
@@ -154,8 +175,9 @@ bool wii_identify_as_menu() {
     u8* certs = whole_file("/sys/cert.sys", certs_size);
     u8* tmd = whole_file("/title/00000001/00000002/content/title.tmd", tmd_size);
     u8* ticket = whole_file("/ticket/00000001/00000002.tik", ticket_size);
-    const bool ok = certs && tmd && ticket &&
-                    ES_Identify((signed_blob*)certs, certs_size, (signed_blob*)tmd, tmd_size, (signed_blob*)ticket, ticket_size, &key) >= 0;
+    const s32 r = certs && tmd && ticket ? ES_Identify((signed_blob*)certs, certs_size, (signed_blob*)tmd, tmd_size, (signed_blob*)ticket, ticket_size, &key) : -1;
+    const bool ok = r >= 0;
+    if (!ok) report("es: cannot identify as the menu: %d (certificates %s, tmd %s, ticket %s)", (int)r, certs ? "read" : "unread", tmd ? "read" : "unread", ticket ? "read" : "unread");
     std::free(certs);
     std::free(tmd);
     std::free(ticket);
@@ -169,7 +191,8 @@ bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]) {
     // menu already; otherwise it says it is, and if it may not, signs as whatever it was started as.
     static u64 title ATTRIBUTE_ALIGN(32);
     if (ES_GetTitleID(&title) < 0 || title != 0x0000000100000002ull) wii_identify_as_menu();
-    if (ES_Sign(in, 20, sig, (signed_blob*)cert) < 0) return false;
+    const s32 r = ES_Sign(in, 20, sig, (signed_blob*)cert);
+    if (r < 0) { report("es: signing failed: %d", (int)r); return false; }
     std::memcpy(signature, sig, 60);
     std::memcpy(certificate, cert, 0x180);
     return true;
@@ -177,14 +200,16 @@ bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]) {
 
 bool wii_device_cert(u8 certificate[0x180]) {
     static u8 cert[0x180] ATTRIBUTE_ALIGN(32);
-    if (ES_GetDeviceCert(cert) < 0) return false;
+    const s32 r = ES_GetDeviceCert(cert);
+    if (r < 0) { report("es: no device certificate: %d", (int)r); return false; }
     std::memcpy(certificate, cert, 0x180);
     return true;
 }
 
 bool wii_device_id(u32& id) {
     static u32 out[8] ATTRIBUTE_ALIGN(32);
-    if (ES_GetDeviceID(out) < 0) return false;
+    const s32 r = ES_GetDeviceID(out);
+    if (r < 0) { report("es: no device id: %d", (int)r); return false; }
     id = out[0];
     return true;
 }

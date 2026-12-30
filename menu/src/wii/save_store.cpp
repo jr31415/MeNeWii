@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "card.h"
+#include "report.h"
 
 namespace mnw {
 
@@ -42,7 +43,8 @@ bool is_file(const std::string& path) {
 // Becomes a title, or the menu again. IOS gives a title its own user only once the filesystem is
 // opened anew.
 bool become(u64 title) {
-    if (ES_SetUID(title) < 0) return false;
+    const s32 r = ES_SetUID(title);
+    if (r < 0) { report("es: cannot become %08x%08x: %d", (unsigned)(title >> 32), (unsigned)title, (int)r); return false; }
     ISFS_Deinitialize();
     return ISFS_Initialize() >= 0;
 }

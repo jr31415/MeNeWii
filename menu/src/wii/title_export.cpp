@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "card.h"
+#include "report.h"
 
 namespace mnw {
 
@@ -18,10 +19,12 @@ bool WiiTitleExport::begin(u64 title, const Bytes& tmd) {
     if (tmd.size() > kTmdMost) return false;
     // The key the contents come under goes by who asks: the menu gets the console's own.
     if (ES_GetTitleID(&now) < 0 || now != kMenu) wii_identify_as_menu();
-    if (ES_ExportTitleInit(title, (signed_blob*)given, tmd.size()) < 0) return false;
+    const s32 r = ES_ExportTitleInit(title, (signed_blob*)given, tmd.size());
+    if (r < 0) { report("export: begin of %08x%08x failed: %d (tmd of %u)", (unsigned)(title >> 32), (unsigned)title, (int)r, (unsigned)tmd.size()); return false; }
     title_ = title;
     begun_ = true;
     if (!std::memcmp(given, tmd.data(), tmd.size())) return true;
+    report("export: the console's description of the title is not the file's");
     end();
     return false;
 }
@@ -29,6 +32,7 @@ bool WiiTitleExport::begin(u64 title, const Bytes& tmd) {
 bool WiiTitleExport::open(u32 content) {
     if (!begun_) return false;
     fd_ = ES_ExportContentBegin(title_, content);
+    if (fd_ < 0) report("export: content %08x cannot be opened: %d", (unsigned)content, (int)fd_);
     return fd_ >= 0;
 }
 
@@ -38,7 +42,8 @@ bool WiiTitleExport::read(size_t len, Bytes& out) {
     const size_t whole = (len + 63) & ~(size_t)63;
     std::memset(buf, 0, whole);
     // libogc takes no length that is not a multiple of 32; what is past the content's end is padding.
-    if (ES_ExportContentData(fd_, buf, (len + 31) & ~(size_t)31) < 0) return false;
+    const s32 r = ES_ExportContentData(fd_, buf, (len + 31) & ~(size_t)31);
+    if (r < 0) { report("export: reading %u failed: %d", (unsigned)len, (int)r); return false; }
     out.assign(buf, buf + whole);
     return true;
 }

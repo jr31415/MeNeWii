@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "card_install.h"
+#include "report.h"
 #include "erase.h"
 #include "gc_save.h"
 #include "save_card.h"
@@ -365,7 +366,8 @@ void DataScreen::press(Act act) {
                 case CardCopy::kFailed: check->note = kMsgCardFailed; break;
                 }
             } else check->note = kMsgCardBad;
-        } catch (const Error&) { check->note = kMsgCardFailed; }
+        } catch (const Error& e) { report("data management: %s", e.what()); check->note = kMsgCardFailed; }
+        if (check->note) report("data management: %08x%08x refused with message %u", (unsigned)(id >> 32), (unsigned)id, (unsigned)check->note);
         check->done = true;
     });
 }
@@ -442,7 +444,9 @@ void DataScreen::start_work() {
                 default: work->note = moving ? kMsgMoveFailed : kMsgCopyFailed; break;
                 }
             }
-        } catch (const Error&) { work->ok = false; work->note = kMsgCopyFailed; }
+        } catch (const Error& e) { report("data management: %s", e.what()); work->ok = false; work->note = kMsgCopyFailed; }
+        report("data management: act %d on %s %08x%08x from %s: %s (message %u)", (int)act, channel ? "channel" : "save", (unsigned)(id >> 32), (unsigned)id,
+               from_card ? "the card" : "the console", work->ok ? "done" : "failed", (unsigned)work->note);
         work->done = true;
     });
     state_ = kWorking;
