@@ -960,8 +960,7 @@ bool BoardScreen::step(bool input) {
                 notes_.hold(on);
                 s_.play("WIPL_SE_BOARD_HOLD");
             } else {
-                notes_.point(on);
-                open_note(on);
+                open_note(notes_.point(on));
             }
             return false;
         }

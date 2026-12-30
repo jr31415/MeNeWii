@@ -26,7 +26,8 @@ public:
     int under(float sx, float sy);
     const Letter& letter(int i) const { return now_[i].letter; }
     void remove(int i) { now_.erase(now_.begin() + i); pointed_ = taken_ = held_ = -1; }
-    void point(int i);                                // the pointer has come to rest on it; -1: on none
+    // The pointer has come to rest on it (-1: on none). It goes on top: returns where it is now.
+    int point(int i);
     // Picked up, a note goes where the hand goes: (dx, dy) is how far that has gone, layout units. Let
     // go, it lies there, brought within the board. drop returns it if it lies somewhere new.
     void hold(int i);
@@ -39,7 +40,7 @@ public:
 
 private:
     struct Note { Letter letter; std::string label; int wait; Play play; int blink; Tex stamp; };
-    using Page = std::vector<Note>;                   // the oldest first: it lies under the others
+    using Page = std::vector<Note>;                   // as they lie: each over those before it
     Page page(std::vector<Letter> letters, bool paste, int wait) const;
     void draw(const Page& notes, float dx);
     Shared& s_;

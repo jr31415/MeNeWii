@@ -6,7 +6,9 @@
 #include <cstring>
 #include <ctime>
 
+#include "files.h"
 #include "friends.h"
+#include "jpeg.h"
 #include "sysconf.h"
 
 namespace mnw {
@@ -25,6 +27,7 @@ void put32(u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u
 
 // What a message is for, from its flags.
 enum : u32 { kForRecipient = 1, kForAll = 2, kForProgram = 4, kForMenu = 8, kIncoming = 0x20, kFromAbove = 0x1000, kArrived = 0x200, kWhole = 0x200000 };
+constexpr size_t kPictureMost = 0x14000;          // bytes of a picture on the board
 
 std::string lowered(std::string s) {
     for (char& c : s) c = (char)std::tolower((unsigned char)c);
@@ -198,8 +201,21 @@ std::string encode_quoted(const std::string& s) {
     return out;
 }
 
+// A JPEG made into the picture the board keeps. One that cannot be read is replaced, as by the menu, by
+// the menu's own picture with a question mark; if even that fails the letter comes without.
+bool converted(MenuFiles& files, Bytes& photo) {
+    Bytes picture;
+    bool done = jpeg_to_odh(View(photo.data(), photo.size()), kPictureMost, picture);
+    if (!done && files.has("my_question.jpg")) {
+        const Bytes stand_in = files.file("my_question.jpg");
+        done = jpeg_to_odh(View(stand_in.data(), stand_in.size()), kPictureMost, picture);
+    }
+    if (done) photo.swap(picture); else photo.clear();
+    return done;
+}
+
 // Reads one message of the inbox into what goes on the board. False: it stays where it is.
-bool understand(const u8* e, const std::string& message, const std::string& own, const FriendList& friends, u32 now, Delivery& d) {
+bool understand(const u8* e, const std::string& message, const std::string& own, const FriendList& friends, u32 now, MenuFiles& files, Delivery& d) {
     const u32 flags = get32(e + 4), head_size = get32(e + 16);
     if (head_size > message.size()) return false;
     const std::string head = message.substr(0, head_size);
@@ -294,11 +310,11 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
     const u32 count = std::min<u32>(e[49], 2);
     for (u32 i = 0; i < count; i++) {
         const u32 type = get32(e + 104 + 4 * i);
-        if (type == 0x20000) return false;                                    // a JPEG: the menu converts it
         u32 as = 0;
         std::string kind = d.kind;
         size_t most = 0;
-        if (type == 0x20001 && d.kind == "txt") as = 1, kind = "odh", most = 0x14000 + 0x1400 - 1;
+        if (type == 0x20000 && d.kind == "txt") as = 1, kind = "odh", most = 0x80000;      // a JPEG, to be converted
+        else if (type == 0x20001 && d.kind == "txt") as = 1, kind = "odh", most = kPictureMost + 0x1400 - 1;
         else if (type == 0x30001 && !(i && d.attached_as[0] == 2)) as = 2, most = 0x1E000 - 1;
         else if (type == 0x30002 && d.kind == "txt") as = 4, kind = "dat", most = 0x2800 - 1;
         else continue;                                                        // the menu drops these too
@@ -307,8 +323,9 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
         bytes = decode64(part);                                               // attachments travel as base64
         if (bytes.size() != get32(e + 96 + 4 * i)) return false;
         if (bytes.size() > most) continue;
-        d.attached_as[i] = as;
         d.attached[i].assign(bytes.begin(), bytes.end());
+        if (type == 0x20000 && !converted(files, d.attached[i])) continue;
+        d.attached_as[i] = as;
         d.kind = kind;
     }
     return true;
@@ -562,7 +579,7 @@ int receive_mail(Shared& s, BoardStore& board) {
         Bytes bytes;
         if (!box.read(name, bytes, 0, size) || bytes.size() != size) continue;
         Delivery d;
-        if (!understand(e, std::string(bytes.begin(), bytes.end()), own, friends, now, d)) continue;
+        if (!understand(e, std::string(bytes.begin(), bytes.end()), own, friends, now, s.files, d)) continue;
         if (board.full()) break;
         // Somewhere in the part of the board that is for what comes in.
         const u32 chance = (id * 2654435761u + now * 1103515245u + 12345) >> 4;

@@ -1,6 +1,9 @@
 #include "odh.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 namespace mnw {
 
@@ -117,7 +120,120 @@ void write_block(const int coefficients[64], const int quant[64], u8* at, size_t
         }
     }
 }
+
+// The bits of a picture being written, from the top of each byte.
+struct Writer {
+    Bytes& out;
+    u32 held = 0;
+    int have = 0;
+    u16 code[2][12] = {};
+    u8 length[2][12] = {};
+    explicit Writer(Bytes& o) : out(o) {
+        for (int t = 0; t < 2; t++) {
+            u32 next = 0;
+            int symbol = 0;
+            for (int n = 1; n <= 11; n++, next <<= 1)
+                for (int i = 0; i < kCodes[t][n - 1]; i++) code[t][symbol] = (u16)next++, length[t][symbol] = (u8)n, symbol++;
+        }
+    }
+    void put(u32 value, int n) {
+        held = held << n | (value & ((1u << n) - 1));
+        for (have += n; have >= 8; have -= 8) out.push_back((u8)(held >> (have - 8)));
+    }
+    void symbol(int table, int s) { put(code[table][s], length[table][s]); }
+};
+
+int bits_of(int v) {
+    int n = 0;
+    for (v = std::abs(v); v; v >>= 1) n++;
+    return n;
+}
+
+void write_coefficients(Writer& w, int table, int& last, const int block[64]) {
+    auto number = [&](int v) {
+        const int n = bits_of(v);
+        w.symbol(table, n);
+        if (n) w.put((u32)(v < 0 ? v - 1 : v), n);
+    };
+    number(block[0] - last);
+    last = block[0];
+    int zeros = 0;
+    for (int i = 1; i < 64; i++) {
+        if (!block[i]) { zeros++; continue; }
+        const int n = bits_of(zeros);
+        w.symbol(0, n);
+        if (n) w.put((u32)zeros, n);
+        number(block[i]);
+        zeros = 0;
+    }
+    if (zeros) w.symbol(0, kEnd);
+}
 }  // namespace
+
+bool encode_odh(const u8* rgb, int width, int height, size_t limit, Bytes& out) {
+    if (width <= 0 || height <= 0 || width > 0x7FF || height > 0x7FF || limit <= kStart) return false;
+    const int cols = (width + 7) / 8, rows = (height + 7) / 8;
+
+    // The transform once: three blocks of frequencies for each place, however often they are rounded.
+    float cosine[8][8];
+    for (int x = 0; x < 8; x++)
+        for (int u = 0; u < 8; u++) cosine[x][u] = (float)((u ? 0.5 : 0.35355339059327373) * std::cos((2 * x + 1) * u * 3.14159265358979323846 / 16));
+    std::vector<float> frequencies((size_t)cols * rows * 3 * 64);
+    float* f = frequencies.data();
+    for (int r = 0; r < rows; r++)
+        for (int c = 0; c < cols; c++) {
+            float samples[3][64];
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    const u8* p = rgb + ((size_t)std::min(r * 8 + y, height - 1) * width + std::min(c * 8 + x, width - 1)) * 3;
+                    const int R = p[0], G = p[1], B = p[2], i = y * 8 + x;     // libjpeg's arithmetic
+                    samples[0][i] = (float)(((19595 * R + 38470 * G + 7471 * B + 32768) >> 16) - 128);
+                    samples[1][i] = (float)(((-11059 * R - 21709 * G + 32768 * B + (128 << 16) + 32767) >> 16) - 128);
+                    samples[2][i] = (float)(((32768 * R - 27439 * G - 5329 * B + (128 << 16) + 32767) >> 16) - 128);
+                }
+            for (int k = 0; k < 3; k++, f += 64) {
+                float mid[64];
+                for (int y = 0; y < 8; y++)
+                    for (int u = 0; u < 8; u++) {
+                        float sum = 0;
+                        for (int x = 0; x < 8; x++) sum += cosine[x][u] * samples[k][y * 8 + x];
+                        mid[y * 8 + u] = sum;
+                    }
+                for (int v = 0; v < 8; v++)
+                    for (int u = 0; u < 8; u++) {
+                        float sum = 0;
+                        for (int y = 0; y < 8; y++) sum += cosine[y][v] * mid[y * 8 + u];
+                        f[v * 8 + u] = sum;
+                    }
+            }
+        }
+
+    for (int quality = 100; quality > 0; quality -= 5) {
+        const int scale = quality < 50 ? 5000 / quality : 200 - 2 * quality;
+        int quant[2][64];
+        for (int t = 0; t < 2; t++)
+            for (int i = 0; i < 64; i++) quant[t][i] = std::max(1, std::min(255, (kQuant[t][i] * scale + 50) / 100));
+        out.assign(kStart, 0);
+        Writer w(out);
+        int last[3] = {0, 0, 0}, block[64];
+        const float* g = frequencies.data();
+        for (size_t place = 0; place < (size_t)cols * rows && out.size() <= limit; place++)
+            for (int k = 0; k < 3; k++, g += 64) {
+                const int t = k ? 1 : 0;
+                for (int i = 0; i < 64; i++) block[i] = (int)std::lround(g[kNatural[i]] / quant[t][kNatural[i]]);
+                write_coefficients(w, t, last[k], block);
+            }
+        if (w.have) w.put(0x7F, 8 - w.have);           // ones to the end of the byte, and to four bytes
+        while (out.size() % 4) out.push_back(0xFF);
+        if (out.size() > limit) continue;
+        std::memcpy(out.data(), "AJPG", 4);
+        const u32 head = (u32)width | (u32)height << 11 | (u32)quality << 24, size = (u32)out.size();
+        for (int i = 0; i < 4; i++) out[4 + i] = (u8)(head >> (24 - 8 * i)), out[8 + i] = (u8)(size >> (24 - 8 * i));
+        return true;
+    }
+    out.clear();
+    return false;
+}
 
 bool decode_odh(View data, OdhImage& out, int most) {
     try {

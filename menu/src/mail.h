@@ -11,7 +11,7 @@
 namespace mnw {
 
 // Moves the waiting messages to the board; returns how many. What it cannot file as the Wii Menu would
-// (a notice of a system update, a Mii, a JPEG picture, a script it cannot convert) it leaves in the inbox,
+// (a notice of a system update, a Mii, a script it cannot convert) it leaves in the inbox,
 // where the Wii Menu finds it.
 int receive_mail(Shared& s, BoardStore& board);
 // Queues the message that asks a new e-mail friend to register this console; false: nothing queued.

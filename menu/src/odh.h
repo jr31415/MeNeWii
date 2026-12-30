@@ -17,4 +17,9 @@ struct OdhImage {
 // False if it is not such a picture, or is damaged, or is wider or taller than `most`.
 bool decode_odh(View data, OdhImage& out, int most = 1024);
 
+// Writes such a picture from red, green and blue bytes, a row after another, as the menu writes one:
+// colour at full detail, at quality 100 or as many fives below it as it takes to come to no more than
+// `limit` bytes. False if it will not.
+bool encode_odh(const u8* rgb, int width, int height, size_t limit, Bytes& out);
+
 }  // namespace mnw

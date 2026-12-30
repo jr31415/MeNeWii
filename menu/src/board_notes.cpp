@@ -83,9 +83,12 @@ void BoardNotes::load(const Arc& board) {
 
 BoardNotes::Page BoardNotes::page(std::vector<Letter> letters, bool paste, int wait) const {
     Page out;
+    // The menu reads a day from its end, newest first, and lays each note over those before it: the
+    // oldest is on top.
+    std::reverse(letters.begin(), letters.end());
     const int n = (int)letters.size();
     for (int i = 0; i < n; i++) {
-        const int after = (n - 1 - i) * 13 / 3;       // the newest first, a little over four frames apart
+        const int after = i * 13 / 3;                 // the newest first, a little over four frames apart
         Note note{std::move(letters[i]), "", 0, Play(), 0, nullptr};
         if (note.letter.kind == Letter::kLetter) note.stamp = photo_stamp(note.letter.photo);
         note.label = label(note.letter);
@@ -114,23 +117,26 @@ int BoardNotes::under(float sx, float sy) {
         if (def_[k]) def_[k]->apply(0);
         return lyt_[k]->hit("B_Letter", sx, sy, s_.proj, Mtx::translate(n.letter.x, n.letter.y));
     };
-    if (pointed_ >= 0 && on(pointed_)) return pointed_;          // the one lifted lies on top
+    if (pointed_ >= 0 && on(pointed_)) return pointed_;          // the one lifted stays the one
     for (int i = (int)now_.size() - 1; i >= 0; i--) if (on(i)) return i;
     return -1;
 }
 
-void BoardNotes::point(int i) {
-    if (i == pointed_) return;
+int BoardNotes::point(int i) {
+    if (i == pointed_) return i;
     if (pointed_ >= 0) now_[pointed_].play.once(out_[std::min<u32>(now_[pointed_].letter.kind, 2)]);
     pointed_ = i;
-    if (i < 0) return;
+    if (i < 0) return i;
+    // The one pointed at goes over all the others, and stays there.
+    std::rotate(now_.begin() + i, now_.begin() + i + 1, now_.end());
+    pointed_ = i = (int)now_.size() - 1;
     now_[i].play.once(in_[std::min<u32>(now_[i].letter.kind, 2)]);
     s_.hover("WIPL_SE_BOARD_FOCUS", [&](const Pointer& p) { return under(p.x, p.y) == i; });
+    return i;
 }
 
 void BoardNotes::hold(int i) {
-    point(i);                                         // it is lifted, and lies on top
-    held_ = i;
+    held_ = i = point(i);                             // it is lifted, and lies on top
     from_x_ = now_[i].letter.x;
     from_y_ = now_[i].letter.y;
 }
@@ -178,11 +184,7 @@ void BoardNotes::draw(float dx, float next_dx) {
 }
 
 void BoardNotes::draw(const Page& notes, float dx) {
-    const int top = &notes == &now_ ? pointed_ : -1;
-    for (int j = 0; j <= (int)notes.size(); j++) {
-        const int i = j < (int)notes.size() ? j : top;            // the one pointed at goes on top
-        if (i < 0 || (j < (int)notes.size() && i == top)) continue;
-        const Note& n = notes[i];
+    for (const Note& n : notes) {
         const int k = (int)std::min<u32>(n.letter.kind, 2);
         if (n.wait || !lyt_[k]) continue;
         if (def_[k]) def_[k]->apply(0);
