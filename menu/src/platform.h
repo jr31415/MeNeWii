@@ -137,6 +137,6 @@ struct Settings {
     bool vwii = false;                                // a Wii U's Wii mode, whose menu has no Wii Settings
 };
 
-enum class Leave { kNone, kTitle, kDisc, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
+enum class Leave { kNone, kTitle, kDisc, kBackup, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
 
 }  // namespace mnw

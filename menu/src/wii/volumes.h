@@ -4,7 +4,9 @@
 #include <ogc/mutex.h>
 
 #include <functional>
+#include <memory>
 
+#include "disk_fs.h"
 #include "platform.h"
 
 namespace mnw {
@@ -24,20 +26,25 @@ private:
     std::string open_;
 };
 
-// A FAT32 drive on a USB port, taken up when first asked for.
+// A drive on a USB port (FAT32, NTFS or ext), taken up when first asked for.
 class WiiUsb : public Volume {
 public:
+    WiiUsb();
     ~WiiUsb() override;
     bool ready();                                     // false: there is none that can be read
     std::vector<Entry> entries(const std::string& dir) override;
     bool size(const std::string& path, std::uint64_t& bytes) override;
     bool read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) override;
+    Disk* disk() { return disk_.get(); }              // once ready(): for where its files lie
 
 private:
-    MountedFiles files_;
-    bool mounted_ = false;
+    mutex_t lock_ = LWP_MUTEX_NULL;
+    std::unique_ptr<Disk> disk_;
     std::uint64_t none_at_ = 0;                       // when there was last found to be none
 };
+
+// The SD card sector by sector, for where its files lie (512 bytes each). Only reads.
+std::unique_ptr<Disk> wii_card_disk();
 
 // From the console's one-time memory, which full hardware access lets be read. False without it.
 bool wii_common_key(u8 key[16]);

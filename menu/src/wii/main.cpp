@@ -16,6 +16,8 @@
 
 #include "aim.h"
 #include "card.h"
+#include "cios.h"
+#include "../boot/backup.h"
 #include "gc_cards.h"
 #include "log.h"
 #include "save_store.h"
@@ -440,7 +442,8 @@ void read_clock(Clock& c, std::int64_t shift) {
 }
 
 // A Wii game is started by a program of its own that sits high in memory, out of the game's way.
-[[noreturn]] void start_wii_disc() {
+// order: what to start instead of the disc in the drive, or null.
+[[noreturn]] void start_wii_disc(const backup::Order* order) {
     struct Dol { u32 from[18], to[18], len[18], bss, bss_len, entry; };
     const Dol& d = *(const Dol*)booter_dol;
     VIDEO_WaitVSync();                                // the black picture is up
@@ -448,6 +451,10 @@ void read_clock(Clock& c, std::int64_t shift) {
     u32 level;
     _CPU_ISR_Disable(level);
     (void)level;
+    // Left where the booter looks: a backup's place on the card or drive, or nothing.
+    if (order) std::memmove((void*)backup::kAt, order, sizeof *order);    // the menu's memory may be there
+    else *(u32*)backup::kAt = 0;
+    DCFlushRange((void*)backup::kAt, order ? sizeof *order : 32);
     for (int i = 0; i < 18; i++) {
         if (!d.len[i]) continue;
         std::memcpy((void*)d.to[i], booter_dol + d.from[i], d.len[i]);
@@ -481,7 +488,34 @@ struct Chosen {
     u64 title = 0;                                    // for kTitle
     DiscInfo disc;                                    // for kDisc
     bool progressive = false;                         // the console's setting as the menu left it
+    std::shared_ptr<backup::Order> backup;            // for kBackup
+    std::string problem;                              // ... or why it cannot be started
 };
+
+// Where a disc backup lies, for d2x to read it from.
+void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard& sd, WiiUsb& usb) {
+    const int slot = find_cios(nand);
+    std::unique_ptr<Disk> card;
+    Volume* v = nullptr;
+    Disk* disk = nullptr;
+    if (which.volume == 0 && sd.ready()) { card = wii_card_disk(); v = &sd; disk = card.get(); }
+    else if (which.volume == 1 && usb.ready()) { v = &usb; disk = usb.disk(); }
+    DiscMap map;
+    std::string why = "the card or drive it is on is not there";
+    if (!slot) c.problem = "There is no d2x cIOS to start a disc backup with.";
+    else if (!disk || !map_disc(*v, *disk, which.path, map, why) || map.runs.size() > backup::kMostRuns) c.problem = "The game could not be started: " + why + ".";
+    else {
+        c.backup = std::make_shared<backup::Order>();
+        backup::Order& o = *c.backup;
+        o.magic = backup::kMagic;
+        o.slot = (u32)slot;
+        o.device = which.volume ? backup::kUsb : backup::kSd;
+        o.list.size = map.size;
+        o.list.num = (u32)map.runs.size();
+        for (size_t i = 0; i < map.runs.size(); i++) o.list.runs[i] = {map.runs[i].at, map.runs[i].sector, map.runs[i].count};
+        report("backup: %s with IOS%d, %u pieces", which.key.c_str(), slot, (unsigned)map.runs.size());
+    }
+}
 
 Chosen run() {
     Settings set;
@@ -603,10 +637,12 @@ Chosen run() {
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();
+    Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, ""};
+    if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
     write_log();
     write_log = nullptr;
     if (!loader.problem.empty()) throw Error(loader.problem);
-    return {power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0};
+    return chosen;
 }
 
 }  // namespace
@@ -624,17 +660,20 @@ int main(int, char**) {
     try { chosen = run(); }
     catch (const std::bad_alloc&) { problem = "Out of memory."; }
     catch (const std::exception& e) { problem = e.what(); }
-    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc) {   // everything of the menu is shut down by now
+    if (chosen.leave == Leave::kBackup && !chosen.backup) problem = chosen.problem;
+    if (chosen.leave == Leave::kTitle || chosen.leave == Leave::kDisc || (chosen.leave == Leave::kBackup && chosen.backup)) {   // everything of the menu is shut down by now
         WPAD_Shutdown();
         ISFS_Deinitialize();
         if (chosen.leave == Leave::kTitle) {
             WII_Initialize();
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
+        } else if (chosen.leave == Leave::kBackup) {
+            start_wii_disc(chosen.backup.get());
         } else if (chosen.disc.state == DiscInfo::kGameCube) {
             problem = start_gamecube(chosen.disc.region, chosen.progressive);
         } else {
-            start_wii_disc();
+            start_wii_disc(nullptr);
         }
         ISFS_Initialize();
         WPAD_Init();

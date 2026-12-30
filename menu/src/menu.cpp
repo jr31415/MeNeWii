@@ -1,5 +1,6 @@
 #include "menu.h"
 
+#include "cios.h"
 #include <cmath>
 
 #include "mail.h"
@@ -17,6 +18,7 @@ std::vector<Slot> load_slots(Shared& s) {
         source->volume = s.open_volume;
         source->common_key = s.common_key;
         source->library = &s.library;
+        source->can_play = find_cios(s.nand) != 0;
         s.library.sources.push_back(std::move(source));
     }
     const std::vector<Channel> all = s.library.channels(s);
@@ -396,6 +398,9 @@ void Menu::note_start(const Slot& what) {
         if (s_.disc.state != DiscInfo::kWii || s_.disc.id.size() < 6) return;
         code = s_.disc.id.substr(0, 4);
         maker = s_.disc.id.substr(4, 2);
+    } else if (!c.key.compare(0, 5, "game:") && c.key.size() >= 11) {       // a backup: as its disc would be
+        code = c.key.substr(5, 4);
+        maker = c.key.substr(9, 2);
     } else {
         for (int shift = 24; shift >= 0; shift -= 8) code += (char)(c.id >> shift);
         Bytes group;                                  // the maker, from the title's metadata
@@ -411,7 +416,15 @@ void Menu::grid_step(bool input) {
     const MainScreen::Choice choice = main->step(input && !away, shown, shown && channel->changing());
     if (away) {
         const ChannelScreen::Event e = channel->step();
-        if (e == ChannelScreen::kStart) { leave = Leave::kTitle; title = channel->title(); note_start(slots[channel->slot()]); }
+        if (e == ChannelScreen::kStart) {
+            const Slot& what = slots[channel->slot()];
+            leave = Leave::kTitle;
+            title = channel->title();
+            if (what.ch && !what.ch->key.compare(0, 5, "game:"))
+                for (const Library::Added& a : s_.library.added())
+                    if (a.key == what.ch->key) { leave = Leave::kBackup; backup = a; }
+            note_start(what);
+        }
         else if (e == ChannelScreen::kStartDisc) { leave = Leave::kDisc; note_start(slots[channel->slot()]); }
         if ((choice == MainScreen::kEarlier || choice == MainScreen::kLater) && channel->shown()) {   // not one being left
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);

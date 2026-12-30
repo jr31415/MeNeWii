@@ -25,6 +25,7 @@ public:
     bool shut() const { return shut_ >= 22; }         // ... and the picture has faded out
     Leave leave = Leave::kNone;                       // set when the menu is done
     u64 title = 0;                                    // the channel to start, when leaving for one
+    Library::Added backup{"", 0, ""};                 // ... or the disc backup
     std::unique_ptr<Sounds> sounds;
     std::vector<Slot> slots;
     std::unique_ptr<MainScreen> main;

@@ -12,12 +12,15 @@
 #include <cstdio>
 #include <cstring>
 
+#include "backup.h"
 #include "di.h"
 
 namespace {
 
 di::Drive drive;                                      // the drive writes into these itself
 alignas(32) u8 tmd_bytes[di::kTmdBytes];
+alignas(32) backup::Order order;                      // the menu's, if the game is a backup
+u8 disc_id[32];                                       // the disc's first bytes, kept
 alignas(32) u8 buf[0x2000];
 
 constexpr u32 kApploader = 0x81200000, kApploaderRoom = 0x100000;
@@ -50,15 +53,43 @@ volatile u32& low(u32 at) { return *(volatile u32*)(0x80000000 + at); }
 }
 void need(bool ok, const char* what) { if (!ok) fail(what); }
 
+bool is_backup() { return order.magic == backup::kMagic; }
+
+// Tells d2x where the image is: from then on the drive is that.
+void hand_over() {
+    const u32 bytes = 12 + order.list.num * (u32)sizeof(backup::Run);
+    order.list.room = order.list.num;
+    DCFlushRange(&order.list, bytes);
+    drive.command(0xF9, order.device, (u32)&order.list, nullptr, 0, bytes);
+}
+
+// Games that restart IOS to their own would lose the cIOS with it: d2x is asked to let them not.
+void hold_ios(u32 wanted) {
+    alignas(32) static char path[32] = "/dev/es";
+    alignas(32) static u32 mode[8], ios[8];
+    alignas(32) static ioctlv vec[2];
+    const s32 es = IOS_Open(path, 0);
+    if (es < 0) return;
+    mode[0] = 2;
+    ios[0] = wanted;
+    DCFlushRange(mode, sizeof mode);
+    DCFlushRange(ios, sizeof ios);
+    vec[0] = {mode, 4};
+    vec[1] = {ios, 4};
+    IOS_Ioctlv(es, 0xA0, 2, 0, vec);
+    IOS_Close(es);
+}
+
 // Spins the disc up and reads its first bytes into buf.
 void open_disc() {
     need(drive.open(), "the disc drive could not be opened");
+    if (is_backup()) hand_over();
     bool got = false;
     for (int tries = 0; tries < 3 && !got; tries++) {
         if (tries) usleep(300000);
         got = drive.reset() && drive.read_id(buf);
     }
-    need(got && di::word(buf + 0x18) == di::kWiiMagic, "it could not be read");
+    need(got && di::word(buf + 0x18) == di::kWiiMagic, is_backup() ? "the custom IOS could not read it from the card or drive" : "it could not be read");
 }
 
 // The television picture for the disc's part of the world. The game sets its own, later.
@@ -87,21 +118,37 @@ void set_low_memory(u32 tv) {
 }  // namespace
 
 int main() {
+    // Taken at once, and cleared, so that a real disc started later is not mistaken for it.
+    backup::Order* left = (backup::Order*)backup::kAt;
+    DCInvalidateRange(left, sizeof order);
+    order.magic = 0;
+    if (left->magic == backup::kMagic && left->list.num <= backup::kMostRuns) {
+        std::memcpy(&order, left, sizeof order);
+        left->magic = 0;
+        DCFlushRange(left, 32);
+    }
     CONF_Init();
+    // A backup is played under the cIOS from the start, and stays under it.
+    if (is_backup()) need(IOS_ReloadIOS((int)order.slot) >= 0, "the custom IOS is not installed");
 
     // Which IOS the game was made for: its partition's description (TMD) says.
     open_disc();
+    std::memcpy(disc_id, buf, sizeof disc_id);
     need(drive.read_plain(buf, 0x2000, 0x4E000), "it could not be read");
     const bool pal = di::word(buf) == 2;
     const u64 partition = drive.game_partition(buf);
     need(partition && drive.open_partition(partition, tmd_bytes), "its game partition could not be opened");
     const u32 ios = di::word(tmd_bytes + 0x188);
     drive.close_partition();
-    drive.close();
-    need(IOS_ReloadIOS((int)ios) >= 0, "it needs system software that is not installed");
-
-    // The disc again under that IOS, and this time it stays open for the game.
-    open_disc();
+    if (!is_backup()) {
+        drive.close();
+        need(IOS_ReloadIOS((int)ios) >= 0, "it needs system software that is not installed");
+        // The disc again under that IOS, and this time it stays open for the game.
+        open_disc();
+    } else {
+        std::memcpy(buf, disc_id, sizeof disc_id);
+        hold_ios(ios);
+    }
     std::memcpy((void*)0x80000000, buf, 0x20);        // the disc's name, where the game looks for it
     DCFlushRange((void*)0x80000000, 0x20);
     need(drive.open_partition(partition, tmd_bytes), "its game partition could not be opened");
@@ -152,6 +199,12 @@ int main() {
     low(0x3180) = low(0);                             // the disc's name once more, for IOS
     low(0x3184) = 0x80000000;                         // started from a disc
     DCFlushRange((void*)0x80003180, 0x20);
+    if (is_backup()) {
+        // The game checks that the IOS running is the one it expects (its error 002): it is told so.
+        if (!low(0x3188)) low(0x3188) = ios << 16 | 0xFFFF;
+        low(0x3140) = low(0x3188);
+        DCFlushRange((void*)0x80003140, 0x60);
+    }
     *(volatile u32*)0xCD00643C = 0;                   // lets the GameCube controller ports run fast
     game();
     for (;;) {}

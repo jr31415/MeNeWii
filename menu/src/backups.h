@@ -4,6 +4,7 @@
 #pragma once
 #include <functional>
 
+#include "disk_fs.h"
 #include "library.h"
 
 namespace mnw {
@@ -28,11 +29,24 @@ std::vector<Backup> find_backups(Volume& v, int which);
 // the console's. Throws Error if the file is not what it should be.
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]);
 
+// Where a disc's image lies on its card or drive, as the d2x cIOS takes it: which sectors of the
+// device hold which of the disc. What no run covers, up to `size`, reads as noughts.
+struct DiscMap {
+    struct Run { u32 at, sector, count; };            // the disc's sector, the device's, how many
+    std::vector<Run> runs;
+    u32 size = 0;                                     // of the whole disc, in sectors
+    u32 sector_size = 512;
+};
+constexpr size_t kMostRuns = 20000;                   // what d2x takes
+// False, with `why`, if the file cannot be followed.
+bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std::string& why);
+
 // The channels the menu's record says have been added.
 struct BackupSource : ChannelSource {
     std::function<Volume*(int)> volume;               // null while it is not there
     std::function<bool(u8 key[16])> common_key;
     const Library* library = nullptr;
+    bool can_play = false;                            // there is a cIOS to start disc backups with
     std::vector<Channel> channels(Nand& console, int language) override;
     // One of them as a channel, its banner read now and again whenever a part of it is wanted.
     bool load(const Backup& b, int language, Channel& c);

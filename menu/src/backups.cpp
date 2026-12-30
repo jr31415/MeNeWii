@@ -39,6 +39,11 @@ public:
         for (u32 i = 0; i < blocks; i++) table_.push_back(View(table).r16(i * 2));
     }
 
+    // The file or its parts, and for a WBFS file where each block of the disc is in them.
+    const std::vector<std::pair<std::string, u64>>& parts() const { return parts_; }
+    const std::vector<u16>& table() const { return table_; }
+    int block_shift() const { return shift_; }
+
     // Bytes of the disc. What the file leaves out reads as noughts.
     bool read(u64 off, u32 len, Bytes& out) {
         if (table_.empty()) return file(off, len, out);
@@ -288,6 +293,59 @@ Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]) {
     return disc_banner(p);
 }
 
+bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std::string& why) {
+    out = DiscMap();
+    try {
+        const Image image(v, path);
+        // The file's own sectors, its parts one after another.
+        FileMap whole;
+        u64 bytes = 0;
+        for (const auto& part : image.parts()) {
+            FileMap m;
+            if (!disk.map(part.first, m)) { why = "where it lies on the drive could not be followed"; return false; }
+            if (bytes % disk.sector_size()) { why = "a part of it ends in the middle of a sector"; return false; }
+            whole.runs.insert(whole.runs.end(), m.runs.begin(), m.runs.end());
+            bytes += m.size;
+        }
+        const u32 ssize = disk.sector_size();
+        const u64 sectors = (bytes + ssize - 1) / ssize;
+        out.sector_size = ssize;
+        // `count` sectors of the file from `from`, as sectors of the disc from `at`.
+        size_t run = 0;
+        u64 run_start = 0;                            // the file's sector the run begins at
+        auto put = [&](u64 at, u64 from, u64 count) {
+            if (from < run_start) { run = 0; run_start = 0; }
+            while (count && run < whole.runs.size()) {
+                const FileMap::Run& r = whole.runs[run];
+                if (from >= run_start + r.count) { run_start += r.count; run++; continue; }
+                const u32 within = (u32)(from - run_start), n = (u32)std::min<u64>(count, r.count - within);
+                DiscMap::Run next{(u32)at, r.sector + within, n};
+                if (r.sector == kNowhere) {}              // kept nowhere: noughts, as d2x reads what is left out
+                else if (!out.runs.empty() && out.runs.back().at + out.runs.back().count == next.at && out.runs.back().sector + out.runs.back().count == next.sector)
+                    out.runs.back().count += n;
+                else out.runs.push_back(next);
+                at += n;
+                from += n;
+                count -= n;
+            }
+        };
+        if (image.table().empty()) {
+            put(0, 0, sectors);
+            out.size = (u32)sectors;
+        } else {
+            const u64 block = (1ull << image.block_shift()) / ssize;
+            for (size_t i = 0; i < image.table().size(); i++) {
+                const u64 from = image.table()[i] * block;
+                if (image.table()[i] && from < sectors) put(i * block, from, std::min(block, sectors - from));
+            }
+            out.size = (u32)(143432ull * 2 * kCluster / ssize);       // the biggest disc there is
+        }
+        if (out.runs.empty()) { why = "there is nothing in it"; return false; }
+        if (out.runs.size() > kMostRuns) { why = "it is in too many pieces on the drive"; return false; }
+        return true;
+    } catch (const Error& e) { why = e.what(); return false; }
+}
+
 std::shared_ptr<const Bytes> BackupSource::banner(const Backup& b) {
     const std::string of = fmt("%d:", b.volume) + b.path;
     if (of == last_key_ && last_) return last_;
@@ -306,7 +364,7 @@ bool BackupSource::load(const Backup& b, int language, Channel& c) {
     c.key = b.key;
     c.code = b.code;
     c.path = b.path;
-    c.startable = false;                              // nothing can start them yet
+    c.startable = b.disc && can_play;                 // nothing can start a WAD yet
     try { if (!parse_banner(View(*data), language, c)) return false; }
     catch (const Error&) { return false; }
     if (c.name.empty()) c.name = b.name;

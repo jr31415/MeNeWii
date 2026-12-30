@@ -34,11 +34,12 @@ struct Drive {
         fd = -1;
     }
     // True when the drive did what was asked.
-    bool command(u32 cmd, u32 a = 0, u32 b = 0, void* out = nullptr, u32 len = 0) {
+    bool command(u32 cmd, u32 a = 0, u32 b = 0, void* out = nullptr, u32 len = 0, u32 c = 0) {
         std::memset(in, 0, sizeof in);
         in[0] = cmd << 24;
         in[1] = a;
         in[2] = b;
+        in[3] = c;
         if (!out) { out = small; len = sizeof small; }
         return IOS_Ioctl(fd, cmd, in, sizeof in, out, len) == 1;
     }

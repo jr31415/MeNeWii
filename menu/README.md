@@ -45,9 +45,13 @@ Each channel's picture file is also copied once to `menewii/banners/` on the car
 
 ## Backups
 
-**MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` on the SD card and on a FAT32 USB drive (folders inside them too): `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`.
+**MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` (folders inside them too) on the SD card and on a USB drive: `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`.
 
-**They show but cannot be started yet**: Start is greyed out. Not yet tried on a console at all, only on a computer with made-up files. Reading their banners needs the console's common key, which is read from the console itself; no key is in this repository. On a Wii U the settings are not reached (the Wii button there goes to Data Management).
+A USB drive can be FAT32, NTFS or ext2, 3 or 4, with an MBR or GPT table or none (`src/disk_fs.h`, read only). The SD card stays FAT32, which the Homebrew Channel needs anyway. Not read: exFAT, and files NTFS has compressed or encrypted.
+
+**Disc backups** are started with a d2x cIOS already on the console, usually in slot 249 (MeNeWii installs none): it is told where the file lies and the game is loaded from there. The game saves to the console's memory, as from its disc. Without d2x, Start is greyed out. **Never yet tried on a console**, and there are none of the patches for particular games that USB loaders carry, so some may not run. **WAD channels show but cannot be started yet.**
+
+Reading the banners needs the console's common key, which is read from the console itself; no key is in this repository. On a Wii U the settings are not reached (the Wii button there goes to Data Management).
 
 The only times channels are written to or removed from the console are the SD card's: Move to the card, and Copy or Move from it.
 

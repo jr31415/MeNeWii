@@ -1,23 +1,21 @@
 #include "volumes.h"
 
 #include <dirent.h>
-#include <fat.h>
+#include <malloc.h>
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/usbstorage.h>
+#include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "report.h"
 
 namespace mnw {
-
-namespace {
-const char* const kUsbName = "mnwusb";
-}
 
 MountedFiles::MountedFiles() { LWP_MutexInit(&lock_, false); }
 
@@ -71,30 +69,78 @@ bool MountedFiles::read(const std::string& name, const std::string& path, std::u
     return ok;
 }
 
+namespace {
+// Sectors through a buffer of our own, which is as the hardware wants it.
+ReadSectors sectors_of(const DISC_INTERFACE* device, u32 size) {
+    const std::shared_ptr<u8> buffer((u8*)memalign(32, 32 * size), std::free);
+    return [device, size, buffer](u32 sector, u32 count, u8* out) {
+        while (count && buffer) {
+            const u32 n = count > 32 ? 32 : count;
+            if (!device->readSectors(sector, n, buffer.get())) return false;
+            std::memcpy(out, buffer.get(), n * size);
+            sector += n; out += n * size; count -= n;
+        }
+        return !count;
+    };
+}
+}  // namespace
+
+std::unique_ptr<Disk> wii_card_disk() {
+    std::unique_ptr<Disk> d(new Disk(sectors_of(&__io_wiisd, 512), 512));
+    if (!d->mount()) d.reset();
+    return d;
+}
+
+WiiUsb::WiiUsb() { LWP_MutexInit(&lock_, false); }
+
 WiiUsb::~WiiUsb() {
-    files_.forget();
-    if (mounted_) { fatUnmount(kUsbName); __io_usbstorage.shutdown(); }
+    if (disk_) __io_usbstorage.shutdown();
 }
 
 bool WiiUsb::ready() {
-    if (mounted_) return true;
+    LWP_MutexLock(lock_);
     // Not waited for again straight away: the menu asks once for each channel added from it.
-    if (none_at_ && diff_msec(none_at_, gettime()) < 5000) return false;
-    // A drive that has been standing still takes a moment to answer.
-    bool there = false;
-    for (int i = 0; i < 10 && !there; i++) {
-        there = __io_usbstorage.startup() && __io_usbstorage.isInserted();
-        if (!there) usleep(200000);
+    if (!disk_ && !(none_at_ && diff_msec(none_at_, gettime()) < 5000)) {
+        // A drive that has been standing still takes a moment to answer.
+        bool there = false;
+        for (int i = 0; i < 10 && !there; i++) {
+            there = __io_usbstorage.startup() && __io_usbstorage.isInserted();
+            if (!there) usleep(200000);
+        }
+        if (there) {
+            const u32 size = __io_usbstorage_sector_size ? __io_usbstorage_sector_size : 512;
+            disk_.reset(new Disk(sectors_of(&__io_usbstorage, size), size));
+            if (!disk_->mount()) disk_.reset();
+        }
+        none_at_ = disk_ ? 0 : gettime();
+        report("usb: %s", disk_ ? "a drive is there" : there ? "nothing on the drive can be read" : "no drive");
     }
-    mounted_ = there && fatMountSimple(kUsbName, &__io_usbstorage);
-    none_at_ = mounted_ ? 0 : gettime();
-    report("usb: %s", mounted_ ? "a drive is there" : there ? "the drive is not FAT32" : "no drive");
-    return mounted_;
+    const bool on = disk_ != nullptr;
+    LWP_MutexUnlock(lock_);
+    return on;
 }
 
-std::vector<Volume::Entry> WiiUsb::entries(const std::string& dir) { return files_.entries(kUsbName, dir); }
-bool WiiUsb::size(const std::string& path, std::uint64_t& bytes) { return files_.size(kUsbName, path, bytes); }
-bool WiiUsb::read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) { return files_.read(kUsbName, path, off, len, out); }
+std::vector<Volume::Entry> WiiUsb::entries(const std::string& dir) {
+    LWP_MutexLock(lock_);
+    std::vector<Entry> out;
+    if (disk_) out = disk_->entries(dir);
+    LWP_MutexUnlock(lock_);
+    return out;
+}
+
+bool WiiUsb::size(const std::string& path, std::uint64_t& bytes) {
+    LWP_MutexLock(lock_);
+    const bool ok = disk_ && disk_->size(path, bytes);
+    LWP_MutexUnlock(lock_);
+    return ok;
+}
+
+bool WiiUsb::read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) {
+    LWP_MutexLock(lock_);
+    const bool ok = disk_ && disk_->read(path, off, len, out);
+    LWP_MutexUnlock(lock_);
+    return ok;
+}
 
 bool wii_common_key(u8 key[16]) {
     if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) { report("no hardware access: the common key cannot be read"); return false; }
