@@ -6,6 +6,7 @@
 #include <cstring>
 #include <ctime>
 
+#include "charset_tables.h"
 #include "files.h"
 #include "friends.h"
 #include "jpeg.h"
@@ -104,17 +105,96 @@ bool decode(const std::string& data, const std::string& encoding, std::string& o
     return true;
 }
 
-// Into UTF-16 from the character sets that need no table of their own; false for the others.
-bool convert(const std::string& data, const std::string& charset, std::u16string& out) {
+// Shift JIS's two bytes to the character, 0 for none.
+char16_t shift_jis(u8 lead, u8 trail) {
+    if (trail < 0x40 || trail > 0xFC || !((lead >= 0x81 && lead <= 0x9F) || (lead >= 0xE0 && lead <= 0xFC))) return 0;
+    return kShiftJis[(lead - (lead <= 0x9F ? 0x81 : 0xC1)) * 189 + trail - 0x40];
+}
+
+void from_shift_jis(const std::string& data, std::u16string& out) {
+    for (size_t i = 0; i < data.size(); i++) {
+        const u8 b = (u8)data[i];
+        if (b < 0x80) out += (char16_t)b;
+        else if (b >= 0xA1 && b <= 0xDF) out += (char16_t)(0xFF61 + b - 0xA1);      // half-width katakana
+        else {
+            const char16_t c = i + 1 < data.size() ? shift_jis(b, (u8)data[i + 1]) : 0;
+            if (c) i++;
+            out += c ? c : u'?';
+        }
+    }
+}
+
+// ISO-2022-JP: escape sequences switch between ASCII, JIS Roman, half-width katakana and the two-byte
+// set, whose pairs are Shift JIS's rows and places counted another way.
+void from_iso_2022_jp(const std::string& data, std::u16string& out) {
+    enum { kAscii, kRoman, kKana, kKanji } set = kAscii;
+    for (size_t i = 0; i < data.size(); i++) {
+        const u8 b = (u8)data[i];
+        if (b == 0x1B && i + 2 < data.size()) {
+            const char a = data[i + 1], c = data[i + 2];
+            if (a == '$' && (c == '@' || c == 'B')) set = kKanji;
+            else if (a == '(' && c == 'B') set = kAscii;
+            else if (a == '(' && c == 'J') set = kRoman;
+            else if (a == '(' && c == 'I') set = kKana;
+            else { out += (char16_t)b; continue; }
+            i += 2;
+        } else if (b < 0x21 || b > 0x7E) {
+            out += (char16_t)b;                         // spaces and line ends, whatever the set
+        } else if (set == kKanji && i + 1 < data.size()) {
+            const u8 row = b - 0x21, place = (u8)data[++i] - 0x21;
+            const u8 lead = row / 2 + (row < 62 ? 0x81 : 0xC1);
+            const u8 trail = row % 2 ? place + 0x9F : place + 0x40 + (place >= 63);
+            const char16_t c = place < 94 ? shift_jis(lead, trail) : 0;
+            out += c ? c : u'?';
+        } else if (set == kKana && b <= 0x5F) {
+            out += (char16_t)(0xFF61 + b - 0x21);
+        } else {
+            out += set == kRoman && b == 0x5C ? u'\u00A5' : set == kRoman && b == 0x7E ? u'\u203E' : (char16_t)b;
+        }
+    }
+}
+
+void from_euc_kr(const std::string& data, std::u16string& out) {
+    for (size_t i = 0; i < data.size(); i++) {
+        const u8 a = (u8)data[i];
+        if (a < 0x80) { out += (char16_t)a; continue; }
+        const u8 b = i + 1 < data.size() ? (u8)data[i + 1] : 0;
+        const char16_t c = a >= 0xA1 && a <= 0xFE && b >= 0xA1 && b <= 0xFE ? kEucKr[(a - 0xA1) * 94 + b - 0xA1] : 0;
+        if (c) i++;
+        out += c ? c : u'?';
+    }
+}
+
+// Into UTF-16; false for a character set that the Wii Menu of this console has no way to read either.
+// All of them read Japanese; only the Korean one has a table for Korean, and none one for Chinese.
+bool convert(const std::string& data, const std::string& charset, bool korean, std::u16string& out) {
     const std::string set = lowered(charset);
+    static const char* const kNames[] = {"iso-8859-2", "iso-8859-3",   "iso-8859-7",   "iso-8859-10",
+                                         "iso-8859-15", "windows-1250", "windows-1252", "windows-1253"};
+    const size_t single = std::find(std::begin(kNames), std::end(kNames), set) - std::begin(kNames);
     if (set == "utf-16be") {
         for (size_t i = 0; i + 1 < data.size(); i += 2) out += (char16_t)((u8)data[i] << 8 | (u8)data[i + 1]);
+    } else if (set == "utf-32be") {
+        for (size_t i = 0; i + 3 < data.size(); i += 4) {
+            u32 c = get32((const u8*)data.data() + i);
+            if (c >= 0x10000 && c <= 0x10FFFF) { out += (char16_t)(0xD800 + ((c - 0x10000) >> 10)); c = 0xDC00 + (c & 0x3FF); }
+            out += (char16_t)(c <= 0xFFFF ? c : u'?');
+        }
     } else if (set == "utf-8" || set == "us-ascii" || set.empty()) {
         out += to_utf16(data);
-    } else if (set == "iso-8859-1" || set == "windows-1252") {
-        static const char16_t kHigh[32] = {0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F,
-                                           0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178};
-        for (char c : data) { const u8 b = (u8)c; out += b >= 0x80 && b < 0xA0 ? kHigh[b - 0x80] : (char16_t)b; }
+    } else if (set == "iso-8859-1") {
+        for (char c : data) out += (char16_t)(u8)c;
+    } else if (single < std::size(kNames)) {
+        for (char c : data) {
+            const u8 b = (u8)c;
+            out += b < 0x80 ? (char16_t)b : kSingleByte[single][b - 0x80] ? kSingleByte[single][b - 0x80] : u'?';
+        }
+    } else if (set == "shift_jis") {
+        from_shift_jis(data, out);
+    } else if (set == "iso-2022-jp") {
+        from_iso_2022_jp(data, out);
+    } else if (set == "euc-kr" && korean) {
+        from_euc_kr(data, out);
     } else {
         return false;
     }
@@ -122,7 +202,7 @@ bool convert(const std::string& data, const std::string& charset, std::u16string
 }
 
 // A header's text, with the words MIME wraps up (=?utf-8?B?...?=) unwrapped.
-bool words(const std::string& s, std::u16string& out) {
+bool words(const std::string& s, bool korean, std::u16string& out) {
     size_t at = 0;
     bool wrapped = false;                             // was the last thing such a word? Space between two is none.
     while (at < s.size()) {
@@ -130,9 +210,9 @@ bool words(const std::string& s, std::u16string& out) {
         const size_t a = open == std::string::npos ? std::string::npos : s.find('?', open + 2);
         const size_t b = a == std::string::npos ? std::string::npos : s.find('?', a + 1);
         const size_t end = b == std::string::npos ? std::string::npos : s.find("?=", b + 1);
-        if (end == std::string::npos) return convert(s.substr(at), "utf-8", out);
+        if (end == std::string::npos) return convert(s.substr(at), "utf-8", korean, out);
         const std::string between = s.substr(at, open - at);
-        if (!(wrapped && between.find_first_not_of(" \t") == std::string::npos) && !convert(between, "utf-8", out)) return false;
+        if (!(wrapped && between.find_first_not_of(" \t") == std::string::npos) && !convert(between, "utf-8", korean, out)) return false;
         const std::string body = s.substr(b + 1, end - b - 1);
         std::string plain;
         if (b == a + 2 && std::tolower((unsigned char)s[a + 1]) == 'b') plain = decode64(body);
@@ -141,7 +221,7 @@ bool words(const std::string& s, std::u16string& out) {
             for (char& c : q) if (c == '_') c = ' ';
             plain = decode_quoted(q);
         } else return false;
-        if (!convert(plain, s.substr(open + 2, a - open - 2), out)) return false;
+        if (!convert(plain, s.substr(open + 2, a - open - 2), korean, out)) return false;
         at = end + 2;
         wrapped = true;
     }
@@ -215,7 +295,7 @@ bool converted(MenuFiles& files, Bytes& photo) {
 }
 
 // Reads one message of the inbox into what goes on the board. False: it stays where it is.
-bool understand(const u8* e, const std::string& message, const std::string& own, const FriendList& friends, u32 now, MenuFiles& files, Delivery& d) {
+bool understand(const u8* e, const std::string& message, const std::string& own, const FriendList& friends, u32 now, bool korean, MenuFiles& files, Delivery& d) {
     const u32 flags = get32(e + 4), head_size = get32(e + 16);
     if (head_size > message.size()) return false;
     const std::string head = message.substr(0, head_size);
@@ -276,7 +356,7 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
     // The title: what the message calls its sender, or else the name in the address book.
     if (header(head, "x-wii-altname", v)) {
         const std::string name = decode64(v);
-        if (name.size() <= 0x50) convert(name, "utf-16be", d.title);
+        if (name.size() <= 0x50) convert(name, "utf-16be", korean, d.title);
     }
     if (d.title.empty())
         for (int i = 0; i < FriendList::kPlaces; i++) {
@@ -289,11 +369,11 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
     std::u16string subject, text;
     if (for_all && get32(e + 60) >> 20) {
         std::string s;
-        if (!field(message, get32(e + 60), s) || !words(s, subject)) return false;
+        if (!field(message, get32(e + 60), s) || !words(s, korean, subject)) return false;
     }
     if (get32(e + 76)) {
         if (!field(message, get32(e + 64), charset) || !field(message, get32(e + 68), encoding)) return false;
-        if (!span(message, get32(e + 72), get32(e + 76), data) || !decode(data, encoding, plain) || !convert(plain, charset, text)) return false;
+        if (!span(message, get32(e + 72), get32(e + 76), data) || !decode(data, encoding, plain) || !convert(plain, charset, korean, text)) return false;
     }
     text = text.substr(0, std::min<size_t>(text.find(u'\0'), kTextMost));
     subject = subject.substr(0, std::min<size_t>(subject.find(u'\0'), 256));
@@ -579,7 +659,7 @@ int receive_mail(Shared& s, BoardStore& board) {
         Bytes bytes;
         if (!box.read(name, bytes, 0, size) || bytes.size() != size) continue;
         Delivery d;
-        if (!understand(e, std::string(bytes.begin(), bytes.end()), own, friends, now, s.files, d)) continue;
+        if (!understand(e, std::string(bytes.begin(), bytes.end()), own, friends, now, s.set.region == 4, s.files, d)) continue;
         if (board.full()) break;
         // Somewhere in the part of the board that is for what comes in.
         const u32 chance = (id * 2654435761u + now * 1103515245u + 12345) >> 4;
