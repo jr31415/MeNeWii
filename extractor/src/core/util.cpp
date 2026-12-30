@@ -116,36 +116,54 @@ void md5(const u8* data, size_t len, u8 out[16]) {
     for (int i = 0; i < 16; i++) out[i] = (u8)(h[i / 4] >> (8 * (i % 4)));
 }
 
-void sha1(const u8* data, size_t len, u8 out[20]) {
-    u32 h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+void Sha1::block(const u8* b) {
     auto rol = [](u32 v, int n) { return v << n | v >> (32 - n); };
-    auto block = [&](const u8* b) {
-        u32 w[80];
-        for (int i = 0; i < 16; i++) w[i] = (u32)b[i * 4] << 24 | (u32)b[i * 4 + 1] << 16 | (u32)b[i * 4 + 2] << 8 | b[i * 4 + 3];
-        for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-        u32 a = h[0], c1 = h[1], c = h[2], d = h[3], e = h[4];
-        for (int i = 0; i < 80; i++) {
-            u32 f, k;
-            if (i < 20) { f = (c1 & c) | (~c1 & d); k = 0x5A827999; }
-            else if (i < 40) { f = c1 ^ c ^ d; k = 0x6ED9EBA1; }
-            else if (i < 60) { f = (c1 & c) | (c1 & d) | (c & d); k = 0x8F1BBCDC; }
-            else { f = c1 ^ c ^ d; k = 0xCA62C1D6; }
-            u32 t = rol(a, 5) + f + e + k + w[i];
-            e = d; d = c; c = rol(c1, 30); c1 = a; a = t;
-        }
-        h[0] += a; h[1] += c1; h[2] += c; h[3] += d; h[4] += e;
-    };
-    size_t i = 0;
-    for (; i + 64 <= len; i += 64) block(data + i);
+    u32 w[80];
+    for (int i = 0; i < 16; i++) w[i] = (u32)b[i * 4] << 24 | (u32)b[i * 4 + 1] << 16 | (u32)b[i * 4 + 2] << 8 | b[i * 4 + 3];
+    for (int i = 16; i < 80; i++) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    u32 a = h_[0], c1 = h_[1], c = h_[2], d = h_[3], e = h_[4];
+    for (int i = 0; i < 80; i++) {
+        u32 f, k;
+        if (i < 20) { f = (c1 & c) | (~c1 & d); k = 0x5A827999; }
+        else if (i < 40) { f = c1 ^ c ^ d; k = 0x6ED9EBA1; }
+        else if (i < 60) { f = (c1 & c) | (c1 & d) | (c & d); k = 0x8F1BBCDC; }
+        else { f = c1 ^ c ^ d; k = 0xCA62C1D6; }
+        u32 t = rol(a, 5) + f + e + k + w[i];
+        e = d; d = c; c = rol(c1, 30); c1 = a; a = t;
+    }
+    h_[0] += a; h_[1] += c1; h_[2] += c; h_[3] += d; h_[4] += e;
+}
+
+void Sha1::add(const u8* data, size_t len) {
+    const size_t had = (size_t)(len_ & 63);
+    len_ += len;
+    if (had) {
+        const size_t n = len < 64 - had ? len : 64 - had;
+        std::memcpy(part_ + had, data, n);
+        data += n; len -= n;
+        if (had + n < 64) return;
+        block(part_);
+    }
+    for (; len >= 64; data += 64, len -= 64) block(data);
+    if (len) std::memcpy(part_, data, len);
+}
+
+void Sha1::finish(u8 out[20]) {
+    const u64 bits = len_ * 8;
+    const size_t r = (size_t)(len_ & 63);
     u8 tail[128] = {0};
-    size_t r = len - i;
-    if (r) std::memcpy(tail, data + i, r);
+    if (r) std::memcpy(tail, part_, r);
     tail[r] = 0x80;
-    size_t tl = r < 56 ? 64 : 128;
-    u64 bits = (u64)len * 8;
+    const size_t tl = r < 56 ? 64 : 128;
     for (int k = 0; k < 8; k++) tail[tl - 1 - k] = (u8)(bits >> (8 * k));
     for (size_t k = 0; k < tl; k += 64) block(tail + k);
-    for (int k = 0; k < 20; k++) out[k] = (u8)(h[k / 4] >> (24 - 8 * (k % 4)));
+    for (int k = 0; k < 20; k++) out[k] = (u8)(h_[k / 4] >> (24 - 8 * (k % 4)));
+}
+
+void sha1(const u8* data, size_t len, u8 out[20]) {
+    Sha1 s;
+    s.add(data, len);
+    s.finish(out);
 }
 
 Sink::Sink(std::string root) : root_(std::move(root)) {

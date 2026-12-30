@@ -35,6 +35,12 @@ struct DirNand : Nand {
         std::sort(v.begin(), v.end());                // as Dolphin lists what it did not create itself
         return v;
     }
+    bool size(const std::string& p, u32& bytes) override {
+        struct stat st;
+        if (stat((root + p).c_str(), &st) || !S_ISREG(st.st_mode)) return false;
+        bytes = (u32)st.st_size;
+        return true;
+    }
     bool usage(const std::string& p, u32& blocks, u32& inodes) override {
         struct stat st;
         const std::string f = root + p;

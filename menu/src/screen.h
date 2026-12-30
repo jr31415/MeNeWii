@@ -67,6 +67,14 @@ struct Shared {
     // decryption for what channels are saved as. Both empty where there is no card slot.
     std::function<Nand*()> open_card{};
     CardDecrypt card_decrypt{};
+    // For putting a save on the card: the same key the other way round; the console's signature over
+    // 20 bytes, with the certificate of the key that made it; the console's own certificate (both
+    // 0x180 bytes) and number; and the writing itself. All empty or null where there is no card slot.
+    CardDecrypt card_encrypt{};
+    std::function<bool(const u8 hash[20], u8 signature[60], u8 certificate[0x180])> sign{};
+    std::function<bool(u8 certificate[0x180])> device_cert{};
+    std::function<bool(u32& id)> device_id{};
+    CardStore* card_store = nullptr;
     // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
     // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
     std::vector<u32> typed{};

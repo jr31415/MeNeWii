@@ -32,14 +32,20 @@ namespace {
 
 volatile bool power_pressed, reset_pressed;
 
-// Lets this program read all of internal memory: relaxes the check in the running IOS. In RAM
-// only, and possible because the loader keeps full hardware access (<ahb_access/> in meta.xml).
+// Lets this program use all of internal memory, and say which title it is (the console signs a save
+// copied to a card only for a title): relaxes those two checks in the running IOS. In RAM only, and
+// possible because the loader keeps full hardware access (<ahb_access/> in meta.xml). The second
+// check's place is the one libruntimeiospatch names.
 void open_nand() {
     if (*(volatile u32*)0xCD800064 == 0xFFFFFFFF) {
         *(volatile u16*)0xCD8B420A = 0;               // lift write protection on IOS memory
-        static const u8 from[] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66};
-        for (u8* p = (u8*)0x93400000; p < (u8*)0x94000000 - sizeof from; p += 2)
-            if (p[0] == from[0] && !std::memcmp(p, from, sizeof from)) { p[2] = 0xE0; DCFlushRange((void*)((u32)p & ~31), 64); }
+        static const u8 files[] = {0x42, 0x8B, 0xD0, 0x01, 0x25, 0x66}, identity[] = {0x28, 0x03, 0xD1, 0x23};
+        for (u8* p = (u8*)0x93400000; p < (u8*)0x94000000 - sizeof files; p += 2) {
+            if (p[0] == files[0] && !std::memcmp(p, files, sizeof files)) p[2] = 0xE0;
+            else if (p[0] == identity[0] && !std::memcmp(p, identity, sizeof identity)) p[2] = p[3] = 0;
+            else continue;
+            DCFlushRange((void*)((u32)p & ~31), 64);
+        }
     }
     ISFS_Initialize();
 }
@@ -86,6 +92,27 @@ struct IsfsNand : Nand {
         }
         std::free(num);
         return v;
+    }
+    bool size(const std::string& p, u32& bytes) override {
+        Hold hold(lock);
+        if (!set(p)) return false;
+        const s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
+        if (fd < 0) return false;
+        const bool ok = ISFS_GetFileStats(fd, st) >= 0;
+        if (ok) bytes = st->file_length;
+        ISFS_Close(fd);
+        return ok;
+    }
+    void attributes(const std::string& p, u8& perm, u8& attr) override {
+        Hold hold(lock);
+        u32* v = (u32*)memalign(32, 64);
+        u16* group = (u16*)(v + 8);
+        u8* b = (u8*)(v + 9);
+        if (set(p) && ISFS_GetAttr(path, v, group, b, b + 1, b + 2, b + 3) >= 0) {
+            attr = b[0];
+            perm = (u8)(b[1] << 4 | b[2] << 2 | b[3]);
+        }
+        std::free(v);
     }
     std::vector<std::string> list(const std::string& p) override {
         Hold hold(lock);
@@ -423,6 +450,11 @@ Chosen run() {
     WiiCard sd;                                       // after the slot: let go of before the slot is shut
     sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
     sh.card_decrypt = wii_card_decrypt;
+    sh.card_encrypt = wii_card_encrypt;
+    sh.sign = wii_sign;
+    sh.device_cert = wii_device_cert;
+    sh.device_id = wii_device_id;
+    sh.card_store = &sd;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;

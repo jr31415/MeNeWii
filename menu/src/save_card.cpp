@@ -1,0 +1,187 @@
+#include "save_card.h"
+
+#include <algorithm>
+
+#include "card_values.h"
+#include "titles.h"
+
+namespace mnw {
+
+namespace {
+
+constexpr u32 kHead = 0xF0C0, kInfo = 0x80, kEntry = 0x80, kSeal = 0x40 + 0x180 + 0x180, kCert = 0x180;
+constexpr u32 kBannerLeast = 0x60A0, kBannerMost = 0xF0A0;
+constexpr u32 kNameMost = 0x44, kChunk = 64 * 1024, kPerm = 0x3F;
+constexpr int kDeepest = 8;
+
+std::string title_dir(u64 id) { return fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id); }
+
+void put32(Bytes& b, size_t at, u32 v) {
+    for (int i = 0; i < 4; i++) b[at + i] = (u8)(v >> (24 - 8 * i));
+}
+void put64(Bytes& b, size_t at, u64 v) { put32(b, at, (u32)(v >> 32)); put32(b, at + 4, (u32)v); }
+u32 padded(u32 size) { return (size + 63) & ~63u; }
+
+struct Entry {
+    std::string name;                                 // from the data folder
+    bool folder = false;
+    u32 size = 0;
+    u8 perm = kPerm, attr = 0;
+};
+
+// What is in the data folder, each folder followed by what it holds. False: too deep or too long a
+// name for the file to hold.
+bool walk(Nand& n, const std::string& data, const std::string& under, int depth, std::vector<Entry>& out) {
+    for (const std::string& name : n.list(data + under)) {
+        Entry e;
+        e.name = (under.empty() ? "" : under.substr(1) + "/") + name;
+        const std::string path = data + "/" + e.name;
+        e.folder = !n.size(path, e.size);
+        if (under.empty() && !e.folder && name == "banner.bin") continue;      // it is the header
+        if (under.empty() && e.folder && name == "nocopy") continue;
+        if (e.name.size() > kNameMost || depth > kDeepest) return false;
+        if (e.folder) e.size = 0;
+        n.attributes(path, e.perm, e.attr);
+        out.push_back(e);
+        if (e.folder && !walk(n, data, "/" + e.name, depth + 1, out)) return false;
+    }
+    return true;
+}
+
+// How long the file of a save with these entries and a banner is.
+u64 file_size(const std::vector<Entry>& entries) {
+    u64 size = kHead + kInfo + kSeal;
+    for (const Entry& e : entries) size += kEntry + (u64)padded(e.size);
+    return size;
+}
+
+}  // namespace
+
+std::string card_save_path(u64 id) {
+    const u32 low = (u32)id;
+    if (data_only_title(id)) return fmt("/private/wii/title/%08x/data.bin", (unsigned)low);
+    return fmt("/private/wii/title/%c%c%c%c/data.bin", low >> 24, (low >> 16) & 255, (low >> 8) & 255, low & 255);
+}
+
+bool save_on_card(Nand& card, u64 id) {
+    Bytes past;
+    return card.read(card_save_path(id), past, kHead, 1) && !past.empty();
+}
+
+CardCopy may_copy_save_to_card(Shared& s, Nand& card, u64 id) {
+    if (!s.card_store || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id || !card_values(s.nand)) return CardCopy::kFailed;
+    if (save_on_card(card, id)) return CardCopy::kExists;
+    std::vector<Entry> entries;
+    if (!walk(s.nand, title_dir(id) + "/data", "", 0, entries)) return CardCopy::kFailed;
+    return file_size(entries) > s.card_store->room() ? CardCopy::kNoRoom : CardCopy::kOk;
+}
+
+CardCopy copy_save_to_card(Shared& s, u64 id) {
+    CardStore* card = s.card_store;
+    if (!card || !s.card_encrypt || !s.sign || !s.device_cert || !s.device_id) return CardCopy::kFailed;
+    const CardValues* values = card_values(s.nand);
+    if (!values) return CardCopy::kFailed;
+
+    // The banner: a game's is a file of its save, a data-only title's its first content.
+    const std::string data = title_dir(id) + "/data";
+    Bytes banner;
+    u8 perm = kPerm, attr = 0;
+    if (data_only_title(id)) {
+        const std::string path = content_path(s.nand, title_dir(id), 0);
+        if (path.empty() || !s.nand.read(path, banner, 0x40)) return CardCopy::kFailed;
+    } else {
+        if (!s.nand.read(data + "/banner.bin", banner)) return CardCopy::kFailed;
+        s.nand.attributes(data + "/banner.bin", perm, attr);
+    }
+    if (banner.size() < kBannerLeast || banner.size() > kBannerMost || std::memcmp(banner.data(), "WIBN", 4)) return CardCopy::kFailed;
+    if (View(banner).r32(4) & 1) return CardCopy::kFailed;                       // not to be copied
+
+    std::vector<Entry> entries;
+    if (!walk(s.nand, data, "", 0, entries)) return CardCopy::kFailed;
+    const u64 total = file_size(entries), files = total - kHead - kInfo - kSeal;
+    if (total > 0xFFFFFFFFull || total > card->room()) return CardCopy::kNoRoom;
+
+    Bytes head(kHead, 0);
+    put64(head, 0, id);
+    put32(head, 8, (u32)banner.size());
+    head[0x0C] = perm;
+    head[0x0D] = attr;
+    std::memcpy(&head[0x0E], values->blank, 16);
+    std::memcpy(&head[0x20], banner.data(), banner.size());
+    u8 sum[16];
+    md5(head.data(), head.size(), sum);
+    std::memcpy(&head[0x0E], sum, 16);
+    if (!s.card_encrypt(values->start, head)) return CardCopy::kFailed;
+
+    u32 console = 0;
+    u8 mac[6] = {};
+    Bytes own(kCert, 0), signer(kCert, 0);
+    if (!s.device_id(console) || !s.device_cert(own.data())) return CardCopy::kFailed;
+    if (s.mac_address) s.mac_address(mac);
+
+    const std::string path = card_save_path(id);
+    if (!card->create(path)) return CardCopy::kFailed;
+    u32 at = kHead;
+    Sha1 hash;
+    auto put = [&](const Bytes& b) {
+        hash.add(b.data(), b.size());
+        const bool ok = card->write(at, b.data(), b.size());
+        at += (u32)b.size();
+        return ok;
+    };
+    // The header's place is held until all the rest is there: a file no longer than it is no save.
+    auto all = [&] {
+        if (!card->write(0, Bytes(kHead, 0).data(), kHead)) return false;
+
+        Bytes info(kInfo, 0);
+        put32(info, 0x00, 0x70);
+        put32(info, 0x04, 0x426B0001);                // "Bk", version 1
+        put32(info, 0x08, console);
+        put32(info, 0x0C, (u32)entries.size());
+        put32(info, 0x10, (u32)files);
+        put32(info, 0x1C, (u32)files + kInfo + kSeal);           // all from here to the file's end
+        put64(info, 0x60, id);
+        std::memcpy(&info[0x68], mac, 6);
+        if (!put(info)) return false;
+
+        for (const Entry& e : entries) {
+            Bytes entry(kEntry, 0);
+            put32(entry, 0, 0x03ADF17E);
+            put32(entry, 4, e.size);
+            entry[8] = e.perm;
+            entry[9] = e.attr;
+            entry[10] = e.folder ? 2 : 1;
+            std::memcpy(&entry[11], e.name.data(), e.name.size());
+            // Where this file's encrypting starts from: any value, kept beside it.
+            u8 iv[20];
+            const std::string of = fmt("%016llx/", (unsigned long long)id) + e.name;
+            sha1((const u8*)of.data(), of.size(), iv);
+            std::memcpy(&entry[0x50], iv, 16);
+            if (!put(entry)) return false;
+            for (u32 off = 0; off < e.size;) {
+                const u32 n = std::min(kChunk, e.size - off);
+                Bytes chunk;
+                if (!s.nand.read(data + "/" + e.name, chunk, off, n) || chunk.size() != n) return false;
+                chunk.resize(padded(n), 0);
+                if (!s.card_encrypt(iv, chunk)) return false;
+                std::memcpy(iv, &chunk[chunk.size() - 16], 16);
+                if (!put(chunk)) return false;
+                off += n;
+            }
+        }
+
+        u8 digest[20];
+        hash.finish(digest);
+        Bytes seal(0x40, 0);
+        if (!s.sign(digest, seal.data(), signer.data())) return false;
+        seal.insert(seal.end(), own.begin(), own.end());
+        seal.insert(seal.end(), signer.begin(), signer.end());
+        return card->write(at, seal.data(), seal.size()) && card->write(0, head.data(), head.size());
+    };
+    const bool ok = all();
+    if (card->close() && ok) return CardCopy::kOk;
+    card->remove(path);
+    return CardCopy::kFailed;
+}
+
+}  // namespace mnw

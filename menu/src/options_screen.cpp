@@ -256,6 +256,7 @@ OptionsScreen::Choice OptionsScreen::step() {
     } else if (blink_ == 1 && !blink_wait_ && !alpha_p_.on) {
         blink_ = 2;
         blink_wait_ = 2;
+        if (state_ == kData) bar_.set_text("T_Button_00", s_.files.text(front_->bar_word()));
     } else if (blink_ == 2 && blink_wait_ && !--blink_wait_) {
         start(alpha_p_, alpha_in_);
         bar_on_ = false;

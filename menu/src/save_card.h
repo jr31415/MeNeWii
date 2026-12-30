@@ -1,0 +1,20 @@
+// A save as the Wii Menu puts it on an SD card, /private/wii/title/XXXX/data.bin: the banner and
+// its checksum, encrypted with the card key; then each file of the save, encrypted likewise; then
+// the console's signature over those, with the certificates to check it by.
+#pragma once
+#include "screen.h"
+
+namespace mnw {
+
+std::string card_save_path(u64 id);
+// The card holds a save of this title already (a file too short to be one does not count).
+bool save_on_card(Nand& card, u64 id);
+
+enum class CardCopy { kOk, kExists, kNoRoom, kFailed };
+// Whether a title's save can go to this card, without writing anything.
+CardCopy may_copy_save_to_card(Shared& s, Nand& card, u64 id);
+// Copies it to the card that s.open_card() took up. A save marked not to be copied is refused; its
+// "nocopy" folder stays on the console. Nothing is left on the card if it fails.
+CardCopy copy_save_to_card(Shared& s, u64 id);
+
+}  // namespace mnw

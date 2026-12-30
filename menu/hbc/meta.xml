@@ -5,6 +5,6 @@
   <short_description>The Wii Menu, rebuilt</short_description>
   <long_description>A Wii Menu that shows the pictures, texts and sounds of the Wii Menu installed on this console.
 
-It changes the console's internal memory as the Wii Menu does: settings, the Message Board, and erasing data when you choose to. Make a NAND backup before trusting it with yours. To start it when the console is switched on, install it with Priiloader (Load/Install File) and set Priiloader's autoboot to "Installed File".</long_description>
+It changes the console's internal memory as the Wii Menu does: settings, the Message Board, and erasing or moving data when you choose to. Make a NAND backup before trusting it with yours. To start it when the console is switched on, install it with Priiloader (Load/Install File) and set Priiloader's autoboot to "Installed File".</long_description>
   <ahb_access/>
 </app>

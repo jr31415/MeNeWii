@@ -1,4 +1,4 @@
-// The SD card on the console, for reading only: its files, and the console's own decryption with its
+// The SD card on the console: its files, and the console's own decryption and encryption with its
 // SD card key.
 #pragma once
 #include <ogc/mutex.h>
@@ -7,7 +7,7 @@
 
 namespace mnw {
 
-class WiiCard : public Nand {
+class WiiCard : public Nand, public CardStore {
 public:
     WiiCard();
     ~WiiCard() override;
@@ -16,13 +16,24 @@ public:
     bool mount();
     bool read(const std::string& path, Bytes& out, u32 off, u32 len) override;
     std::vector<std::string> list(const std::string& path) override;
+    std::uint64_t room() override;
+    bool create(const std::string& path) override;
+    bool write(u32 at, const u8* data, size_t len) override;
+    bool close() override;
+    void remove(const std::string& path) override;
     mutex_t lock = LWP_MUTEX_NULL;                    // held while the slot's driver is restarted
 
 private:
     void unmount();
     bool mounted_ = false;
+    void* file_ = nullptr;                            // the one being written
 };
 
 bool wii_card_decrypt(const u8 iv[16], Bytes& data);
+// The same the other way, and what else putting a save on a card takes of the console.
+bool wii_card_encrypt(const u8 iv[16], Bytes& data);
+bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]);
+bool wii_device_cert(u8 certificate[0x180]);
+bool wii_device_id(u32& id);
 
 }  // namespace mnw

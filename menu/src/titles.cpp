@@ -115,6 +115,19 @@ u32 channel_blocks(Nand& n, u64 id) {
 bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found) {
     const std::string dir = "/title/00000001/00000002/content";
     std::vector<std::string> names = n.list(dir);
+    // The folder may be closed to looking though its files are not: then the names the menu's
+    // description gives, each also as Priiloader renames it.
+    Bytes tb;
+    if (names.empty() && n.read(dir + "/title.tmd", tb)) {
+        const View t(tb);
+        try {
+            for (int i = 0; i < t.r16(0x1DE); i++) {
+                const std::string name = fmt("%08x.app", (unsigned)t.r32(0x1E4 + i * 36));
+                names.push_back(name);
+                names.push_back("1" + name.substr(1));
+            }
+        } catch (const Error&) {}
+    }
     // Where Priiloader has been put in, the menu's program is in a file whose name starts with 1.
     std::stable_sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return (a[0] == '1') > (b[0] == '1'); });
     for (const std::string& name : names) {

@@ -20,10 +20,11 @@ public:
     // One frame. back: the bar's Back was pressed in this one; flashing: that button is still at it.
     // True once the screen has gone.
     bool step(bool input, bool back, bool flashing);
-    bool wants_back() const { return state_ == kNormal || (state_ == kWindow && !closing_) || state_ == kMessage; }
+    bool wants_back() const { return state_ == kNormal || (state_ == kWindow && !closing_) || state_ == kMessage || state_ == kNote; }
     // What the Back button is to do now: go and come again, go, or come.
     enum Bar { kKeep, kBlink, kHide, kShow };
     Bar take_bar() { const Bar b = bar_; bar_ = kKeep; return b; }
+    u32 bar_word() const { return bar_word_; }        // the message the button is to come again with
     void draw();
 
 private:
@@ -31,9 +32,11 @@ private:
     // The part of a box a pointer takes hold of.
     const char* bound() const { return kind_ == kChannels && s_.proj.wide ? "B_Data_01" : "B_Data_00"; }
     enum State { kComing, kIn, kBoxesIn, kNormal, kOpening, kWindow, kClosing, kScrolling, kTab, kMessage, kMessageGoing, kLeaving,
-                 // Erasing: the button's flash, the window's buttons going, the question; then the work,
-                 // the window emptying, what it says once done, and its going.
-                 kErasePress, kAskComing, kAsking, kDeclined, kErasing, kClearing, kErased, kDone };
+                 // Moving, copying and erasing: the button's flash, the window's buttons going, the
+                 // question; then the work, the window emptying, what it says once done, and its going.
+                 // kNote: saying why it cannot be done, the bar's button reading "OK".
+                 kPress, kAskComing, kAsking, kDeclined, kWorking, kClearing, kSaid, kDone, kNote };
+    enum Act { kActMove, kActCopy, kActErase };       // the window's buttons
     enum { kWiiTab, kSdTab };
     struct Box {
         std::unique_ptr<Layout> lyt;
@@ -56,6 +59,7 @@ private:
     struct Work {                                     // as does changing them
         std::atomic<bool> done{false};
         bool ok = false;
+        u32 note = 0;                                 // why not, a message
     };
     struct Pictures {                                 // a later page's icons, read likewise
         std::atomic<bool> done{false};
@@ -75,11 +79,13 @@ private:
     void step_window(bool input);
     void open_window(int box);
     void close_window();
-    void step_erase(bool input);
-    void start_erase();
-    void clear_window();                              // of what has been erased
+    void press(Act act);                              // one of the window's three buttons
+    void step_act(bool input);
+    void start_work();
+    void restore_buttons();
+    void clear_window();                              // of what has been erased or moved
     void say(u32 message);                            // in the window, the words changing over
-    void finish_erase();
+    void finish_work();
     int pages_after() const;
 
     Shared& s_;
@@ -95,7 +101,9 @@ private:
     const Anim *buttons_out_, *said_, *said_out_, *wait_, *cover_in_ = nullptr;
     Play buttons_p_, said_p_, wait_p_, cover_p_;
     Dialog ask_;
-    std::shared_ptr<Work> work_;
+    std::shared_ptr<Work> work_, check_;
+    Act act_ = kActErase;
+    u32 bar_word_ = 0;
     u32 saying_ = 0;                                  // the message still to be written
     bool reloaded_ = false;
     int free_ = -1;                                   // "Blocks Open"

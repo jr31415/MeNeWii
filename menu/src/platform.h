@@ -17,9 +17,30 @@ struct Nand {
     // The installed titles as the console's title manager counts them off, which is the order the
     // menu goes by. Empty: there is none to ask, and the folders are read instead.
     virtual std::vector<std::uint64_t> titles() { return {}; }
+    // A file's length; false if there is no file there (nothing, or a folder).
+    virtual bool size(const std::string& path, u32& bytes) {
+        Bytes all;
+        if (!read(path, all)) return false;
+        bytes = (u32)all.size();
+        return true;
+    }
+    // Who may do what with a file or folder (owner, group, others: two bits each) and its attribute.
+    // Left as they are if this cannot be told.
+    virtual void attributes(const std::string&, u8&, u8&) {}
     // What a folder and all in it take up: blocks of 16 KB, and files and folders. False: cannot say.
     virtual bool usage(const std::string&, u32&, u32&) { return false; }
 };
+// Writing to the SD card, one file at a time, while the card stays as open_card() took it up.
+struct CardStore {
+    virtual ~CardStore() {}
+    virtual std::uint64_t room() = 0;                 // bytes free
+    // An empty file at this path, its folders made; then written in any order, and closed.
+    virtual bool create(const std::string& path) = 0;
+    virtual bool write(u32 at, const u8* data, size_t len) = 0;
+    virtual bool close() = 0;
+    virtual void remove(const std::string& path) = 0;
+};
+
 
 enum Button : u32 {
     kA = 1, kB = 2, kHome = 4, kPrev = 8, kNext = 16,

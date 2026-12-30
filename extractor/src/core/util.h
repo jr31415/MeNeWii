@@ -68,6 +68,17 @@ std::string safe_name(const std::string& s);       // make one path component FA
 std::string lower(std::string s);
 bool ends_with(const std::string& s, const char* suffix);
 
+// SHA-1 of data that comes piece by piece.
+class Sha1 {
+public:
+    void add(const u8* data, size_t len);
+    void finish(u8 out[20]);                        // once
+private:
+    void block(const u8* b);
+    u32 h_[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    u8 part_[64];
+    u64 len_ = 0;
+};
 void sha1(const u8* data, size_t len, u8 out[20]);
 void md5(const u8* data, size_t len, u8 out[16]);
 

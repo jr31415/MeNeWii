@@ -6,9 +6,12 @@
 #include <ogc/es.h>
 #include <sdcard/wiisd_io.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <malloc.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace mnw {
@@ -59,10 +62,43 @@ std::vector<std::string> WiiCard::list(const std::string& path) {
     return v;
 }
 
-bool wii_card_decrypt(const u8 iv[16], Bytes& data) {
+std::uint64_t WiiCard::room() {
+    struct statvfs v;
+    if (!mounted_ || statvfs((std::string(kName) + ":/").c_str(), &v)) return 0;
+    return (std::uint64_t)v.f_frsize * v.f_bfree;
+}
+
+bool WiiCard::create(const std::string& path) {
+    close();
+    if (!mounted_) return false;
+    const std::string f = std::string(kName) + ":" + path;
+    for (size_t i = f.find('/', std::strlen(kName) + 2); i != std::string::npos; i = f.find('/', i + 1)) mkdir(f.substr(0, i).c_str(), 0777);
+    file_ = std::fopen(f.c_str(), "w+b");
+    return file_ != nullptr;
+}
+
+bool WiiCard::write(u32 at, const u8* data, size_t len) {
+    FILE* h = (FILE*)file_;
+    return h && !std::fseek(h, (long)at, SEEK_SET) && std::fwrite(data, 1, len, h) == len;
+}
+
+bool WiiCard::close() {
+    const bool ok = !file_ || !std::fclose((FILE*)file_);
+    file_ = nullptr;
+    return ok;
+}
+
+void WiiCard::remove(const std::string& path) {
+    close();
+    if (mounted_) std::remove((std::string(kName) + ":" + path).c_str());
+}
+
+namespace {
+// The console's SD card key, held by IOS, which works in pieces from aligned memory.
+bool with_card_key(s32 (*work)(u32, u32*, const void*, u32, void*), bool encrypting, const u8 iv[16], Bytes& data) {
     if (data.size() % 16) return false;
     constexpr u32 kChunk = 16 * 1024;
-    static u8 in[kChunk] ATTRIBUTE_ALIGN(32), out[kChunk] ATTRIBUTE_ALIGN(32);     // used from one thread at a time
+    static u8 in[kChunk] ATTRIBUTE_ALIGN(64), out[kChunk] ATTRIBUTE_ALIGN(64);     // used from one thread at a time
     static u32 chain[4] ATTRIBUTE_ALIGN(32);
     u8 from[16];
     std::memcpy(from, iv, 16);
@@ -70,11 +106,78 @@ bool wii_card_decrypt(const u8 iv[16], Bytes& data) {
         const u32 n = (u32)std::min<size_t>(kChunk, data.size() - at);
         std::memcpy(in, &data[at], n);
         std::memcpy(chain, from, 16);
-        std::memcpy(from, in + n - 16, 16);           // where the next piece goes on from
-        if (ES_Decrypt(ES_KEY_SDCARD, chain, in, n, out) < 0) return false;
+        if (!encrypting) std::memcpy(from, in + n - 16, 16);             // where the next piece goes on from
+        if (work(ES_KEY_SDCARD, chain, in, n, out) < 0) return false;
+        if (encrypting) std::memcpy(from, out + n - 16, 16);
         std::memcpy(&data[at], out, n);
         at += n;
     }
+    return true;
+}
+}  // namespace
+
+bool wii_card_decrypt(const u8 iv[16], Bytes& data) { return with_card_key(ES_Decrypt, false, iv, data); }
+bool wii_card_encrypt(const u8 iv[16], Bytes& data) { return with_card_key(ES_Encrypt, true, iv, data); }
+
+namespace {
+// A whole file of internal memory, in memory IOS can take; freed by the caller.
+u8* whole_file(const char* name, u32& size) {
+    static char path[ISFS_MAXPATH] ATTRIBUTE_ALIGN(32);
+    static fstats st ATTRIBUTE_ALIGN(32);
+    std::strcpy(path, name);
+    const s32 fd = ISFS_Open(path, ISFS_OPEN_READ);
+    if (fd < 0) return nullptr;
+    u8* data = nullptr;
+    if (ISFS_GetFileStats(fd, &st) >= 0 && st.file_length) {
+        size = st.file_length;
+        data = (u8*)memalign(32, (size + 31) & ~31u);
+        if (data && ISFS_Read(fd, data, size) != (s32)size) { std::free(data); data = nullptr; }
+    }
+    ISFS_Close(fd);
+    return data;
+}
+
+// Makes this program the Wii Menu as far as IOS is concerned, from the console's own certificates
+// and the menu's ticket and description; nothing of ours is written. A save is then signed as the
+// menu signs one. Dolphin, and an IOS that has not been relaxed, refuse.
+bool identify_as_menu() {
+    u32 certs_size = 0, tmd_size = 0, ticket_size = 0, key = 0;
+    u8* certs = whole_file("/sys/cert.sys", certs_size);
+    u8* tmd = whole_file("/title/00000001/00000002/content/title.tmd", tmd_size);
+    u8* ticket = whole_file("/ticket/00000001/00000002.tik", ticket_size);
+    const bool ok = certs && tmd && ticket &&
+                    ES_Identify((signed_blob*)certs, certs_size, (signed_blob*)tmd, tmd_size, (signed_blob*)ticket, ticket_size, &key) >= 0;
+    std::free(certs);
+    std::free(tmd);
+    std::free(ticket);
+    return ok;
+}
+}  // namespace
+
+bool wii_sign(const u8 hash[20], u8 signature[60], u8 certificate[0x180]) {
+    static u8 in[64] ATTRIBUTE_ALIGN(64), sig[64] ATTRIBUTE_ALIGN(32), cert[0x180] ATTRIBUTE_ALIGN(32);     // libogc wants 64 for what is signed
+    std::memcpy(in, hash, 20);
+    // The signature is made for the title this program is. Started in the menu's place it may be the
+    // menu already; otherwise it says it is, and if it may not, signs as whatever it was started as.
+    static u64 title ATTRIBUTE_ALIGN(32);
+    if (ES_GetTitleID(&title) < 0 || title != 0x0000000100000002ull) identify_as_menu();
+    if (ES_Sign(in, 20, sig, (signed_blob*)cert) < 0) return false;
+    std::memcpy(signature, sig, 60);
+    std::memcpy(certificate, cert, 0x180);
+    return true;
+}
+
+bool wii_device_cert(u8 certificate[0x180]) {
+    static u8 cert[0x180] ATTRIBUTE_ALIGN(32);
+    if (ES_GetDeviceCert(cert) < 0) return false;
+    std::memcpy(certificate, cert, 0x180);
+    return true;
+}
+
+bool wii_device_id(u32& id) {
+    static u32 out[8] ATTRIBUTE_ALIGN(32);
+    if (ES_GetDeviceID(out) < 0) return false;
+    id = out[0];
     return true;
 }
 
