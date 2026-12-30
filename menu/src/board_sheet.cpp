@@ -427,6 +427,10 @@ void BoardSheet::draw_writing() {
     // While written the letters are near black, without the layout's grey over them.
     const u32 top = letters.ctop, bottom = letters.cbottom;
     letters.ctop = letters.cbottom = 0xFFFFFFFF;
+    // And they stand a little right of and above where a posted note has them (measured on the screen).
+    constexpr float kNudgeX = 1, kNudgeY = 1.4f;
+    letters.srt[Pane::X] += kNudgeX;
+    letters.srt[Pane::Y] += kNudgeY;
     const float x = letters.srt[Pane::X];
     Mat* m = lyt_->material("T_Letter");
     float kept[8] = {};
@@ -465,10 +469,12 @@ void BoardSheet::draw_writing() {
     if (m) for (int i = 0; i < 8; i++) m->col[i + 4] = kept[i];
     letters.ctop = top;
     letters.cbottom = bottom;
+    letters.srt[Pane::X] -= kNudgeX;                  // (the cursor belongs where the posted note's letters are)
+    letters.srt[Pane::Y] -= kNudgeY;
     if (up_ > 0 && !closing_) {
         const Mtx w = lyt_->world("T_Letter", p);
         const float left = w.m[0][0] * (caret - letters.srt[Pane::W] / 2) + w.m[0][3], y = at_ + kFirstLine - kRow * (text_.size() - 1);
-        gfx::fill(p.cx + left * p.kx - 2, p.cy - y * p.ky - 14, 4 * p.adjust(), 28 * p.ky, rgba(255, 0, 0, kCaretBlink[blink_ % 45]));
+        gfx::fill(p.cx + left * p.kx - 2.5f, p.cy - y * p.ky - 13, 4.5f * p.adjust(), 28 * p.ky, rgba(255, 0, 0, kCaretBlink[blink_ % 45]));
     }
     if (closing_ || up_ > 0) return;
     appear_p_.apply();
