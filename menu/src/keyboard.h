@@ -5,7 +5,9 @@
 // from romaji, and a telephone's keypad of them.
 // A keyboard on a USB port types into it too: Enter is its OK and Escape its Quit.
 #pragma once
+#include "candidate_box.h"
 #include "keyboard_tables.h"
+#include "language_window.h"
 #include "sign_window.h"
 
 namespace mnw {
@@ -39,6 +41,11 @@ public:
     bool confirmed() const { return confirmed_; }     // it went with OK: text() is the new line
     std::string text() const;
     std::string typed() const;                        // text(), and the letters still under way
+    // With the bar of words open, what has been typed since the last word is still a question to it:
+    // the last `red` letters of typed() are shown in red, and `rest`, the end of a word pointed at
+    // on the bar, after them: in green while it is pointed at, in grey afterwards.
+    struct Composing { size_t red = 0; std::string rest; bool live = false, past = false; };     // past: the cursor follows the rest
+    Composing composing() const;
     float risen() const;                              // how far up it is, 0 to 1
     bool going() const { return phase_ == kGoing; }   // on its way down
     void draw();
@@ -66,6 +73,12 @@ private:
     void erase();
     void finish(bool ok);                             // OK or Quit
     void commit();                                    // the letters under way become letters like the others
+    bool suggesting() const;                          // letters typed now go to the dictionary
+    void ask();                                       // puts what has been typed to it
+    void take(const std::u32string& word);            // a word goes into the line
+    void take_word();                                 // ... what has been typed, as it shows
+    std::u32string shown_word() const;                // as it shows: typed, or what the number keys make
+    int dictionary() const;                           // eZiText's number of the language in use
     void romaji(char c);                              // one more letter towards a kana
     void put(const char32_t* kana);                   // ... which it has become
     void arrange();                                   // shows the panes of the view and mode that are up
@@ -75,6 +88,8 @@ private:
     void language_keys();                             // shows the keys this language has, and how they are marked
     std::u32string taps(int key) const;               // what presses of a key of the keypad go through
     void letters();                                   // what the keys show
+    void remember();
+    const std::u32string& chosen() const;             // of the words on offer, by number
     void show_text();
     std::vector<Button*> shown();                     // the buttons of the view that is up
     std::vector<std::vector<Button>*> lists() { return {&tools_, &typewriter_, &grid_, &tabs_, &keypad_}; }
@@ -108,7 +123,14 @@ private:
     int eraser_ = -1;                                 // whose remote holds it
     int key_held_ = 0;                                // frames a USB keyboard's Backspace has been down
     SignWindow signs_;                                // over a memo's keys
-    bool predict_ = false;                            // the dictionary's book, open or shut
+    CandidateBox bar_of_words_;
+    LanguageWindow languages_;
+    bool has_words_ = false;                          // there is a dictionary, and this is a memo
+    std::u32string word_;                             // typed since the last word: letters, or the number keys' codes
+    size_t choice_ = 0;                               // by number: which of the words on offer is meant
+    bool memo_ = false;                               // a Western memo's keyboard, left as it was last
+    std::vector<std::u32string> offers_;              // what the dictionary makes of it
+    bool by_number_ = false;                          // word_ holds codes of number keys
 };
 
 }  // namespace mnw

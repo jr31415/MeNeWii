@@ -25,6 +25,9 @@ public:
     void address(const std::string& name);
     // What stands on it. up: how far up the keyboard is, 0 to 1; going: on its way down.
     void written(const std::string& body, float up, bool going);
+    // The word under way while the keyboard offers words: the last `red` letters written are red,
+    // and `rest`, the end of an offered word, stands after them, green while `live` and else grey.
+    void composing(size_t red, const std::string& rest, bool live, bool past = false) { red_ = red; rest_ = rest; live_ = live; past_ = past; }
     // Back into its card, or away: a memo onto the board, a letter in its envelope. Quick: at twice the
     // pace, as a reply goes.
     void leave(bool posted, bool quick = false);
@@ -80,6 +83,9 @@ private:
     std::vector<std::string> text_;                   // the lines written ...
     std::vector<bool> ended_;                         // ... and which of them were ended by hand
     float up_ = 0, base_ = 0;                         // the keyboard, and how far scrolled it leaves and returns to
+    size_t red_ = 0;                                  // see composing()
+    std::string rest_;
+    bool live_ = false, past_ = false;
     int blink_ = 0, leave_ = 0;                       // frames of the leaving under way, and how long it is
     int lines_ = 1, t_ = 0;
     int piece_ = 1;                                   // ruled lines to one piece of the sheet's body

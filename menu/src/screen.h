@@ -1,6 +1,7 @@
 // What the menu's screens share: the console, the menu's files, the picture's proportions and
 // the pointers. Times are frames, as in the console's own animations.
 #pragma once
+#include "words.h"
 #include "sd_channels.h"
 #include "files.h"
 #include "netconfig.h"
@@ -25,6 +26,15 @@ struct Pointer {                                      // one Wii Remote, or the 
 struct Shared;
 // A channel's icon, set going as the menu's grid has it; null if it cannot be made.
 std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c);
+
+// How a memo's keyboard was last left. The Wii Menu keeps this while it runs and starts again from
+// these.
+struct MemoKeys {
+    bool page = true;                                 // the page's keys, or the keypad
+    int dictionary = 0;                               // whose words (words.h), 0 for the console's language
+    bool words = false;                               // the bar of words is open
+    int pad_mode = 2;                                 // of the keypad: Abc, abc, ABC, 123
+};
 
 struct Shared {
     Nand& nand;
@@ -62,6 +72,8 @@ struct Shared {
     }
     // Runs work beside the picture, if the machine can; otherwise at once.
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
+    Words* words = nullptr;                           // the menu's own dictionary; null where there is none
+    MemoKeys memo_keys{};
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
     bool card = false;                                // an SD card is in the slot, kept up to date likewise
     // The card's files, opened afresh and held open until the next call; null if it cannot be read. And the console's own

@@ -411,28 +411,63 @@ void BoardSheet::draw_writing() {
     for (const char* n : {"Nigaoe", "T_Nigaoe", "T_TouchLetter"}) lyt_->draw_only(n, p);
     if (photo_) lyt_->draw_only("N_Pic", p);
     if (letter_to_) for (const char* n : {"SendPic", "N_SendMes"}) lyt_->draw_only(n, p);
-    // The lines, and after each that was ended by hand the console's sign for that, in grey.
+    // The lines, and after each that was ended by hand the console's sign for that, in grey. The
+    // letters of a word under way are left out, to be written in red.
     Pane& letters = lyt_->at("T_Letter");
+    std::vector<std::string> plain = text_, coloured(text_.size());
+    for (size_t i = text_.size(), left = red_; i-- && left;) {
+        const std::vector<u32> line = utf8_chars(text_[i]);
+        const size_t take = std::min(left, line.size());
+        left -= take;
+        plain[i].clear();
+        for (size_t k = 0; k < line.size(); k++) put_utf8(k < line.size() - take ? plain[i] : coloured[i], line[k]);
+    }
     std::string all;
-    for (size_t i = 0; i < text_.size(); i++) all += (i ? "\n" : "") + text_[i];
-    lyt_->set_text("T_Letter", all);
-    lyt_->draw_only("T_Letter", p);
+    for (size_t i = 0; i < plain.size(); i++) all += (i ? "\n" : "") + plain[i];
+    // While written the letters are near black, without the layout's grey over them.
+    const u32 top = letters.ctop, bottom = letters.cbottom;
+    letters.ctop = letters.cbottom = 0xFFFFFFFF;
     const float x = letters.srt[Pane::X];
     Mat* m = lyt_->material("T_Letter");
     float kept[8] = {};
-    if (m) for (int i = 0; i < 8; i++) { kept[i] = m->col[i + 4]; if (i % 4 != 3) m->col[i + 4] = 200; }
+    if (m) for (int i = 0; i < 8; i++) kept[i] = m->col[i + 4];
+    auto ink = [&](int r, int g, int b) {
+        if (m) for (int i = 0; i < 8; i += 4) { m->col[i + 4] = (float)r; m->col[i + 5] = (float)g; m->col[i + 6] = (float)b; }
+    };
+    // Words written after `before` on line i. A 16:9 screen narrows the pane, and so that distance.
+    const float narrow = letters.srt[Pane::SX] * (letters.flags & 4 ? p.adjust() : 1);
+    auto after = [&](size_t i, float before, const std::string& what) {
+        lyt_->set_text("T_Letter", std::string(i, '\n') + what);
+        letters.srt[Pane::X] = x + before * narrow;
+        lyt_->draw_only("T_Letter", p);
+        letters.srt[Pane::X] = x;
+    };
+    ink(20, 20, 20);
+    lyt_->set_text("T_Letter", all);
+    lyt_->draw_only("T_Letter", p);
     std::vector<float> widths;
     for (const std::string& line : text_) { lyt_->set_text("T_Letter", line); widths.push_back(lyt_->text_width("T_Letter")); }
-    for (size_t i = 0; i < ended_.size(); i++) {
-        if (!ended_[i]) continue;
-        lyt_->set_text("T_Letter", std::string(i, '\n') + "\xEE\x81\x96");
-        letters.srt[Pane::X] = x + widths[i];
-        lyt_->draw_only("T_Letter", p);
+    ink(255, 50, 50);
+    for (size_t i = 0; i < coloured.size(); i++) {
+        if (coloured[i].empty()) continue;
+        lyt_->set_text("T_Letter", plain[i]);
+        after(i, plain[i].empty() ? 0 : lyt_->text_width("T_Letter"), coloured[i]);
     }
-    letters.srt[Pane::X] = x;
+    if (up_ > 0 && !closing_ && !rest_.empty()) {
+        if (live_) ink(50, 100, 50); else ink(192, 192, 192);
+        after(text_.size() - 1, widths.back(), rest_);
+    }
+    float caret = widths.back();                      // under the hand, a word's preview is as good as written
+    if (past_ && !rest_.empty()) { lyt_->set_text("T_Letter", text_.back() + rest_); caret = lyt_->text_width("T_Letter"); }
+    ink(200, 200, 200);
+    for (size_t i = 0; i < ended_.size(); i++)
+        if (ended_[i]) after(i, widths[i], "\xEE\x81\x96");
     if (m) for (int i = 0; i < 8; i++) m->col[i + 4] = kept[i];
+    letters.ctop = top;
+    letters.cbottom = bottom;
     if (up_ > 0 && !closing_) {
-        const float left = x - letters.srt[Pane::W] / 2 + widths.back(), y = at_ + kFirstLine - kRow * (text_.size() - 1);
+        const Mtx w = lyt_->world("T_Letter", p);
+        const float left = w.m[0][0] * (caret - letters.srt[Pane::W] / 2) + w.m[0][3], y = at_ + kFirstLine - kRow * (text_.size() - 1);
         gfx::fill(p.cx + left * p.kx - 2, p.cy - y * p.ky - 14, 4 * p.adjust(), 28 * p.ky, rgba(255, 0, 0, kCaretBlink[blink_ % 45]));
     }
     if (closing_ || up_ > 0) return;

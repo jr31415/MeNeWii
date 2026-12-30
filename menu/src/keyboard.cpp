@@ -108,7 +108,7 @@ bool letter(u32 c) { return lower(c) || upper(c); }
 std::string utf8(u32 c) { std::string s; put_utf8(s, c); return s; }
 }  // namespace
 
-Keyboard::Keyboard(Shared& s) : s_(s), signs_(s) {}
+Keyboard::Keyboard(Shared& s) : s_(s), signs_(s), bar_of_words_(s), languages_(s) {}
 
 bool Keyboard::load() {
     if (keys_) return true;
@@ -123,10 +123,12 @@ bool Keyboard::load() {
         pad_ = make("fs_vk_cellphone_a");
         keys_ = make("fs_vk_ascii_keytop_a");
         signs_.load(a);
+        bar_of_words_.load(a);
+        languages_.load(a);
         for (const char* n : {"N_modeSelect_kr", "P_key_LF", "P_key_HENKAN",
                               "W_JP_Chng_sign", "P_Gkey_00", "P_Gkey_11", "P_Gkey_22", "P_Gkey_33", "P_Gkey_44", "P_Gkey_LF", "P_Gkey_HENKAN"})
             if (Pane* p = keys_->pane(n)) p->show(false);
-        for (const char* n : {"N_CP_onlyEU", "N_CP_LF_all", "N_othersBT_JP", "P_HENKAN_JP"})
+        for (const char* n : {"N_CP_LF_all", "N_othersBT_JP", "P_HENKAN_JP"})
             if (Pane* p = pad_->pane(n)) p->show(false);
         japan_ = s_.set.region == 0;
         for (const char* n : {"N_CHN", "N_separateBarAll", "N_separateBarKOR"}) {
@@ -195,6 +197,8 @@ bool Keyboard::load() {
         keypad_.push_back(round(kPadCase, 0, "smlCptChngeBT", "smlCptChngeBT"));
         keypad_.push_back(round(kSpace, 0, "spaceBT_JP", "CPkey_00"));
         keypad_.push_back(round(kEnter, 0, "CPkey_LF", "CPkey_00"));
+        keypad_.push_back(round(kPredict, 0, "prdcModeBT_EU", "prdcModeBT_EU"));
+        keypad_.push_back(round(kSign, 0, "othersBT_EU", "prdcModeBT_EU"));
     } catch (const Error&) { keys_.reset(); }
     return keys_ != nullptr;
 }
@@ -232,8 +236,19 @@ void Keyboard::open(const Field& f) {
     if (Pane* p = two_line_->pane("T_2l_TextBox")) p->ctop = p->cbottom = mail_ ? 0x0072FFFF : 0x404040FF;
     confirmed_ = false;
     shift_ = caps_ = false;
-    phone_ = digits_;
-    mode_ = digits_ ? 3 : 0;
+    // The bar of words is a memo's, and a Japanese or Korean console's dictionary is another one.
+    has_words_ = page_ && !japan_ && !korea_ && s_.words && s_.words->possible();
+    word_.clear();
+    offers_.clear();
+    languages_.shut();
+    // A memo's keyboard comes up as it was left, whenever that was.
+    memo_ = page_ && !japan_ && !korea_;
+    const MemoKeys& left = s_.memo_keys;
+    const bool open = has_words_ && left.words && s_.words->ready();
+    if (has_words_ && left.words) has_words_ = open;
+    bar_of_words_.reset(open);
+    phone_ = digits_ || (memo_ && !left.page);
+    mode_ = digits_ ? 3 : memo_ ? left.pad_mode : 0;
     jp_ = japan_ && f.kana;
     abc_ = !jp_;
     kata_ = false;
@@ -270,7 +285,7 @@ void Keyboard::open(const Field& f) {
     // What is chosen is lit: the view, the mode, the tab, the script and what romaji makes.
     for (auto* list : lists())
         for (Button& b : *list)
-            if ((b.what == kToTypewriter && !digits_) || (b.what == kPadMode && b.n == mode_ && !digits_) || (b.what == kTab && b.n == (abc_ ? 0 : 1)) ||
+            if ((b.what == (phone_ ? kToKeypad : kToTypewriter) && !digits_) || (b.what == kPadMode && b.n == mode_ && !digits_) || (b.what == kTab && b.n == (abc_ ? 0 : 1)) ||
                 (b.what == kScript && b.n == 0) || (b.what == kRoma && b.n == roma_))
                 light(b, true);
     box_->set_text(title_pane_, f.prompt);
@@ -288,7 +303,97 @@ std::string Keyboard::text() const {
     return s;
 }
 
-std::string Keyboard::typed() const { return text() + pending_; }
+std::string Keyboard::typed() const {
+    std::string s = text();
+    for (char32_t c : shown_word()) put_utf8(s, (u32)c);
+    return s + pending_;
+}
+
+std::u32string Keyboard::shown_word() const {
+    if (word_.empty()) return {};
+    return by_number_ ? chosen().substr(0, word_.size()) : word_;
+}
+
+const std::u32string& Keyboard::chosen() const {
+    static const std::u32string none;
+    return offers_.empty() ? none : offers_[std::min(choice_, offers_.size() - 1)];
+}
+
+Keyboard::Composing Keyboard::composing() const {
+    Composing out;
+    const std::u32string shown = shown_word();
+    out.red = shown.size();
+    // By number the rest of the chosen word waits in grey; by letter, that of one pointed at.
+    const std::u32string& pointed = by_number_ ? chosen() : bar_of_words_.preview();
+    if (!shown.empty() && pointed.size() > shown.size()) {
+        for (size_t i = shown.size(); i < pointed.size(); i++) put_utf8(out.rest, (u32)pointed[i]);
+        out.live = bar_of_words_.preview_live();
+        out.past = out.live && !by_number_;
+    }
+    return out;
+}
+
+bool Keyboard::suggesting() const { return has_words_ && bar_of_words_.on() && !(phone_ && mode_ == 3); }
+
+int Keyboard::dictionary() const {
+    if (s_.memo_keys.dictionary) return s_.memo_keys.dictionary;
+    const bool europe = s_.set.region == 2;
+    switch (s_.set.language) {
+    case 2: return europe ? kZiGerman : kZiEnglishUS;
+    case 3: return europe ? kZiFrench : kZiFrenchUS;
+    case 4: return europe ? kZiSpanish : kZiSpanishUS;
+    case 5: return europe ? kZiItalian : kZiEnglishUS;
+    case 6: return europe ? kZiDutch : kZiEnglishUS;
+    default: return europe ? kZiEnglishUK : kZiEnglishUS;
+    }
+}
+
+namespace {
+// The capitals of the letters the dictionaries have.
+u32 capital_of(u32 c) {
+    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7)) return c - 0x20;
+    return c == 0x153 || c == 0x161 || c == 0x17E ? c - 1 : c == 0xFF ? 0x178 : c;
+}
+}  // namespace
+
+void Keyboard::ask() {
+    offers_.clear();
+    const bool one = by_number_ && word_.size() == 1;        // one key pressed: nothing to make out yet
+    if (!word_.empty() && !one) offers_ = s_.words->offer(dictionary(), word_);
+    if (offers_.empty() && !word_.empty() && !by_number_) offers_ = {word_};
+    // With Caps on the words are capitals; a word begun with a capital is offered with one.
+    const bool all = by_number_ ? mode_ == 2 : caps_;
+    const u32 initial = word_.empty() ? 0 : (u32)word_[0];
+    const bool first = by_number_ ? mode_ == 0 : (initial >= 'A' && initial <= 'Z') || (initial >= 0xC0 && initial <= 0xDE && initial != 0xD7);
+    for (std::u32string& w : offers_) {
+        if (w.empty()) continue;
+        if (all) for (char32_t& c : w) c = (char32_t)capital_of((u32)c);
+        else if (first) w[0] = (char32_t)capital_of((u32)w[0]);
+    }
+    // It could be any of that key's own characters, so those are what is offered, after a mark.
+    if (one) {
+        offers_ = {U">"};
+        const int key = (int)word_[0] - 0xEFF1;
+        for (const char32_t* c = kPadKeys[layout()][mode_ == 1 ? 1 : 0][key].letters; *c; c++) offers_.push_back(std::u32string(1, *c));
+    }
+    choice_ = 0;
+    bar_of_words_.set_words(offers_);
+}
+
+void Keyboard::take(const std::u32string& word) {
+    for (char32_t c : word)
+        if ((int)line_.size() < max_) line_.push_back((u32)c);
+    word_.clear();
+    offers_.clear();
+    bar_of_words_.set_words({});
+    letters();
+    show_text();
+    marks();
+}
+
+void Keyboard::take_word() {
+    if (!word_.empty()) take(by_number_ ? chosen() : word_);        // by number, all of it, finished or not
+}
 
 float Keyboard::risen() const {
     if (phase_ == kComing) return kCome[std::min(t_, kMove)];
@@ -361,10 +466,25 @@ void Keyboard::language_keys() {
     for (const char* n : {"P_CAPSMark", "P_SHIFTMark"}) show(n, !words);
     const bool more = page_ && !japan_ && !korea_;
     show("N_KeyChange_USEU", more);
-    show("P_prdc_ON", predict_);
-    show("P_prdc_OFF", !predict_);
-    keys_->set_text("T_USEU_prdc_lang", kCodes[language]);
-    keys_->set_text("T_USEU_Chng_sign", language >= 3 && language <= 5 ? "€åα" : "€éα");
+    const bool open = has_words_ && bar_of_words_.on();
+    show("P_prdc_ON", open);
+    show("P_prdc_OFF", !open);
+    const int d = dictionary();
+    const char* const code = d == kZiGerman ? "DE" : d == kZiDutch ? "NL" : d == kZiItalian ? "IT" : d == kZiFrench || d == kZiFrenchUS ? "FR"
+                             : d == kZiSpanish || d == kZiSpanishUS ? "ES" : "EN";
+    // An American console spells the dictionaries' names longer, and calls its signs "More" in English.
+    const bool american = s_.set.region == 1;
+    const std::string shown = has_words_ ? code : kCodes[language];
+    const std::string name = !american ? shown : shown == "EN" ? "Eng" : shown == "FR" ? "Fra" : shown == "ES" ? "Esp" : shown;
+    keys_->set_text("T_USEU_prdc_lang", name);
+    const char* const signs = language >= 3 && language <= 5 ? "€åα" : american && language == 1 ? "More" : "€éα";
+    keys_->set_text("T_USEU_Chng_sign", signs);
+    if (Pane* p = pad_->pane("N_CP_onlyEU")) p->show(more);
+    if (Pane* p = pad_->pane("N_prdc_EU_ON")) p->show(open);
+    if (Pane* p = pad_->pane("N_prdc_EU_OFF")) p->show(!open);
+    pad_->set_text("N_prdc_EU_lang", name);
+    pad_->set_text("T_othersBT_EU", signs);
+    for (Button& b : keypad_) if (b.what == kPredict || b.what == kSign) b.off = !more;
     for (Button& b : typewriter_) {
         if (b.what == kPredict || b.what == kSign) b.off = !more;
         if (b.what != kChar) continue;
@@ -403,7 +523,8 @@ void Keyboard::letters() {
         if (i % 11) keys_->set_text(fmt("T_Gkey_%02d", i), utf8(script((u32)kTable[i - i / 11 - 1], kata_)));
     keys_->set_text("T_Gkey_55", "ー");
     keys_->set_text("T_JP_Chng_KANA", kata_ ? "アイウ" : "あいう");
-    const bool capital = mode_ == 2 || (mode_ == 0 && (line_.empty() || tap_key_ >= 0));
+    // In "Abc", a letter to a press shows capitals at the start of the text, the dictionary at that of each word.
+    const bool capital = mode_ == 2 || (mode_ == 0 && (suggesting() ? word_.empty() : line_.empty() || tap_key_ >= 0));
     for (int i = 0; i <= 11; i++) {
         std::string s;
         if (jp_ && mode_ < 2) for (const char32_t* c = kKanaLabels[i]; *c; c++) put_utf8(s, script((u32)*c, mode_ == 1));
@@ -494,9 +615,15 @@ void Keyboard::romaji(char c) {
 }
 
 void Keyboard::type(u32 c) {
-    if ((int)line_.size() >= max_) { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
-    line_.push_back(c);
+    if ((int)(line_.size() + word_.size()) >= max_) { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
+    // With the bar open every mark but the space and the new line is part of the word asked about.
+    const bool part = suggesting() && c != ' ' && c != '\n';
+    if (!part) take_word();
+    else if (by_number_) take_word(), by_number_ = false;
     s_.play("WIPL_SE_CHAR_INPUT");
+    if (part) word_ += (char32_t)c;
+    else line_.push_back(c);
+    if (part) ask();
     if (shift_) {
         shift_ = false;
         for (Button& b : typewriter_) if (b.what == kShift) light(b, false);
@@ -507,7 +634,8 @@ void Keyboard::type(u32 c) {
 }
 
 void Keyboard::erase() {
-    if (!pending_.empty()) pending_.pop_back();
+    if (!word_.empty()) { word_.pop_back(); ask(); }
+    else if (!pending_.empty()) pending_.pop_back();
     else if (!line_.empty()) line_.pop_back();
     else { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); return; }
     tap_key_ = -1;
@@ -519,12 +647,22 @@ void Keyboard::erase() {
 
 void Keyboard::finish(bool ok) {
     commit();
+    take_word();
     signs_.shut();
+    languages_.shut();
+    remember();
     animate(tools_[ok ? 1 : 0], "pushed");
     confirmed_ = ok;
     phase_ = kGoing;
     t_ = 0;
     s_.play("WIPL_SE_CHAR_DECIDE");
+}
+
+void Keyboard::remember() {
+    if (!memo_) return;
+    s_.memo_keys.page = !phone_;
+    s_.memo_keys.pad_mode = mode_;
+    if (has_words_) s_.memo_keys.words = bar_of_words_.on();
 }
 
 void Keyboard::press(int i) {
@@ -542,6 +680,7 @@ void Keyboard::press(int i) {
     case kToTypewriter: case kToKeypad:
         if (phone_ == (b.what == kToKeypad)) break;
         commit();
+        take_word();
         phone_ = b.what == kToKeypad;
         for (Button& o : tools_) if (o.what == kToTypewriter || o.what == kToKeypad) light(o, (o.what == kToKeypad) == phone_);
         s_.play(phone_ ? "WIPL_SE_SK_SWITCH_TO_KETAI" : "WIPL_SE_SK_SWITCHING_01");
@@ -554,19 +693,24 @@ void Keyboard::press(int i) {
     }
     case kKana: commit(); type(b.n == 55 ? (u32)U'ー' : script((u32)kTable[b.n - b.n / 11 - 1], kata_)); break;
     case kSpace: commit(); type(' '); break;
-    case kEnter: commit(); type('\n'); break;
+    case kEnter:
+        commit();
+        if (word_.empty()) type('\n');
+        else take_word(), s_.play("WIPL_SE_CHAR_INPUT");
+        break;
     case kDelete: erase(); break;
-    case kPredict:                                    // the book opens and shuts; no words are suggested yet
-        predict_ = !predict_;
-        language_keys();
-        s_.play(predict_ ? "WIPL_SE_SK_PREDICT_ON" : "WIPL_SE_SK_PREDICT_OFF");
+    case kPredict:                                    // whose words
+        if (!has_words_) break;
+        commit();
+        languages_.open(dictionary());
+        for (auto* list : lists()) for (Button& o : *list) if (o.over) { o.over = false; if (&o != &b) animate(o, "focus-out"); }
         break;
     case kSign: {
         commit();
         s_.play("WIPL_SE_BT_PUSH");
         const int language = s_.set.language >= 1 && s_.set.language <= 6 ? s_.set.language : 1;
         signs_.open(kSignFirst[kSigns[language]], kClose[language]);
-        for (Button& o : typewriter_) if (o.over) { o.over = false; if (&o != &b) animate(o, "focus-out"); }
+        for (auto* list : lists()) for (Button& o : *list) if (o.over) { o.over = false; if (&o != &b) animate(o, "focus-out"); }
         break;
     }
     case kShift:                                      // Shift, and Shift again: Caps
@@ -611,6 +755,7 @@ void Keyboard::press(int i) {
         break;
     case kPadMode:
         commit();
+        take_word();
         mode_ = b.n;
         choose(keypad_, kPadMode, b.n);
         arrange();
@@ -633,6 +778,22 @@ void Keyboard::press(int i) {
                 show_text();
                 marks();
             } else s_.play("WIPL_SE_CHAR_DELETE_ERROR");
+            break;
+        }
+        if (suggesting() && !jp_ && mode_ != 3) {      // one press to a letter: the dictionary makes out the word
+            if (b.n == 10) { commit(); take_word(); type(' '); break; }
+            if (b.n > 8) break;
+            commit();
+            if (!by_number_) take_word();
+            if ((int)(line_.size() + word_.size()) >= max_) { s_.play("WIPL_SE_CHAR_DELETE_ERROR"); break; }
+            by_number_ = true;
+            word_ += (char32_t)(0xEFF1 + b.n);       // the engine's own codes for the keys 1 to 9
+            ask();
+            if (offers_.empty()) { word_.pop_back(); ask(); s_.play("WIPL_SE_CHAR_DELETE_ERROR"); break; }
+            s_.play("WIPL_SE_CHAR_INPUT");
+            letters();
+            show_text();
+            marks();
             break;
         }
         if (!jp_ && b.n == 11) { commit(); type('.'); break; }
@@ -698,13 +859,42 @@ bool Keyboard::step(bool input) {
         if (const u32 c = signs_.step(input)) type(c);
         return false;
     }
+    if (languages_.active()) {                        // ... and so is the languages'
+        if (const int picked = languages_.step(input)) {
+            s_.memo_keys.dictionary = picked;
+            language_keys();
+            if (!word_.empty()) ask();
+            else bar_of_words_.bare();
+        }
+        return false;
+    }
+    if (has_words_) {
+        switch (bar_of_words_.step(input)) {
+        case CandidateBox::kPicked: take(bar_of_words_.picked()); break;
+        case CandidateBox::kTurned:
+            if (bar_of_words_.on() && !s_.words->ready()) has_words_ = false;         // this menu's dictionary will not run
+            word_.clear();                            // shutting it throws away the word under way
+            offers_.clear();
+            bar_of_words_.set_words({});
+            language_keys();
+            show_text();
+            break;
+        case CandidateBox::kNothing: break;
+        }
+        const int pointed = bar_of_words_.pointed();
+        if (by_number_ && !word_.empty() && pointed >= 0 && (size_t)pointed != choice_) {
+            choice_ = (size_t)pointed;
+            show_text();
+            marks();
+        }
+    }
     if (!input) return false;
 
     hover();
     const std::vector<Button*> all = shown();
     int back = 0;                                     // where Backspace is in `all`
     for (size_t i = 0; i < all.size(); i++) if (all[i]->what == kDelete) back = (int)i;
-    for (int n = 0; n < kPads && phase_ == kUp && !signs_.active(); n++) {
+    for (int n = 0; n < kPads && phase_ == kUp && !signs_.active() && !languages_.active(); n++) {
         const Pointer& p = s_.ptr[n];
         if (!p.on || !(p.down & kA)) continue;
         for (size_t i = 0; i < all.size(); i++) {
@@ -722,7 +912,10 @@ bool Keyboard::step(bool input) {
 
     for (u32 c : s_.typed) {
         if (phase_ != kUp) break;
-        if (c == '\r') { if (page_) { commit(); type('\n'); } else finish(true); }
+        if (c == '\r') {
+            if (!page_) finish(true);
+            else { commit(); if (word_.empty()) type('\n'); else take_word(); }
+        }
         else if (c == 27) finish(false);
         else if (c == '\b') { erase(); key_held_ = 0; }
         else if (c >= ' ' && c != 127 && (!digits_ || (c >= '0' && c <= '9') || (dot_ && c == '.'))) { commit(); type(c); }
@@ -748,7 +941,12 @@ void Keyboard::draw() {
     bar_->draw(s_.proj, Mtx(), a);
     if (!page_) box_->draw(s_.proj, at, a);
     (phone_ ? pad_ : keys_)->draw(s_.proj, at, a);
-    if (page_) { signs_.draw(a); return; }            // the page shows the text and the cursor
+    if (page_) {
+        if (has_words_) bar_of_words_.draw(at, a);
+        signs_.draw(a);
+        languages_.draw(a);
+        return;
+    }            // the page shows the text and the cursor
 
     // After the text: the keypad's letter under way, in red, and the cursor.
     const Pane& line = box_->at(text_pane_);

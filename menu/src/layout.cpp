@@ -144,6 +144,7 @@ void Layout::pane(View s, const std::string& tag, Pane& q) {
         for (u32 i = 0; at && i + 1 < len; i += 2) { u16 c = s.r16(at + i); if (!c) break; q.text.push_back(c); }
         q.mat = s.r16(e + 4); q.font = s.r16(e + 6); q.align = s.r8(e + 8); q.line_align = s.r8(e + 9);
         q.ctop = s.r32(e + 16); q.cbottom = s.r32(e + 20);
+        for (int i = 0; i < 16; i++) q.vc[i] = (u8)((i < 8 ? q.ctop : q.cbottom) >> (24 - 8 * (i % 4)));
         q.fw = s.rf(e + 24); q.fh = s.rf(e + 28); q.char_space = s.rf(e + 32); q.line_space = s.rf(e + 36);
     } else if (tag == "wnd1") {
         q.kind = Pane::kWindow;
@@ -264,7 +265,10 @@ const Anim* Layout::bind(const std::string& file, const std::vector<std::string>
                     Anim::Track tr{nullptr, s.r8(to + 2), {}, false};
                     if (pn && kind == "PA" && prop < 10) tr.dst = &pn->srt[prop];
                     else if (pn && kind == "VI") tr.dst = &pn->vis;
-                    else if (pn && kind == "VC" && prop < 17) tr.dst = &pn->vc[prop];
+                    else if (pn && kind == "VC" && prop < 17) {
+                        tr.dst = &pn->vc[prop];
+                        if (prop < 16 && pn->kind == Pane::kText) pn->colours_move = true;
+                    }
                     else if (mt && kind == "MC" && prop < 32) tr.dst = &mt->col[prop];
                     else if (mt && kind == "TS" && id < mt->srt.size() && prop < 5) tr.dst = &mt->srt[id][prop];
                     else if (mt && kind == "TP" && id < 8) { tr.dst = &mt->pattern[id]; tr.tex = true; }
@@ -469,7 +473,13 @@ void Layout::text(Pane& q, const Mtx& w, float alpha, float x0, float y0, const 
     bool plain = f.intensity();                       // with the default colours such a font only gives the coverage
     for (int k = 0; k < 8; k++) plain = plain && g.reg[k / 4][k % 4] == (k < 4 ? 0 : 255);
     if (plain) for (int k = 0; k < 3; k++) g.reg[0][k] = 255;
-    u32 ct = fade(q.ctop, alpha), cb = fade(q.cbottom, alpha);
+    u32 top = q.ctop, bottom = q.cbottom;
+    if (q.colours_move) {                             // the top left corner's colour, and the bottom left's
+        auto of = [&](int k) { u32 c = 0; for (int i = 0; i < 4; i++) c = c << 8 | (u8)std::max(0.0f, std::min(255.0f, q.vc[k + i])); return c; };
+        top = of(0);
+        bottom = of(8);
+    }
+    u32 ct = fade(top, alpha), cb = fade(bottom, alpha);
     for (const auto& l : lines) {
         float x = left + (widest - len(l)) * la * 0.5f, top = y - (f.ascent - f.baseline) * sy;
         for (const auto& c : l) {

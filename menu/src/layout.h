@@ -54,6 +54,7 @@ struct Pane {
     int font = -1;
     u8 align = 0, line_align = 0;
     u32 ctop = 0, cbottom = 0;
+    bool colours_move = false;                        // an animation recolours this text: vc[] has the colours, not ctop
     float fw = 0, fh = 0, char_space = 0, line_space = 0;
     float infl[4] = {};
     std::vector<std::pair<int, u8>> frames;           // material, flip

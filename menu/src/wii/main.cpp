@@ -19,6 +19,7 @@
 #include "gc_cards.h"
 #include "save_store.h"
 #include "title_export.h"
+#include "menu_words.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -437,6 +438,8 @@ Chosen run() {
     set.rumble = Sysconf(nand).number("BT.MOT", 1) != 0;
     MenuFiles files(nand, set.language);
     Shared sh{nand, files, set, Projection(), {}, Clock()};
+    const std::unique_ptr<Words> words = make_wii_words(nand);
+    sh.words = words.get();
     sh.proj.wide = wide;
     sh.background = background;
     sh.save_settings = save_settings;
@@ -526,6 +529,7 @@ Chosen run() {
 }  // namespace
 
 int main(int, char**) {
+    reserve_words_memory();                           // before anything is allocated
     SYS_SetPowerCallback([] { power_pressed = true; });
     SYS_SetResetCallback([](u32, void*) { reset_pressed = true; });
     CONF_Init();

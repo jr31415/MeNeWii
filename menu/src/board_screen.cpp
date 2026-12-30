@@ -748,9 +748,14 @@ bool BoardScreen::step(bool input) {
         else if (++leaving_ == kButtonsReturn) change_p_.start(change_, 4300, 4313);
         if (keys_.step(input)) {                      // "Back" or "OK": either keeps what was typed
             text_ = keys_.text();
+            writer_->composing(0, {}, false);
             writer_->written(text_, 0, true);
             enter(kWrite);
-        } else writer_->written(keys_.typed(), keys_.risen(), keys_.going());
+        } else {
+            const Keyboard::Composing word = keys_.composing();
+            writer_->composing(word.red, word.rest, word.live, word.past);
+            writer_->written(keys_.typed(), keys_.risen(), keys_.going());
+        }
         return false;
     case kFromWrite:
         if (t_ == kSheetBack) writer_->leave(false);
