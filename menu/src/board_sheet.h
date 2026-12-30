@@ -31,6 +31,10 @@ public:
     // An opened letter pales while its answer is written over it, and comes back.
     void veil(bool on);
     bool on_paper(const Pointer& p);                  // where pressing brings up the keyboard
+    // The photo on an opened letter: pressed, it comes up large, and goes back.
+    bool on_photo(const Pointer& p);
+    void zoom(bool in);
+    bool zooming() const { return !zoom_p_.done(); }
     // The Mii put on a message being written: its button, whose it is, and where its name goes.
     bool on_face(const Pointer& p);
     void set_face(const Bytes& mii) { face_ = mii; }
@@ -56,6 +60,10 @@ private:
     MiiFaces* faces_;                                 // for the Mii on the sheet
     Bytes face_;
     std::unique_ptr<Layout> lyt_;
+    const Anim *zoom_in_ = nullptr, *zoom_out_ = nullptr, *photo_on_ = nullptr, *photo_off_ = nullptr, *lost_ = nullptr;
+    Play zoom_p_, photo_p_, lost_p_;
+    bool photo_ = false, zoomed_ = false, over_photo_ = false;
+    float frame_w_ = 0, frame_h_ = 0;                 // the large picture's place, before it takes the photo's shape
     const Anim *in_ = nullptr, *out_ = nullptr, *appear_ = nullptr, *loop_ = nullptr;
     const Anim *on_[2] = {}, *off_[2] = {}, *press_[2] = {};
     Play fly_, appear_p_, loop_p_, focus_[2], press_p_[2];

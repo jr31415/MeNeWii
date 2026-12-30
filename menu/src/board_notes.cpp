@@ -1,6 +1,10 @@
 #include "board_notes.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+
+#include "odh.h"
 
 namespace mnw {
 
@@ -20,6 +24,49 @@ std::string label(const Letter& l) {
 }
 }  // namespace
 
+namespace {
+constexpr int kRgb565 = 4;                            // the graphics processor's number for it
+bool read_photo(const Bytes& odh, OdhImage& out) { return !odh.empty() && decode_odh(odh, out, 512) && out.height <= 456; }
+}  // namespace
+
+Tex photo_texture(const Bytes& odh, int& w, int& h) {
+    OdhImage img;
+    if (!read_photo(odh, img)) return nullptr;
+    w = img.width;
+    h = img.height;
+    return gfx::tex_native(kRgb565, w, h, View(img.texels));
+}
+
+Tex photo_stamp(const Bytes& odh) {
+    constexpr int kWide = 64, kHigh = 48;
+    OdhImage img;
+    if (!read_photo(odh, img)) return nullptr;
+    // Drawn small as the graphics processor does it: each pixel from the four nearest, none averaged.
+    const int blocks = (img.width + 3) / 4;
+    auto texel = [&](int x, int y) {
+        x = std::max(0, std::min(img.width - 1, x));
+        y = std::max(0, std::min(img.height - 1, y));
+        const u8* p = &img.texels[((size_t)(y / 4 * blocks + x / 4) * 16 + y % 4 * 4 + x % 4) * 2];
+        const int t = p[0] << 8 | p[1];
+        return std::array<float, 3>{(float)((t >> 11) << 3 | t >> 13), (float)((t >> 5 & 63) << 2 | (t >> 9 & 3)), (float)((t & 31) << 3 | (t >> 2 & 7))};
+    };
+    Bytes small((size_t)kWide * kHigh * 2);
+    for (int y = 0; y < kHigh; y++)
+        for (int x = 0; x < kWide; x++) {
+            const float u = (x + 0.5f) * img.width / kWide - 0.5f, v = (y + 0.5f) * img.height / kHigh - 0.5f;
+            const int i = (int)std::floor(u), j = (int)std::floor(v);
+            const float a = u - i, b = v - j;
+            int c[3];
+            for (int k = 0; k < 3; k++)
+                c[k] = (int)((texel(i, j)[k] * (1 - a) + texel(i + 1, j)[k] * a) * (1 - b) + (texel(i, j + 1)[k] * (1 - a) + texel(i + 1, j + 1)[k] * a) * b + 0.5f);
+            const int t = (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3;
+            u8* p = &small[((size_t)(y / 4 * (kWide / 4) + x / 4) * 16 + y % 4 * 4 + x % 4) * 2];
+            p[0] = (u8)(t >> 8);
+            p[1] = (u8)t;
+        }
+    return gfx::tex_native(kRgb565, kWide, kHigh, View(small));
+}
+
 void BoardNotes::load(const Arc& board) {
     for (int k = 0; k < 3; k++) {
         lyt_[k].reset(new Layout(board, kLayout[k], s_.files.fonts));
@@ -31,8 +78,6 @@ void BoardNotes::load(const Arc& board) {
         out_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_FocusOut");
         take_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_SelectLetter");
         back_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_ExitLetter");
-        // Nothing attached is shown.
-        for (const char* n : {"N_Pic"}) if (Pane* q = lyt_[k]->pane(n)) q->gone = true;
     }
 }
 
@@ -41,7 +86,8 @@ BoardNotes::Page BoardNotes::page(std::vector<Letter> letters, bool paste, int w
     const int n = (int)letters.size();
     for (int i = 0; i < n; i++) {
         const int after = (n - 1 - i) * 13 / 3;       // the newest first, a little over four frames apart
-        Note note{std::move(letters[i]), "", 0, Play(), 0};
+        Note note{std::move(letters[i]), "", 0, Play(), 0, nullptr};
+        if (note.letter.kind == Letter::kLetter) note.stamp = photo_stamp(note.letter.photo);
         note.label = label(note.letter);
         const Anim* a = paste_[std::min<u32>(note.letter.kind, 2)];
         if (paste && a) { note.wait = wait + after; note.play.once(a); }
@@ -148,6 +194,11 @@ void BoardNotes::draw(const Page& notes, float dx) {
             q->gone = !face;
             q->vis = 1;                               // whatever the animations say
             if (face) lyt_[k]->set_texture("Nigaoe", 0, face);
+        }
+        if (Pane* q = lyt_[k]->pane("N_Pic")) {       // the photo, like a stamp
+            q->gone = !n.stamp;
+            q->vis = 1;
+            if (n.stamp) lyt_[k]->set_texture("LetterPic", 0, n.stamp);
         }
         lyt_[k]->draw(s_.proj, Mtx::translate(n.letter.x + dx, n.letter.y));
     }

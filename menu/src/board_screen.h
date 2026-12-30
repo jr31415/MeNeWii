@@ -75,6 +75,10 @@ private:
     Friend to_;                                       // who the letter is for
     bool from_card_ = false;                          // the sheet lies over the book, not the book over it
     bool replyable_ = false;                          // the opened letter has a "Reply" button
+    // The opened letter's photo: on the sheet, on its way up, up (with "Back" and "Send"), on its way back.
+    enum Zoom { kOnSheet, kZoomIn, kZoomed, kZoomOut };
+    Zoom zoom_ = kOnSheet;
+    int zoom_t_ = 0;                                  // steps since the press that set it moving
     bool replying_ = false;                           // ... and the sheet over it is the answer
     bool stranger_ = false;                           // ... to someone no longer in the Address Book
     bool quick_bar_ = false;                          // the bar at twice its pace, until this change is over

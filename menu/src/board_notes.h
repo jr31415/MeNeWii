@@ -6,6 +6,12 @@
 
 namespace mnw {
 
+// A letter's photo as the menu keeps it, decoded: null if there is none, or it cannot be read, or it is
+// larger than the board shows. w, h: its size.
+Tex photo_texture(const Bytes& odh, int& w, int& h);
+// ... and as its envelope wears it: 64 x 48, whatever its shape, as the menu makes it.
+Tex photo_stamp(const Bytes& odh);
+
 class BoardNotes {
 public:
     BoardNotes(Shared& s, MiiFaces& faces) : s_(s), faces_(faces) {}
@@ -32,7 +38,7 @@ public:
     void draw(float dx, float next_dx);
 
 private:
-    struct Note { Letter letter; std::string label; int wait; Play play; int blink; };
+    struct Note { Letter letter; std::string label; int wait; Play play; int blink; Tex stamp; };
     using Page = std::vector<Note>;                   // the oldest first: it lies under the others
     Page page(std::vector<Letter> letters, bool paste, int wait) const;
     void draw(const Page& notes, float dx);

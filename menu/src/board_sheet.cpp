@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "board_notes.h"
 #include "keyboard.h"
 
 namespace mnw {
@@ -69,8 +70,19 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
         off_[i] = lyt_->anim(name + "_FocusOff", kSide[i]);
         press_[i] = lyt_->anim(name + "_Select", kAct[i]);
     }
-    // Nothing attached; being read, no Mii and none of the hints of an empty message.
-    for (const char* n : {"N_Pic", "B_Pic", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = !letter_to_ || n[0] != 'S';
+    // A letter's sheet can show a photo: the envelope's stamp on it, large when pressed.
+    if (!to_write && lyt_->pane("Pic")) {
+        frame_w_ = lyt_->at("Pic").srt[Pane::W];
+        frame_h_ = lyt_->at("Pic").srt[Pane::H];
+        const std::vector<std::string> picture = {"N_Pic", "Pic", "W_PicShade", "W_PicBase0", "W_PicBase1", "PicMask", "Wii"};
+        zoom_in_ = lyt_->anim_only(name + "_SelectPic", picture);
+        zoom_out_ = lyt_->anim_only(name + "_ExitPic", picture);
+        photo_on_ = lyt_->anim_only(name + "_PicFocusIn", picture);
+        photo_off_ = lyt_->anim_only(name + "_PicFocusOut", picture);
+        lost_ = lyt_->anim_only(name + "_Lost", {"N_ArwL_End", "N_ArwR__End"});
+    }
+    // No photo until a letter has one; being read, no Mii and none of the hints of an empty message.
+    for (const char* n : {"N_Pic", "B_Pic", "PicMask", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = !letter_to_ || n[0] != 'S';
     for (const char* n : {"Nigaoe", "B_Nigaoe"}) if (Pane* q = lyt_->pane(n)) q->gone = !to_write;
     for (const char* n : {"T_2l_TextBox", "T_TouchLetter", "T_Nigaoe"}) if (lyt_->pane(n)) lyt_->set_text(n, "");
     if (to_write) {
@@ -107,6 +119,29 @@ void BoardSheet::open(const Letter& letter) {
     writing_ = false;
     face_ = letter.face;
     reset();
+    photo_ = false;
+    if (zoom_in_) {
+        int w = 0, h = 0;
+        const Tex photo = photo_texture(letter.photo, w, h);
+        photo_ = photo != nullptr;
+        for (const char* n : {"N_Pic", "B_Pic", "PicMask"}) if (Pane* q = lyt_->pane(n)) q->gone = !photo_;
+        if (photo_) {
+            lyt_->set_texture("Pic", 0, photo);
+            // The place takes the photo's shape, and stays within its own.
+            float wide = frame_w_, high = frame_h_;
+            if (w > h) {
+                high = frame_w_ * h / w;
+                if (high > frame_h_) { wide = frame_w_ * (frame_h_ / high); high = frame_h_; }
+            } else {
+                wide = frame_h_ * w / h;
+                if (wide > frame_w_) { high = frame_h_ * (frame_w_ / wide); wide = frame_w_; }
+            }
+            lyt_->at("Pic").srt[Pane::W] = wide;
+            lyt_->at("Pic").srt[Pane::H] = high;
+            zoom_in_->apply(0);                       // as it lies on the sheet
+            if (photo_off_) photo_off_->apply((float)(photo_off_->frames - 1));
+        }
+    }
     fly_.once(in_);
 }
 
@@ -118,6 +153,8 @@ void BoardSheet::reset() {
     puller_ = -1;
     pulled_ = 0;
     over_[0] = over_[1] = false;
+    zoomed_ = over_photo_ = false;
+    zoom_p_ = photo_p_ = lost_p_ = Play();
     appear_p_.once(appear_);
     loop_p_.start(loop_);
     for (int i = 0; i < 2; i++) { focus_[i] = Play(); press_p_[i] = Play(); if (off_[i]) off_[i]->apply((float)(off_[i]->frames - 1)); }
@@ -198,6 +235,21 @@ bool BoardSheet::on_paper(const Pointer& p) {
     return hit;
 }
 
+bool BoardSheet::on_photo(const Pointer& p) {
+    if (!lyt_ || !photo_ || writing_ || closing_ || zoomed_ || !zoom_p_.done() || !p.on) return false;
+    lyt_->at("N_MemoRoot").srt[Pane::Y] = at_;
+    return lyt_->hit("B_Pic", p.x, p.y, s_.proj);
+}
+
+void BoardSheet::zoom(bool in) {
+    zoomed_ = in;
+    over_photo_ = false;
+    photo_p_ = Play();
+    zoom_p_.once(in ? zoom_in_ : zoom_out_);
+    if (in) to_top();                                 // the arrows' work is over while it is up
+    else if (lost_) { lost_p_ = Play(); appear_p_.once(appear_); }
+}
+
 bool BoardSheet::on_face(const Pointer& p) {
     if (!lyt_ || !writing_ || closing_ || !lyt_->pane("B_Nigaoe")) return false;
     lyt_->at("N_MemoRoot").srt[Pane::Y] = at_;
@@ -273,7 +325,9 @@ void BoardSheet::scroll(int dir) {
 void BoardSheet::step(bool input) {
     if (!shown_) return;
     t_++;
-    for (Play* p : {&fly_, &appear_p_, &loop_p_, &touch_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1], &veil_p_}) p->next();
+    const bool growing = !zoom_p_.done();
+    for (Play* p : {&fly_, &appear_p_, &loop_p_, &touch_p_, &focus_[0], &focus_[1], &press_p_[0], &press_p_[1], &veil_p_, &zoom_p_, &photo_p_, &lost_p_}) p->next();
+    if (growing && zoom_p_.done() && zoomed_) lost_p_.once(lost_);             // the arrows go once it is up
     if (quick_) { t_++; fly_.next(); }
     blink_++;
     if (closing_ && t_ > (writing_ ? leave_ : kFly)) shown_ = false;
@@ -284,8 +338,18 @@ void BoardSheet::step(bool input) {
         if (gone >= far || moving_ >= kPageFrames) { at_ = to_; moving_ = 0; }
         else moving_++;
     }
+    if (zoomed_) { input = false; puller_ = -1; }
     const bool held = pull(input);                    // then the side arrows are left alone
     if (held) input = false;
+    if (photo_) {
+        bool now = false;
+        if (input) for (const Pointer& p : s_.ptr) now = now || on_photo(p);
+        if (now != over_photo_ && !zoomed_) {
+            over_photo_ = now;
+            if (now) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return on_photo(p); });
+            photo_p_.once(now ? photo_on_ : photo_off_);
+        }
+    }
     for (int i = 0; i < 2; i++) {
         bool now = false;
         if (input) for (const Pointer& p : s_.ptr) now = now || (p.on && on_arrow(i, p));
@@ -363,6 +427,8 @@ void BoardSheet::draw() {
     if (writing_) { draw_writing(); return; }
     const Projection& p = s_.proj;
     fly_.apply();
+    photo_p_.apply();
+    zoom_p_.apply();
     // From the note to the middle, and back: in step with the growing.
     const float near = std::min(1.0f, (float)t_ / kFly), away = closing_ ? near : 1 - near;
     Pane& root = lyt_->at("N_MemoRoot");
@@ -376,12 +442,16 @@ void BoardSheet::draw() {
         q->vis = 1;
         if (face) { lyt_->set_texture("Nigaoe", 0, face); lyt_->draw_only("Nigaoe", p); }
     }
+    if (!closing_) {
+        appear_p_.apply();
+        loop_p_.apply();
+        for (int i = 0; i < 2; i++) { focus_[i].apply(); press_p_[i].apply(); }
+        lost_p_.apply();
+        for (int i = 0; i < 2; i++) lyt_->at(kArrow[i]).show(arrow_there(i));
+        lyt_->draw_only("N_TopBtn", p);
+    }
+    if (photo_) for (const char* n : {"PicMask", "N_Pic"}) lyt_->draw_only(n, p);
     if (closing_) return;
-    appear_p_.apply();
-    loop_p_.apply();
-    for (int i = 0; i < 2; i++) { focus_[i].apply(); press_p_[i].apply(); }
-    for (int i = 0; i < 2; i++) lyt_->at(kArrow[i]).show(arrow_there(i));
-    lyt_->draw_only("N_TopBtn", p);
     if (veiled_) {
         veil_p_.apply();
         lyt_->draw_only("ReplyMask", p);

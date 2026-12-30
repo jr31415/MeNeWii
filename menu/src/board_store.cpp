@@ -10,6 +10,7 @@ namespace {
 const char* const kFile = "/title/00000001/00000002/data/cdb.vff";
 constexpr u32 kHeader = 0x400, kRecord = 0x148;       // a file's own header, then the message's
 constexpr u32 kText = 16 * 1024;                      // no title or body is longer; what is attached follows them
+constexpr u32 kPicture = 0x20000;                     // ... and no picture is longer than this
 void put32(u8* p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
 void fat_stamp(const Clock& c, u16& date, u16& time) {
     date = (u16)((c.year - 1980) << 9 | c.month << 5 | c.day);
@@ -98,6 +99,12 @@ bool BoardStore::read(const std::string& path, Letter& out) {
         if (body && body < m.n) out.body = utf16be(m, body, m.n - body);
         const u32 face = m.r32(0x124);
         if (face && face < m.n && m.n - face >= 74) out.face.assign(m.p + face, m.p + face + 74);
+        // What is attached: two places, each with what it is (1: a picture), where and how long.
+        for (int i = 0; i < 2; i++) {
+            const u32 as = m.r32(0x128 + 12 * i), at = m.r32(0x12C + 12 * i), size = m.r32(0x130 + 12 * i);
+            if (as != 1 || !at || !size || size > kPicture) continue;
+            if (!vff_.read(path, out.photo, kHeader + at, size) || out.photo.size() != size) out.photo.clear();
+        }
         // A position that is no number, or far off the board, would be drawn nowhere.
         if (!(out.x > -1000 && out.x < 1000)) out.x = 0;
         if (!(out.y > -1000 && out.y < 1000)) out.y = 0;

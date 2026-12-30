@@ -19,6 +19,7 @@ struct Letter {
     u64 number = 0;                                   // ... the Wii's
     bool no_reply = false;
     Bytes face;                                       // a Mii that came with it, 74 bytes, or none
+    Bytes photo;                                      // a picture that came with it (ODH), or none
 };
 
 // A message from someone else, as it goes on the board.

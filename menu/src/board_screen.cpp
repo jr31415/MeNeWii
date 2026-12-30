@@ -27,6 +27,8 @@ constexpr int kViewGoes = 22, kNoteArrows = 21, kDayBar = 36, kNoteDown = 49;
 constexpr int kNoteFree = 39;                         // the note is back in its place and answers the pointer again
 // The bin: it flashes, then leaves with "Back" and the question comes. After "Quit" the two return.
 constexpr int kBinGoes = 21, kAsks = 36, kBinBackUp = 14;
+// A letter's photo: it sets off this long after its press, and "Back" flashes first on the way down.
+constexpr int kZoomGoes = 3, kZoomComes = 23;
 constexpr int kErasedUp = 19;                           // after "OK", once the question has gone
 constexpr int kPaste = 1;                             // a new day's first note comes this long after its page sets off
 constexpr int kCalendarUp = 40, kChooserUp = 40;      // frames until they answer
@@ -303,12 +305,12 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kWii: if (day) pane = "B_Ch"; break;
     case kArwL: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwL"; break;
     case kArwR: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwR"; break;
-    case kCalBack: if (cal || mode_ == kNote || (mode_ == kWrite && replying_) || mode_ == kMiiUp || (mode_ == kBook && book_.mii_up())) pane = "B_CalExit"; break;
+    case kCalBack: if (cal || (mode_ == kNote && (zoom_ == kOnSheet || zoom_ == kZoomed)) || (mode_ == kWrite && replying_) || mode_ == kMiiUp || (mode_ == kBook && book_.mii_up())) pane = "B_CalExit"; break;
     case kAddBack: if (choice || (mode_ == kWrite && !replying_) || ((mode_ == kBook || mode_ == kChoose) && book_.back_there())) pane = "B_AddExit"; break;
-    case kSend: if (mode_ == kWrite || (mode_ == kBook && book_.right_there()) || (mode_ == kNote && replyable_)) pane = "B_Add_R"; break;
+    case kSend: if (mode_ == kWrite || (mode_ == kBook && book_.right_there()) || (mode_ == kNote && (zoom_ == kZoomed || (zoom_ == kOnSheet && replyable_)))) pane = "B_Add_R"; break;
     case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && !under(kNigaoe, p) && writer_->on_paper(p);
     case kNigaoe: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && writer_->on_face(p);
-    case kBin: if (mode_ == kNote && kind_ != Letter::kCard) pane = "B_Dust"; break;
+    case kBin: if (mode_ == kNote && zoom_ == kOnSheet && kind_ != Letter::kCard) pane = "B_Dust"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
     case kAddress: return choice && mail_->hit("B_AdressIn", p.x, p.y, s_.proj);
@@ -352,6 +354,7 @@ void BoardScreen::open_note(int i) {
     calback_.p.start(calback_.a, calback_.on0, calback_.on0);
     replyable_ = notes_.letter(i).from != 0 && !notes_.letter(i).no_reply;
     replying_ = false;
+    zoom_ = kOnSheet;
     if (replyable_) btn_->set_text("T_CalAdd_R", s_.files.text(67));      // "Reply"
     enter(kToNote);
 }
@@ -457,7 +460,7 @@ void BoardScreen::press(int t) {
         enter(kAsk);
         return;
     }
-    if (t == kSend && mode_ == kNote) {              // "Reply": it needs the Internet too
+    if (t == kSend && mode_ == kNote) {              // "Reply", or "Send" on a photo: they need the Internet too
         s_.play("WIPL_SE_DECIDE");
         if (s_.start_net_test && s_.poll_net_test) { s_.start_net_test(); enter(kReplyTry); }
         else ask_.open(s_.files.text(400) + "109144\n" + s_.files.text(410), s_.files.text(46), true);
@@ -500,6 +503,12 @@ void BoardScreen::press(int t) {
             return;
         }
         enter(kFromWrite);
+        return;
+    }
+    if (mode_ == kNote && zoom_ == kZoomed) {         // ... from its photo, up large
+        s_.play("WIPL_SE_PIC_ZOOM_OUT");
+        zoom_ = kZoomOut;
+        zoom_t_ = 0;
         return;
     }
     if (mode_ == kNote) {                             // "Back" from an opened note
@@ -610,6 +619,24 @@ bool BoardScreen::step(bool input) {
         if (t_ == kCardsArrows) arrows(true);
         if (t_ == kCardsDone) enter(kDay);
         break;
+    case kNote: {                                     // the photo, up or back down
+        if (zoom_ != kZoomIn && zoom_ != kZoomOut) break;
+        const bool in = zoom_ == kZoomIn;
+        const int sets_off = in ? kZoomGoes : kZoomComes;
+        if (++zoom_t_ == sets_off - 1) {              // the buttons go, a frame ahead of the photo
+            const bool two = !in || replyable_;
+            change_p_.start(change_, two ? 3660 : 3620, two ? 3673 : 3633);
+        } else if (zoom_t_ == sets_off) {
+            read_->zoom(in);
+        } else if (zoom_t_ > sets_off && !read_->zooming()) {     // and then they return
+            zoom_ = in ? kZoomed : kOnSheet;
+            if (in) btn_->set_text("T_CalAdd_R", s_.files.text(39));              // "Send"
+            else if (replyable_) btn_->set_text("T_CalAdd_R", s_.files.text(67));
+            const bool back_two = in || replyable_;
+            change_p_.start(change_, back_two ? 3640 : 3600, back_two ? 3653 : 3613);
+        }
+        break;
+    }
     case kToNote:
         if (t_ == kNoteMoves) {
             notes_.take(opening_);
@@ -742,7 +769,8 @@ bool BoardScreen::step(bool input) {
     case kReplyTry: {
         const int result = s_.poll_net_test();
         if (!result) break;
-        if (result > 0) {
+        if (result > 0 && zoom_ == kZoomed) enter(kNote);     // a photo cannot be sent on yet
+        else if (result > 0) {
             stranger_ = !find_sender(notes_.letter(opening_));
             replying_ = true;
             from_card_ = false;
@@ -890,6 +918,12 @@ bool BoardScreen::step(bool input) {
     }
 
     if (!input || turning_ || turning_month_ || pulling) return false;
+    if (mode_ == kNote && zoom_ == kOnSheet && s_.pressed(kA, [&](const Pointer& p) { return read_->on_photo(p); })) {
+        s_.play("WIPL_SE_PIC_ZOOM_IN");
+        zoom_ = kZoomIn;
+        zoom_t_ = 0;
+        return false;
+    }
     const bool day = mode_ == kDay, cal = mode_ == kCalendar;
     const bool book = mode_ == kBook && book_.turnable();
     if (day || cal || book) {
@@ -966,7 +1000,8 @@ void BoardScreen::draw() {
     miis_.draw();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
-    const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;
+    // a day's card cannot be thrown away, nor a letter while its photo is up
+    const bool no_bin = mode_ >= kToNote && (kind_ == Letter::kCard || zoom_ >= kZoomed);
     if (Pane* q = btn_->pane("N_Dust")) q->gone = no_bin;
     main_->apply_signal(mail_new_);                    // the envelope button, as the main screen has it
     for (Btn* b : {&cal_b_, &add_b_, &wii_b_, &calback_, &addback_, &bin_b_, &post_b_}) b->p.apply();
