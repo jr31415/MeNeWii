@@ -165,17 +165,51 @@ u8* whole_file(const char* name, u32& size) {
     return data;
 }
 
+// IOS's two checks of a signature, turned off or back on in the running IOS (RAM only). The places are
+// the ones libruntimeiospatch names "hash_check" and "new_hash_check". Returns how many there were.
+int signature_checks(bool on) {
+    static u8* found[8];
+    static int n = 0;
+    if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) return 0;
+    *(volatile u16*)0xCD8B420A = 0;                   // lift write protection on IOS memory
+    if (!on) {
+        static const u8 old_check[] = {0x20, 0x07, 0x23, 0xA2}, new_check[] = {0x20, 0x07, 0x4B, 0x0B};
+        u32 from = *(volatile u32*)0x80003134;
+        if (from < 0x90000000 || from >= 0x93F00000) from = 0x93400000;
+        n = 0;
+        for (u8* p = (u8*)from; p < (u8*)0x94000000 - sizeof old_check && n < 8; p += 2)
+            if (p[0] == 0x20 && (!std::memcmp(p, old_check, sizeof old_check) || !std::memcmp(p, new_check, sizeof new_check))) found[n++] = p;
+    }
+    for (int i = 0; i < n; i++) {
+        found[i][1] = on ? 0x07 : 0x00;
+        DCFlushRange((void*)((u32)found[i] & ~31), 64);
+    }
+    return n;
+}
+
 }  // namespace
 
 // Makes this program the Wii Menu as far as IOS is concerned, from the console's own certificates
 // and the menu's ticket and description; nothing of ours is written. A save is then signed as the
 // menu signs one. Dolphin, and an IOS that has not been relaxed, refuse.
 bool wii_identify_as_menu() {
+    static u64 title ATTRIBUTE_ALIGN(32);
+    if (ES_GetTitleID(&title) >= 0 && title == 0x0000000100000002ull) return true;
     u32 certs_size = 0, tmd_size = 0, ticket_size = 0, key = 0;
     u8* certs = whole_file("/sys/cert.sys", certs_size);
     u8* tmd = whole_file("/title/00000001/00000002/content/title.tmd", tmd_size);
     u8* ticket = whole_file("/ticket/00000001/00000002.tik", ticket_size);
-    const s32 r = certs && tmd && ticket ? ES_Identify((signed_blob*)certs, certs_size, (signed_blob*)tmd, tmd_size, (signed_blob*)ticket, ticket_size, &key) : -1;
+    auto identify = [&]() -> s32 { return ES_Identify((signed_blob*)certs, certs_size, (signed_blob*)tmd, tmd_size, (signed_blob*)ticket, ticket_size, &key); };
+    s32 r = certs && tmd && ticket ? identify() : -1;
+    // On a Wii U's Wii mode the menu's own files do not pass IOS's check of their signatures (-2011).
+    // For this one call the check is set aside, as homebrew does, and then put back.
+    if (r < 0 && certs && tmd && ticket) {
+        const int places = signature_checks(false);
+        const s32 first = r;
+        if (places) r = identify();
+        signature_checks(true);
+        report("es: identifying as the menu gave %d; with the signature check set aside (%d places): %d", (int)first, places, (int)r);
+    }
     const bool ok = r >= 0;
     if (!ok) report("es: cannot identify as the menu: %d (certificates %s, tmd %s, ticket %s)", (int)r, certs ? "read" : "unread", tmd ? "read" : "unread", ticket ? "read" : "unread");
     std::free(certs);

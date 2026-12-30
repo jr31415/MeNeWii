@@ -84,6 +84,8 @@ void self_test(Nand& nand) {
     ES_GetTitleID(&title);
     report("test: now running as %08x%08x", (unsigned)(title >> 32), (unsigned)title);
     report("test: menu's card values %s", card_values(nand) ? "found" : "NOT FOUND");
+    const Sysconf settings(nand);
+    report("test: remotes' rumble setting %d, speaker volume %d", (int)settings.number("BT.MOT", 1), (int)settings.number("BT.SPKV", 0x58));
     // Somebody else's save folder, closed to all but its owner.
     const std::vector<std::string> games = nand.list("/title/00010000");
     int open = 0, saves = 0;

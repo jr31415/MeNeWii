@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "report.h"
+
 // From libwiiuse and libbte, whose headers leave these out.
 extern "C" {
 typedef signed char InquiryDone(void* arg, void* pcb, void* found, u16 result);
@@ -58,10 +60,17 @@ signed char scanned(void* arg, void* pcb, void* found, u16 result) {
 }
 }  // namespace
 
-void wii_motor(int pad, bool on) { if (pad >= 0 && pad < kRemotes) WPAD_Rumble(pad, on); }
+void wii_motor(int pad, bool on) {
+    if (pad < 0 || pad >= kRemotes) return;
+    const s32 r = WPAD_Rumble(pad, on);
+    static bool said = false;
+    if (on && !said) { said = true; report("remote %d: first buzz asked for (%d)", pad, (int)r); }
+}
 
 void wii_speak(int pad, std::shared_ptr<const Bytes> pcm, int volume) {
     if (pad < 0 || pad >= kRemotes || !pcm || !there(pad)) return;
+    static bool said = false;
+    if (!said) { said = true; report("remote %d: first sound asked for (%u bytes, volume %d)", pad, (unsigned)pcm->size(), volume); }
     Speaker& s = speakers[pad];
     s.waiting = std::move(pcm);
     if (!WPAD_IsSpeakerEnabled(pad) || s.volume != volume) {       // its volume is set as it comes on
