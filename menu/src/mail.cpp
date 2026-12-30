@@ -327,6 +327,7 @@ struct Outgoing {
     u32 plain = 0;                                     // bytes before encoding
     u32 flags = 0x00200312;                            // in the outbox, to go out as e-mail
     u32 command = 0;                                   // for a Wii: what its light is to do
+    Bytes face;                                        // a Mii that goes with it
 };
 
 // This console's number and address: "w" and the number before the ending the configuration holds,
@@ -386,6 +387,10 @@ bool queue(Shared& s, const Outgoing& o) {
     if (o.command) {
         line("X-Wii-AppId", "2-48414541-0001");        // the menu, HAEA
         line("X-Wii-Cmd", fmt("%08X", (unsigned)o.command));
+    }
+    if (!o.face.empty()) {                              // the Mii on the letter, folded where the console folds it
+        const std::string face = encode64(std::string(o.face.begin(), o.face.end()));
+        line("X-WiiFace", face.substr(0, 56) + "\r\n " + (face.size() > 56 ? face.substr(56) : std::string()));
     }
     const u32 subject_at = o.subject.empty() ? 0 : line("Subject", o.subject);
     line("MIME-Version", "1.0");
@@ -467,13 +472,14 @@ bool send_registration(Shared& s, const std::string& to) {
     return queue(s, o);
 }
 
-bool send_letter(Shared& s, const Friend& to, const std::string& text) {
+bool send_letter(Shared& s, const Friend& to, const std::string& text, const Bytes& face) {
     std::uint64_t number = 0;
     std::string mine;
     if (!to.there || !to.confirmed || !own_address(s, number, mine)) return false;
     Outgoing o;
     if (!to.wii) {
         o.to = to.address;
+        o.face = face;
         o.subject = encode_header(s.files.text(387));  // "Wii Message"
         set_mail_text(o, text);
         return queue(s, o);
@@ -483,6 +489,7 @@ bool send_letter(Shared& s, const Friend& to, const std::string& text) {
     o.to += mine.substr(mine.find('@'));
     o.flags = 0x00200319;
     o.command = 0x00044001;
+    o.face = face;
     o.charset = "utf-16be";
     o.encoding = "base64";
     std::string wide;                                  // a letter with nothing in it goes as a space

@@ -190,8 +190,8 @@ bool BoardStore::file(const char* description, const char* kind, u32 filed, cons
 // nwc24 Manager); the record here is what that comes to. Its file header is that of the records the
 // menu writes: no signature, key or size.
 bool BoardStore::post(const std::string& body, int year, int month, int mday, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch,
-                      std::string* where) {
-    constexpr u32 kSum = 0x140;
+                      std::string* where, const Bytes& face) {
+    constexpr u32 kSum = 0x140, kFace = 76;
     if (!open_ || full()) return false;
     // The console's Wii number, the memo's sender; a console that never had one writes none.
     u8 number[8] = {};
@@ -202,7 +202,8 @@ bool BoardStore::post(const std::string& body, int year, int month, int mday, fl
     const std::u16string text = to_utf16(body);
     if (text.size() > kText / 2 - 4) return false;
     const u32 length = text.empty() ? 0 : ((u32)(text.size() + 4) * 2) & ~7u;
-    Bytes b((kRecord + length + 31) & ~31u, 0);
+    const bool mii = !face.empty() && face.size() <= kFace;
+    Bytes b((kRecord + length + (mii ? kFace : 0) + 31) & ~31u, 0);
     u8* msg = b.data();
     std::memcpy(msg, "RI_5", 4);
     u32 at[2];
@@ -217,6 +218,10 @@ bool BoardStore::post(const std::string& body, int year, int month, int mday, fl
     msg[0x11B] = 1;                                   // no reply
     if (length) put32(msg + 0x120, kRecord);
     for (size_t i = 0; i < text.size(); i++) { msg[kRecord + 2 * i] = (u8)(text[i] >> 8); msg[kRecord + 2 * i + 1] = (u8)text[i]; }
+    if (mii) {                                        // after the text
+        put32(msg + 0x124, kRecord + length);
+        std::copy(face.begin(), face.end(), msg + kRecord + length);
+    }
     put32(msg + kSum, (u32)crc32(0, msg, kSum));
 
     u16 date, time;

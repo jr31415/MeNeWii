@@ -52,7 +52,7 @@ public:
     // False if it could not be written, or if less than a tenth of the board is free.
     // where: the path of the new record.
     bool post(const std::string& body, int year, int month, int mday, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch,
-              std::string* where = nullptr);
+              std::string* where = nullptr, const Bytes& face = Bytes());   // face: a Mii on it
     // Files a message as the Wii Menu files one it takes from the inbox. False if it could not be written.
     bool deliver(const Delivery& d, float x, float y, const Clock& now, u32 seconds, const Vff::Patch& patch);
     // Adds what a play record says (the 128 bytes of play_rec.dat) to the history of the day it was

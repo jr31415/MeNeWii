@@ -52,6 +52,9 @@ constexpr int kReplyVeil = 2, kReplyNamed = 21, kReplyGo = 22, kReplyAsks = 22, 
 // "Quit": the sheet goes (at once, and quickly), the letter comes back, then the buttons; after that dialog
 // the sheet takes its time.
 constexpr int kQuitVeil = 13, kQuitBar = 12, kQuitWords = 28, kQuitDone = 41;
+// "Add a Mii": the buttons slide away, "Back" returns, and the window grows. Afterwards the one button
+// goes and both come back; after "Back" that waits for the button to have shown the press.
+constexpr int kMiiBarGoes = 2, kMiiBackComes = 15, kMiiGrows = 24, kMiiPressed = 20, kMiiBothCome = 13, kMiiGone = 26;
 constexpr int kStrangerSheet = 2, kStrangerBar = 3, kStrangerVeil = 28, kStrangerWords = 21, kStrangerDone = 35;
 // "Send" on an answer: the buttons change quickly, the letter returns after "Sending message...".
 constexpr int kRepliedBar = 10, kRepliedWords = 22, kRepliedVeil = 121, kRepliedDone = 137;
@@ -82,7 +85,7 @@ long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); 
 }  // namespace
 
 BoardScreen::BoardScreen(Shared& s)
-    : s_(s), faces_(s), notes_(s, faces_), memo_(s, &faces_), letter_(s, &faces_), write_(s), post_(s), keys_(s),
+    : s_(s), faces_(s), miis_(s, faces_), notes_(s, faces_), memo_(s, &faces_), letter_(s, &faces_), write_(s, &faces_), post_(s, &faces_), keys_(s),
       book_(s, keys_, ask_,
             {[this](float from, float to) { change_p_.start(change_, from, to); },
              [this](bool shown) { arrows(shown); },
@@ -190,6 +193,7 @@ void BoardScreen::load() {
     write_.load(board, "my_Memo_a", true);
     post_.load(s_.files.layout("sofkeybd"), "my_LetterL", true);
     keys_.load();                                     // now, so that the player is not kept waiting later
+    miis_.load();
     book_.load(board);
     if (scroll_) { scroll_->apply(20); page_ = std::fabs(bar->at("N_TopBack").srt[Pane::X]); scroll_->apply(0); }
     bar_ = std::move(bar);
@@ -259,7 +263,7 @@ void BoardScreen::post() {
     chance_ = chance_ * 1103515245 + seconds_now() * 2654435761u + (u32)t_ * 40503 + 12345;
     const float x = -230.0f + (chance_ >> 16) % 461, y = -80.0f + (chance_ >> 4) % 261;
     posted_.clear();
-    if (!store_.post(text_, d.year, d.month, d.day, x, y, s_.clock, seconds_now(), s_.patch_file, &posted_)) posted_.clear();
+    if (!store_.post(text_, d.year, d.month, d.day, x, y, s_.clock, seconds_now(), s_.patch_file, &posted_, write_.face())) posted_.clear();
 }
 
 void BoardScreen::set_dates() {
@@ -299,10 +303,11 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kWii: if (day) pane = "B_Ch"; break;
     case kArwL: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwL"; break;
     case kArwR: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwR"; break;
-    case kCalBack: if (cal || mode_ == kNote || (mode_ == kWrite && replying_)) pane = "B_CalExit"; break;
+    case kCalBack: if (cal || mode_ == kNote || (mode_ == kWrite && replying_) || mode_ == kMiiUp) pane = "B_CalExit"; break;
     case kAddBack: if (choice || (mode_ == kWrite && !replying_) || ((mode_ == kBook || mode_ == kChoose) && book_.back_there())) pane = "B_AddExit"; break;
     case kSend: if (mode_ == kWrite || (mode_ == kBook && book_.right_there()) || (mode_ == kNote && replyable_)) pane = "B_Add_R"; break;
-    case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && writer_->on_paper(p);
+    case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && !under(kNigaoe, p) && writer_->on_paper(p);
+    case kNigaoe: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && writer_->on_face(p);
     case kBin: if (mode_ == kNote && kind_ != Letter::kCard) pane = "B_Dust"; break;
     case kMemo: return choice && mail_->hit("B_MailIn", p.x, p.y, s_.proj);
     case kLetter: return choice && mail_->hit("B_LetterIn", p.x, p.y, s_.proj);
@@ -325,7 +330,7 @@ void BoardScreen::focus(int t, bool on) {
     if (on) s_.hover(t >= kPlace0 ? "WIPL_SE_DATE_FOCUS" : "WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(t, p); }, t >= kPlace0);
     if (t >= kPlace0) { place_p_[t - kPlace0].start(swell_, on ? 0 : 10, on ? 6 : 18); return; }
     if (t >= kMemo) { grow_p_[t - kMemo].once(on ? grow_[t - kMemo] : shrink_[t - kMemo]); return; }
-    if (t == kPaper) return;                          // the sheet only sounds
+    if (t == kPaper || t == kNigaoe) return;          // the sheet only sounds
     Btn& b = *button(t);
     b.p.start(b.a, on ? b.on0 : b.off0, on ? b.on1 : b.off1);
 }
@@ -414,6 +419,14 @@ void BoardScreen::press(int t) {
         return;
     }
     if (t > kMemo) return;
+    if (t == kNigaoe) {                               // "Add a Mii"
+        over_[t] = false;
+        if (!miis_.read()) { ask_.open(s_.files.text(380), s_.files.text(46)); return; }
+        s_.play("WIPL_SE_DECIDE");
+        writer_->to_top();
+        enter(kMiiComes);
+        return;
+    }
     if (t == kPaper) {
         over_[t] = false;
         Keyboard::Field f;
@@ -427,6 +440,13 @@ void BoardScreen::press(int t) {
     Btn& b = *button(t);
     b.p.start(b.a, b.press0, b.press1);
     over_[t] = false;                                 // leaving it must not undo the press
+    if (mode_ == kMiiUp) {                            // "Back" from the window of Miis
+        s_.play("WIPL_SE_CANCEL");
+        mii_back_ = true;
+        miis_.close();
+        enter(kMiiGoes);
+        return;
+    }
     if (mode_ == kBook || mode_ == kChoose) {
         if (t == kAddBack) { s_.play("WIPL_SE_CANCEL"); book_.back(); }
         else { s_.play("WIPL_SE_DECIDE"); book_.right(); }
@@ -445,7 +465,7 @@ void BoardScreen::press(int t) {
     }
     if (t == kSend && writer_ == &post_) {
         s_.play("WIPL_SE_DECIDE");
-        if (!send_letter(s_, to_, text_)) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
+        if (!send_letter(s_, to_, text_, post_.face())) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
         // ... and it goes into the day's history.
         store_.log_sent(to_utf16(to_.name), [&](u32 n) { return s_.files.text(n); }, seconds_now(), s_.clock, s_.patch_file);
         if (replying_) {                              // the envelope leaves over the letter answered
@@ -529,6 +549,7 @@ bool BoardScreen::step(bool input) {
     read_->step(input && mode_ == kNote);
     write_.step(input && mode_ == kWrite && writer_ == &write_ && !ask_.active());
     post_.step(input && mode_ == kWrite && writer_ == &post_ && !ask_.active());
+    const int picked = miis_.step(input && mode_ == kMiiUp);
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -636,6 +657,34 @@ bool BoardScreen::step(bool input) {
     case kWrite:
         if (ask_.active()) { ask_.step(input); return false; }
         break;
+    case kMiiComes:
+        // From here the console moves the buttons it has under an opened note, which at rest look and lie
+        // as a memo's do. (The left one's words are "Back", or a reply's "Quit".)
+        if (t_ == kMiiBarGoes) change_p_.start(change_, 3413, 3426);
+        if (t_ == kMiiBackComes) change_p_.start(change_, 3113, 3126);
+        if (t_ == kMiiGrows) { miis_.open(); enter(kMiiUp); }
+        break;
+    case kMiiUp:
+        if (picked >= 0) {
+            writer_->set_face(miis_.mii(picked));
+            s_.play("WIPL_SE_DECIDE");
+            miis_.close();
+            change_p_.start(change_, 3214, 3226);             // the console's is a frame on already
+            mii_back_ = false;
+            enter(kMiiGoes);
+        }
+        break;
+    case kMiiGoes: {
+        // The left button goes (after its press, if it was what closed the window), and both come back.
+        const int press = mii_back_ ? kMiiPressed : 0;
+        if (press && t_ == press) change_p_.start(change_, 3213, 3226);
+        if (t_ == press + kMiiBothCome) change_p_.start(change_, 3313, 3326);
+        if (t_ == press + kMiiGone) {
+            if (!replying_) change_p_.start(change_, 4313, 4313);       // and a memo's own are back
+            enter(kWrite);
+        }
+        break;
+    }
     case kKeys:
         if (t_ == kButtonsAway) change_p_.start(change_, 4513, 4528);
         if (!keys_.going()) leaving_ = 0;
@@ -812,6 +861,7 @@ bool BoardScreen::step(bool input) {
     if (now[kCal]) balloons_->point(s_.files.text(17), {-232, -105});
     else if (now[kAdd]) balloons_->point(s_.files.text(18), {-159, -105});
     else if (now[kWii]) balloons_->point(s_.files.text(16), {233, -106});
+    else if (float x, y; now[kNigaoe] && writer_->face_place(x, y)) balloons_->point(MiiSelect::name(writer_->face()), {x, y + 50});
     else balloons_->drop();
 
     // The notes of the day, where no button lies.
@@ -909,6 +959,7 @@ void BoardScreen::draw() {
     write_.draw();
     post_.draw();
     if (!from_card_ && (mode_ == kBook || mode_ == kChoose)) book_.draw_under();
+    miis_.draw();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
     const bool no_bin = mode_ >= kToNote && kind_ == Letter::kCard;

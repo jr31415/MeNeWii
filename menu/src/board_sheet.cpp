@@ -126,6 +126,8 @@ void BoardSheet::reset() {
 void BoardSheet::write(bool dropped) {
     if (!lyt_) return;
     writing_ = true;
+    face_.clear();
+    if (lyt_->pane("Nigaoe")) lyt_->set_texture("Nigaoe", 0, "th_mii_icon_a.tpl");   // "Mii", until one is picked
     touched_up_ = false;
     up_ = base_ = 0;
     blink_ = leave_ = 0;
@@ -194,6 +196,28 @@ bool BoardSheet::on_paper(const Pointer& p) {
     }
     body.srt[Pane::Y] = body_y_;
     return hit;
+}
+
+bool BoardSheet::on_face(const Pointer& p) {
+    if (!lyt_ || !writing_ || closing_ || !lyt_->pane("B_Nigaoe")) return false;
+    lyt_->at("N_MemoRoot").srt[Pane::Y] = at_;
+    return lyt_->hit("B_Nigaoe", p.x, p.y, s_.proj);
+}
+
+bool BoardSheet::face_place(float& x, float& y) {
+    if (!lyt_ || face_.empty() || !lyt_->pane("Nigaoe")) return false;
+    lyt_->at("N_MemoRoot").srt[Pane::Y] = at_;
+    const Mtx m = lyt_->world("Nigaoe", s_.proj);
+    x = m.m[0][3];
+    y = m.m[1][3];
+    return true;
+}
+
+void BoardSheet::to_top() {
+    if (at_ == 0) return;
+    from_ = at_;
+    to_ = 0;
+    moving_ = 1;
 }
 
 void BoardSheet::close() {
@@ -299,6 +323,7 @@ void BoardSheet::draw_writing() {
     Pane& root = lyt_->at("N_MemoRoot");
     root.srt[Pane::Y] += at_;                         // (the animation has just set where it stands)
     draw_paper();
+    if (const Tex face = faces_ && !face_.empty() ? faces_->icon(face_) : nullptr) lyt_->set_texture("Nigaoe", 0, face);
     for (const char* n : {"Nigaoe", "T_Nigaoe", "T_TouchLetter"}) lyt_->draw_only(n, p);
     if (letter_to_) for (const char* n : {"SendPic", "N_SendMes"}) lyt_->draw_only(n, p);
     // The lines, and after each that was ended by hand the console's sign for that, in grey.

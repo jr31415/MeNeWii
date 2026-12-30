@@ -6,6 +6,7 @@
 #include "dialog.h"
 #include "keyboard.h"
 #include "main_screen.h"
+#include "mii_select.h"
 
 namespace mnw {
 
@@ -32,9 +33,11 @@ private:
                 // ... or written from a friend's card, over the Address Book
                 kDropping,
                 // ... or in answer to one opened on the board
-                kReplyTry, kReply, kReplyBack, kReplied };
+                kReplyTry, kReply, kReplyBack, kReplied,
+                // "Add a Mii" on a sheet: the window of Miis comes, is up, and goes
+                kMiiComes, kMiiUp, kMiiGoes };
     // What a pointer can be on; the calendar's 42 places follow.
-    enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
+    enum Target { kCal, kAdd, kWii, kArwL, kArwR, kCalBack, kAddBack, kBin, kSend, kPaper, kNigaoe, kMemo, kLetter, kAddress, kPlace0, kTargets = kPlace0 + 42 };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
 
     void load();
@@ -64,6 +67,8 @@ private:
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
     MiiFaces faces_;
+    MiiSelect miis_;
+    bool mii_back_ = false;                           // the window of Miis was left by "Back"
     BoardNotes notes_;
     BoardSheet memo_, letter_, write_, post_;
     BoardSheet* writer_ = &write_;                    // the one being written on

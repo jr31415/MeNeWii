@@ -31,6 +31,12 @@ public:
     // An opened letter pales while its answer is written over it, and comes back.
     void veil(bool on);
     bool on_paper(const Pointer& p);                  // where pressing brings up the keyboard
+    // The Mii put on a message being written: its button, whose it is, and where its name goes.
+    bool on_face(const Pointer& p);
+    void set_face(const Bytes& mii) { face_ = mii; }
+    const Bytes& face() const { return face_; }
+    bool face_place(float& x, float& y);              // false with none on the sheet
+    void to_top();                                    // scrolls back up to it
     // One frame. Pointing: the arrows answer the pointers and the direction keys.
     void step(bool input);
     void draw();
@@ -47,7 +53,7 @@ private:
     void draw_writing();
 
     Shared& s_;
-    MiiFaces* faces_;                                 // for reading: the sender's Mii
+    MiiFaces* faces_;                                 // for the Mii on the sheet
     Bytes face_;
     std::unique_ptr<Layout> lyt_;
     const Anim *in_ = nullptr, *out_ = nullptr, *appear_ = nullptr, *loop_ = nullptr;
