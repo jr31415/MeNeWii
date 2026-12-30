@@ -31,9 +31,10 @@ constexpr int kBackLight = 18, kBackBar = 20, kBackArrows = 33, kBackBook = 38, 
 constexpr int kSentBarGoes = 19, kSentBook = 36, kSentLight = 212, kSentArrows = 229, kSentUp = 256;
 // Choosing who to write to. In: the arrows, then the cover turns. A name pressed: the arrows and "Back"
 // leave, the book slides away, "Quit" and "Send" come. "Back": the same without them.
-constexpr int kChooseArrows = 5, kChooseTurns = 24;
+constexpr int kChooseArrows = 5, kChooseTurns = 23;
 constexpr int kPickArrows = 3, kPickBarGoes = 3, kPickSlides = 19, kPickButtons = 19, kPickDone = 39;
 constexpr int kLeaveArrows = 1, kLeaveSlides = 1, kLeaveDone = 18;
+constexpr int kWhyComes = 4;                          // after pressing a grey name
 // "Change Nickname": the card darkens, the little window grows, then "Back" and "OK" come.
 constexpr int kNameWindow = 23, kNameButtons = 38, kNameUp = 52;
 constexpr int kNameShrinks = 3, kNameButtonsOut = 23, kNameCardBar = 37, kNameDone = 55;
@@ -123,15 +124,18 @@ void AddressBook::open() {
     card_shown_ = name_shown_ = choice_shown_ = false;
     fly_ = turn_p_ = card_p_ = msg_p_ = name_p_ = Play();
     for (Play& p : button_p_) p = Play();
-    choosing_ = false;
+    choosing_ = photo_ = false;
+    why_in_ = 0;
     fill();
     rows_rest();
     enter(kOpening);
 }
 
-void AddressBook::choose() {
+void AddressBook::choose(bool photo) {
     open();
     choosing_ = true;
+    photo_ = photo;
+    rows_rest();
     picked_ = -1;
     fly_.once(slide_in_);
     header_p_.once(header_in_);
@@ -154,7 +158,7 @@ void AddressBook::rows_rest() {
     for (int r = 0; r < kRows; r++) {
         row_p_[r] = Play();
         const Friend& on = friends_.at((std::max(page_, 1) - 1) * kRows + r);
-        const Anim* a = row_[r][on.there && !on.confirmed ? 4 : 1];
+        const Anim* a = row_[r][on.there && greyed(on) ? 4 : 1];
         a->apply((float)(a->frames - 1));
     }
 }
@@ -310,16 +314,30 @@ bool AddressBook::step(bool input) {
         break;
     case kBook: {
         if (ask_.active()) { ask_.step(input); break; }
+        if (why_in_ > 0) {                            // a dialog on its way
+            if (!--why_in_) ask_.open(s_.files.text(why_), s_.files.text(46));
+            break;
+        }
+        // Somebody who cannot be written to does not light up, and pressing says why.
+        for (int r = 0; choosing_ && input && r < kRows && page_ > 0; r++) {
+            const Friend& f = friends_.at(place(r));
+            if (f.there && greyed(f) && s_.pressed(kA, [&](const Pointer& p) { return book_->hit(fmt("B_name_b_%02d", r), p.x, p.y, s_.proj); })) {
+                why_ = f.confirmed ? 34 : 87;         // a photo to an e-mail address, or not yet answered
+                why_in_ = kWhyComes;
+                break;
+            }
+        }
+        if (why_in_) break;
         int on = -1;
         for (const Pointer& p : s_.ptr) {
             if (!input || !p.on || on >= 0) continue;
-            for (int r = 0; r < kRows && page_ > 0; r++) if (friends_.at(place(r)).there && (!choosing_ || friends_.at(place(r)).confirmed) && book_->hit(fmt("B_name_b_%02d", r), p.x, p.y, s_.proj)) { on = r; break; }
+            for (int r = 0; r < kRows && page_ > 0; r++) if (friends_.at(place(r)).there && !(choosing_ && greyed(friends_.at(place(r)))) && book_->hit(fmt("B_name_b_%02d", r), p.x, p.y, s_.proj)) { on = r; break; }
         }
         if (on != over_row_) {
-            if (over_row_ >= 0) row_p_[over_row_].once(row_[over_row_][friends_.at(place(over_row_)).confirmed ? 1 : 4]);
+            if (over_row_ >= 0) row_p_[over_row_].once(row_[over_row_][greyed(friends_.at(place(over_row_))) ? 4 : 1]);
             over_row_ = on;
             if (on >= 0) {
-                row_p_[on].once(row_[on][friends_.at(place(on)).confirmed ? 0 : 3]);
+                row_p_[on].once(row_[on][greyed(friends_.at(place(on))) ? 3 : 0]);
                 s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return book_->hit(fmt("B_name_b_%02d", on), p.x, p.y, s_.proj); });
             }
         }
@@ -544,7 +562,7 @@ void AddressBook::draw_book() {
         show_face(*book_, fmt("mii_b_%02d", r), friends_.at((std::max(page_, 1) - 1) * kRows + r).mii);
         show_face(*book_, fmt("mii_c_%02d", r), friends_.at((std::max(leaf_, 1) - 1) * kRows + r).mii);
         const Friend& f = friends_.at((std::max(leaf_, 1) - 1) * kRows + r);
-        grey_[r]->apply(f.there && !f.confirmed ? 1.0f : 0.0f);
+        grey_[r]->apply(f.there && greyed(f) ? 1.0f : 0.0f);
     }
     const bool turning = mode_ == kTurn, leaf = turning && turn_p_.a == turn_;
     if (leaf) turn_p_.apply();

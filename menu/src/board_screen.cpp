@@ -57,6 +57,13 @@ constexpr int kQuitVeil = 13, kQuitBar = 12, kQuitWords = 28, kQuitDone = 41;
 // "Add a Mii": the buttons slide away, "Back" returns, and the window grows. Afterwards the one button
 // goes and both come back; after "Back" that waits for the button to have shown the press.
 constexpr int kMiiBarGoes = 2, kMiiBackComes = 15, kMiiGrows = 24, kMiiPressed = 20, kMiiBothCome = 13, kMiiGone = 26;
+// "Send" below a photo: the sheet comes down as for a reply and takes the picture; the two buttons go, the
+// book slides in, and its "Back" comes.
+constexpr int kPhotoOn = 18, kPhotoBarGoes = 20, kPhotoBook = 23, kPhotoBookBack = 12;
+// Back to the large photo from the book, from the sheet ("Quit"), and after "Send".
+// (From the book: once it has gone, "Back" leaving and the sheet shrinking as for a letter, then these.)
+constexpr int kNoneSheetGoes = 10, kNoneUnveil = 29, kNoneButtons = 19, kNoneBackUp = 37;
+constexpr int kPhotoQuitSheet = 1, kPhotoQuitVeil = 13, kPhotoQuitBar = 14, kPhotoQuitButtons = 30, kPhotoQuitDone = 43;
 constexpr int kStrangerSheet = 2, kStrangerBar = 3, kStrangerVeil = 28, kStrangerWords = 21, kStrangerDone = 35;
 // "Send" on an answer: the buttons change quickly, the letter returns after "Sending message...".
 constexpr int kRepliedBar = 10, kRepliedWords = 22, kRepliedVeil = 121, kRepliedDone = 137;
@@ -207,7 +214,7 @@ bool BoardScreen::open(MainScreen& main) {
     main_ = &main;
     day_ = 0;
     turning_ = turning_month_ = 0;
-    from_card_ = replying_ = false;
+    from_card_ = replying_ = photo_send_ = false;
     holder_ = -1;
     pressed_place_ = -1;
     arrows_shown_ = false;
@@ -353,7 +360,7 @@ void BoardScreen::open_note(int i) {
     bin_b_.p.start(bin_b_.a, bin_b_.off1, bin_b_.off1);
     calback_.p.start(calback_.a, calback_.on0, calback_.on0);
     replyable_ = notes_.letter(i).from != 0 && !notes_.letter(i).no_reply;
-    replying_ = false;
+    replying_ = photo_send_ = false;
     zoom_ = kOnSheet;
     if (replyable_) btn_->set_text("T_CalAdd_R", s_.files.text(67));      // "Reply"
     enter(kToNote);
@@ -468,10 +475,11 @@ void BoardScreen::press(int t) {
     }
     if (t == kSend && writer_ == &post_) {
         s_.play("WIPL_SE_DECIDE");
-        if (!send_letter(s_, to_, text_, post_.face())) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
+        const Bytes picture = photo_send_ ? notes_.letter(opening_).photo : Bytes();
+        if (!send_letter(s_, to_, text_, post_.face(), picture)) { ask_.open(s_.files.text(453), s_.files.text(46)); return; }
         // ... and it goes into the day's history.
         store_.log_sent(to_utf16(to_.name), [&](u32 n) { return s_.files.text(n); }, seconds_now(), s_.clock, s_.patch_file);
-        if (replying_) {                              // the envelope leaves over the letter answered
+        if (replying_ || photo_send_) {               // the envelope leaves over the letter answered, or its photo
             post_.leave(true, true);
             enter(kReplied);
         } else if (from_card_) {                      // the envelope leaves over the book
@@ -490,6 +498,10 @@ void BoardScreen::press(int t) {
     }
     if (mode_ == kWrite) {                            // "Back" from the sheet: what was written is let go
         s_.play("WIPL_SE_CANCEL");
+        if (photo_send_) {
+            enter(kPhotoQuit);
+            return;
+        }
         if (replying_) {
             stranger_ = false;
             post_.leave(false, true);
@@ -769,7 +781,13 @@ bool BoardScreen::step(bool input) {
     case kReplyTry: {
         const int result = s_.poll_net_test();
         if (!result) break;
-        if (result > 0 && zoom_ == kZoomed) enter(kNote);     // a photo cannot be sent on yet
+        if (result > 0 && zoom_ == kZoomed && book_.load(s_.files.layout("board"))) {
+            photo_send_ = true;                       // who it goes to is picked first
+            replying_ = from_card_ = false;
+            writer_ = &post_;
+            text_.clear();
+            enter(kPhotoSheet);
+        } else if (result > 0 && zoom_ == kZoomed) enter(kNote);
         else if (result > 0) {
             stranger_ = !find_sender(notes_.letter(opening_));
             replying_ = true;
@@ -809,15 +827,43 @@ bool BoardScreen::step(bool input) {
         if (t_ == (stranger_ ? kStrangerDone : kQuitDone)) { replying_ = false; enter(kNote); }
         break;
     case kReplied:
-        if (t_ == kRepliedBar) { change_p_.start(change_, 3413, 3426); quick_bar_ = true; }
+        if (t_ == kRepliedBar) { change_p_.start(change_, photo_send_ ? 4513 : 3413, photo_send_ ? 4528 : 3426); quick_bar_ = true; }
         if (t_ == kRepliedWords) {
             btn_->set_text("T_CalExit", s_.files.text(35));
-            btn_->set_text("T_CalAdd_R", s_.files.text(67));
+            btn_->set_text("T_CalAdd_R", s_.files.text(photo_send_ ? 39 : 67));
             change_p_.start(change_, 3640, 3653);
             quick_bar_ = true;
         }
         if (t_ == kRepliedVeil) read_->veil(false);
-        if (t_ == kRepliedDone) { replying_ = false; enter(kNote); }
+        if (t_ == kRepliedDone) { replying_ = photo_send_ = false; enter(kNote); }
+        break;
+    case kPhotoSheet:
+        if (t_ == kReplyVeil) { read_->veil(true); post_.write(true); post_.address(""); book_right_ = false; }
+        if (t_ == kPhotoOn) post_.attach(notes_.letter(opening_).photo);
+        if (t_ == kPhotoBarGoes) change_p_.start(change_, 3660, 3673);
+        if (t_ == kPhotoBook) { book_.choose(true); cards_shown_ = false; enter(kChoose); }
+        break;
+    case kPhotoFromBook:                              // "Back" from the book: the sheet goes, the photo is clear
+        if (t_ == kNoneBarGoes) change_p_.start(change_, 4513, 4528);
+        if (t_ == kNoneSheetGoes) post_.leave(false);
+        if (t_ == kNoneUnveil) read_->veil(false);
+        if (t_ == kNoneButtons) {
+            btn_->set_text("T_CalExit", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", s_.files.text(39));
+            change_p_.start(change_, 3640, 3653);
+        }
+        if (t_ == kNoneBackUp) { photo_send_ = false; enter(kNote); }
+        break;
+    case kPhotoQuit:                                  // "Quit" from the sheet, the same way
+        if (t_ == kPhotoQuitSheet) post_.leave(false, true);
+        if (t_ == kPhotoQuitVeil) read_->veil(false);
+        if (t_ == kPhotoQuitBar) change_p_.start(change_, 3413, 3426);
+        if (t_ == kPhotoQuitButtons) {
+            btn_->set_text("T_CalExit", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", s_.files.text(39));
+            change_p_.start(change_, 3640, 3653);
+        }
+        if (t_ == kPhotoQuitDone) { photo_send_ = false; enter(kNote); }
         break;
     case kDropping:
         if (t_ == kDropNamed) post_.address(to_.name);
@@ -844,9 +890,14 @@ bool BoardScreen::step(bool input) {
         if (t_ == kBookComes) { book_.choose(); cards_shown_ = false; enter(kChoose); }
         break;
     case kChoose:
+        if (photo_send_ && t_ == kPhotoBookBack) {
+            btn_->set_text("T_Add", s_.files.text(35));
+            btn_->set_text("T_CalAdd_R", "");
+            change_p_.start(change_, 4700, 4715);
+        }
         if (book_.step(input)) {
             if (const Friend* f = book_.chosen()) { to_ = *f; enter(kToFriend); }
-            else enter(kFromChoose);
+            else enter(photo_send_ ? kPhotoFromBook : kFromChoose);
         }
         break;
     case kToFriend:

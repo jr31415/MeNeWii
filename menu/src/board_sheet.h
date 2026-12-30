@@ -34,6 +34,7 @@ public:
     // The photo on an opened letter: pressed, it comes up large, and goes back.
     bool on_photo(const Pointer& p);
     void zoom(bool in);
+    void attach(const Bytes& odh);                    // a letter being written, to go with this photo
     bool zooming() const { return !zoom_p_.done(); }
     // The Mii put on a message being written: its button, whose it is, and where its name goes.
     bool on_face(const Pointer& p);
@@ -53,6 +54,7 @@ private:
     bool on_arrow(int which, const Pointer& p);       // 0 up, 1 down
     bool arrow_there(int which) const;
     void reset();                                     // at the top, nothing pointed at
+    void place_photo(const Bytes& odh);
     void draw_paper();                                // header, ruled lines and footer
     void draw_writing();
 
@@ -72,7 +74,7 @@ private:
     Play touch_p_;
     bool writing_ = false, touched_up_ = false;
     bool letter_to_ = false;                          // a letter being written: it has its own send-off
-    const Anim *veil_ = nullptr, *unveil_ = nullptr;
+    const Anim *veil_ = nullptr, *unveil_ = nullptr, *pic_veil_ = nullptr, *pic_unveil_ = nullptr;
     Play veil_p_;
     bool veiled_ = false, quick_ = false;
     std::vector<std::string> text_;                   // the lines written ...

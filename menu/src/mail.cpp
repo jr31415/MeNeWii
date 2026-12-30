@@ -328,6 +328,7 @@ struct Outgoing {
     u32 flags = 0x00200312;                            // in the outbox, to go out as e-mail
     u32 command = 0;                                   // for a Wii: what its light is to do
     Bytes face;                                        // a Mii that goes with it
+    Bytes picture;                                     // a photo for another Wii (ODH)
 };
 
 // This console's number and address: "w" and the number before the ending the configuration holds,
@@ -394,6 +395,14 @@ bool queue(Shared& s, const Outgoing& o) {
     }
     const u32 subject_at = o.subject.empty() ? 0 : line("Subject", o.subject);
     line("MIME-Version", "1.0");
+    // With a photo the text and the picture are two parts, parted by a line naming the time and the message.
+    const std::string boundary = fmt("Boundary-NWC24-%08X%05u", (unsigned)minutes, (unsigned)id);
+    u32 parts_at = 0;
+    if (!o.picture.empty()) {
+        m += "Content-Type: multipart/mixed;\r\n boundary=\"" + boundary + "\"\r\n";
+        parts_at = (u32)m.size();
+        m += "\r\n--" + boundary + "\r\n";
+    }
     m += "Content-Type: text/plain; charset=";
     const u32 charset_at = (u32)(std::strlen(o.charset) + 1) << 20 | (u32)m.size();      // the line's end counted in
     m += o.charset;
@@ -402,8 +411,20 @@ bool queue(Shared& s, const Outgoing& o) {
     const u32 encoding_at = (u32)(std::strlen(o.encoding) + 1) << 20 | (u32)m.size();
     m += o.encoding;
     m += "\r\n\r\n";
-    const u32 head_size = (u32)m.size();
+    const u32 text_at = (u32)m.size();
     m += o.body;
+    u32 picture_at = 0, picture_size = 0;
+    if (!o.picture.empty()) {
+        const std::string name = fmt("a%07u.wii", (unsigned)id);
+        m += "\r\n--" + boundary + "\r\nContent-Type: image/x-wii-picture;\r\n name=" + name +
+             "\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment;\r\n filename=" + name + "\r\n\r\n";
+        picture_at = (u32)m.size();
+        const std::string packed = encode64(std::string(o.picture.begin(), o.picture.end()));
+        for (size_t i = 0; i < packed.size(); i += 76) m += packed.substr(i, 76) + "\r\n";
+        m += "\r\n";
+        picture_size = (u32)m.size() - picture_at;
+        m += "\r\n--" + boundary + "--\r\n";
+    }
     if (m.size() >= 0x80000) return false;
 
     Bytes file(m.begin(), m.end());
@@ -413,10 +434,10 @@ bool queue(Shared& s, const Outgoing& o) {
 
     Bytes entry(kEntry, 0);
     put32(&entry[0], id);
-    put32(&entry[4], o.flags);
+    put32(&entry[4], o.flags | (o.picture.empty() ? 0 : 0x10000));
     put32(&entry[8], (u32)m.size());
     std::memcpy(&entry[12], "HAEA", 4);
-    put32(&entry[16], head_size);
+    put32(&entry[16], parts_at ? parts_at : text_at);
     put32(&entry[24], o.command);
     put32(&entry[32], (u32)(number >> 32));
     put32(&entry[36], (u32)number);
@@ -427,10 +448,17 @@ bool queue(Shared& s, const Outgoing& o) {
     put32(&entry[60], subject_at);
     put32(&entry[64], charset_at);
     put32(&entry[68], encoding_at);
-    put32(&entry[72], head_size);
+    put32(&entry[72], text_at);
     put32(&entry[76], (u32)o.body.size());
     put32(&entry[104], 0x10000);                       // nothing attached: text, both
     put32(&entry[108], 0x10000);
+    if (!o.picture.empty()) {
+        entry[49] = 1;                                 // one thing attached: where it is, its size, its kind
+        put32(&entry[80], picture_at);
+        put32(&entry[84], picture_size);
+        put32(&entry[96], (u32)o.picture.size());
+        put32(&entry[104], 0x20001);
+    }
     put32(&entry[112], o.plain);
     put32(&entry[120], 0x80000000);
     Bytes totals(index.begin(), index.begin() + kEntry);
@@ -472,11 +500,13 @@ bool send_registration(Shared& s, const std::string& to) {
     return queue(s, o);
 }
 
-bool send_letter(Shared& s, const Friend& to, const std::string& text, const Bytes& face) {
+bool send_letter(Shared& s, const Friend& to, const std::string& text, const Bytes& face, const Bytes& picture) {
     std::uint64_t number = 0;
     std::string mine;
     if (!to.there || !to.confirmed || !own_address(s, number, mine)) return false;
+    if (!picture.empty() && !to.wii) return false;     // photos go only to other Wiis
     Outgoing o;
+    o.picture = picture;
     if (!to.wii) {
         o.to = to.address;
         o.face = face;

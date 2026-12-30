@@ -71,15 +71,19 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
         press_[i] = lyt_->anim(name + "_Select", kAct[i]);
     }
     // A letter's sheet can show a photo: the envelope's stamp on it, large when pressed.
-    if (!to_write && lyt_->pane("Pic")) {
+    if (lyt_->pane("Pic")) {
         frame_w_ = lyt_->at("Pic").srt[Pane::W];
         frame_h_ = lyt_->at("Pic").srt[Pane::H];
+    }
+    if (!to_write && lyt_->pane("Pic")) {
         const std::vector<std::string> picture = {"N_Pic", "Pic", "W_PicShade", "W_PicBase0", "W_PicBase1", "PicMask", "Wii"};
         zoom_in_ = lyt_->anim_only(name + "_SelectPic", picture);
         zoom_out_ = lyt_->anim_only(name + "_ExitPic", picture);
         photo_on_ = lyt_->anim_only(name + "_PicFocusIn", picture);
         photo_off_ = lyt_->anim_only(name + "_PicFocusOut", picture);
         lost_ = lyt_->anim_only(name + "_Lost", {"N_ArwL_End", "N_ArwR__End"});
+        pic_veil_ = lyt_->anim_only(name + "_PicReply", {"ReplyMask"});        // over it large: a little fainter
+        pic_unveil_ = lyt_->anim_only(name + "_PicReplyBack", {"ReplyMask"});
     }
     // No photo until a letter has one; being read, no Mii and none of the hints of an empty message.
     for (const char* n : {"N_Pic", "B_Pic", "PicMask", "SendPic"}) if (Pane* q = lyt_->pane(n)) q->gone = !letter_to_ || n[0] != 'S';
@@ -93,7 +97,7 @@ void BoardSheet::load(const Arc& board, const std::string& name, bool to_write) 
                                            "T_TouchLetter", "T_Letter", "Footer_s", "Body_s", "Header_s2", "Footer_s_00", "Header_s0"};
         if (letter_to_) {                             // the envelope and the window saying it is on its way
             moving.insert(moving.end(), {"SendPic", "N_SendMes", "W_SendMes", "T_SendMes", "LetterA_s", "LetterB_s", "LetterC_s",
-                                         "LetterA", "LetterB", "LetterC", "T_Header"});
+                                         "LetterA", "LetterB", "LetterC", "T_Header", "N_Pic"});
             lyt_->set_text("T_SendMes", s_.files.text(143));
         }
         grow_ = lyt_->anim_only(name + "_mailin", moving);
@@ -121,28 +125,41 @@ void BoardSheet::open(const Letter& letter) {
     reset();
     photo_ = false;
     if (zoom_in_) {
-        int w = 0, h = 0;
-        const Tex photo = photo_texture(letter.photo, w, h);
-        photo_ = photo != nullptr;
+        place_photo(letter.photo);
         for (const char* n : {"N_Pic", "B_Pic", "PicMask"}) if (Pane* q = lyt_->pane(n)) q->gone = !photo_;
         if (photo_) {
-            lyt_->set_texture("Pic", 0, photo);
-            // The place takes the photo's shape, and stays within its own.
-            float wide = frame_w_, high = frame_h_;
-            if (w > h) {
-                high = frame_w_ * h / w;
-                if (high > frame_h_) { wide = frame_w_ * (frame_h_ / high); high = frame_h_; }
-            } else {
-                wide = frame_h_ * w / h;
-                if (wide > frame_w_) { high = frame_h_ * (frame_w_ / wide); wide = frame_w_; }
-            }
-            lyt_->at("Pic").srt[Pane::W] = wide;
-            lyt_->at("Pic").srt[Pane::H] = high;
             zoom_in_->apply(0);                       // as it lies on the sheet
             if (photo_off_) photo_off_->apply((float)(photo_off_->frames - 1));
         }
     }
     fly_.once(in_);
+}
+
+// The picture in its place, which takes the picture's shape and stays within its own.
+void BoardSheet::place_photo(const Bytes& odh) {
+    photo_ = false;
+    if (!lyt_ || !lyt_->pane("Pic")) return;
+    int w = 0, h = 0;
+    const Tex photo = photo_texture(odh, w, h);
+    if (!photo) return;
+    photo_ = true;
+    lyt_->set_texture("Pic", 0, photo);
+    float wide = frame_w_, high = frame_h_;
+    if (w > h) {
+        high = frame_w_ * h / w;
+        if (high > frame_h_) { wide = frame_w_ * (frame_h_ / high); high = frame_h_; }
+    } else {
+        wide = frame_h_ * w / h;
+        if (wide > frame_w_) { high = frame_h_ * (frame_w_ / wide); wide = frame_w_; }
+    }
+    lyt_->at("Pic").srt[Pane::W] = wide;
+    lyt_->at("Pic").srt[Pane::H] = high;
+}
+
+void BoardSheet::attach(const Bytes& odh) {
+    if (!writing_) return;
+    place_photo(odh);
+    if (Pane* q = lyt_->pane("N_Pic")) q->gone = !photo_;
 }
 
 void BoardSheet::reset() {
@@ -164,6 +181,8 @@ void BoardSheet::write(bool dropped) {
     if (!lyt_) return;
     writing_ = true;
     face_.clear();
+    photo_ = false;
+    if (Pane* q = lyt_->pane("N_Pic")) q->gone = true;
     if (lyt_->pane("Nigaoe")) lyt_->set_texture("Nigaoe", 0, "th_mii_icon_a.tpl");   // "Mii", until one is picked
     touched_up_ = false;
     up_ = base_ = 0;
@@ -207,9 +226,10 @@ void BoardSheet::written(const std::string& body, float up, bool going) {
 }
 
 void BoardSheet::veil(bool on) {
-    if (!veil_ || !unveil_) return;
+    const Anim* a = zoomed_ ? on ? pic_veil_ : pic_unveil_ : on ? veil_ : unveil_;
+    if (!a) return;
     veiled_ = true;
-    veil_p_.once(on ? veil_ : unveil_);
+    veil_p_.once(a);
 }
 
 void BoardSheet::leave(bool posted, bool quick) {
@@ -389,6 +409,7 @@ void BoardSheet::draw_writing() {
     draw_paper();
     if (const Tex face = faces_ && !face_.empty() ? faces_->icon(face_) : nullptr) lyt_->set_texture("Nigaoe", 0, face);
     for (const char* n : {"Nigaoe", "T_Nigaoe", "T_TouchLetter"}) lyt_->draw_only(n, p);
+    if (photo_) lyt_->draw_only("N_Pic", p);
     if (letter_to_) for (const char* n : {"SendPic", "N_SendMes"}) lyt_->draw_only(n, p);
     // The lines, and after each that was ended by hand the console's sign for that, in grey.
     Pane& letters = lyt_->at("T_Letter");

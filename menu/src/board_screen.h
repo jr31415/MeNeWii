@@ -34,6 +34,8 @@ private:
                 kDropping,
                 // ... or in answer to one opened on the board
                 kReplyTry, kReply, kReplyBack, kReplied,
+                // A letter's photo sent on: the sheet comes over it and the book to pick from; and the ways back
+                kPhotoSheet, kPhotoFromBook, kPhotoQuit,
                 // "Add a Mii" on a sheet: the window of Miis comes, is up, and goes
                 kMiiComes, kMiiUp, kMiiGoes };
     // What a pointer can be on; the calendar's 42 places follow.
@@ -80,6 +82,7 @@ private:
     Zoom zoom_ = kOnSheet;
     int zoom_t_ = 0;                                  // steps since the press that set it moving
     bool replying_ = false;                           // ... and the sheet over it is the answer
+    bool photo_send_ = false;                         // ... or takes its photo to somebody
     bool stranger_ = false;                           // ... to someone no longer in the Address Book
     bool quick_bar_ = false;                          // the bar at twice its pace, until this change is over
     bool note_mode() const { return (mode_ >= kToNote && mode_ <= kFromAsk); }

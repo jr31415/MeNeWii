@@ -22,7 +22,7 @@ public:
     void open();                                      // from its card among the three
     // To pick who a letter goes to: it slides in from the side over the sheet, only those who have
     // answered can be pressed, and it goes again on one of them or on "Back".
-    void choose();
+    void choose(bool photo = false);                  // picking whom a letter is for; a photo goes only to a Wii
     const Friend* chosen() const { return choosing_ && picked_ >= 0 ? &friends_.at(picked_) : nullptr; }
     bool picking() const { return choosing_ && picked_ >= 0; }
     // "Send Message" on a friend's card: once the card is away the book stays in the dark, and the board
@@ -118,6 +118,9 @@ private:
     int darkening_[2] = {};                           // +1, -1
     bool card_shown_ = false, name_shown_ = false;
     bool choosing_ = false;
+    bool photo_ = false;                              // ... and what is to be sent is a photo
+    int why_ = 0, why_in_ = 0;                        // why a grey name cannot be picked, and when it is said
+    bool greyed(const Friend& f) const { return !f.confirmed || (choosing_ && photo_ && !f.wii); }
     bool sent_ = false;                               // the letter written from a card went off
     int picked_ = -1;                                 // who was pressed, when choosing
     std::unique_ptr<Layout> header_;                  // "Choose an address", across the top
