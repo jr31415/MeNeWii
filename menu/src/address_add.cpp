@@ -1,6 +1,5 @@
 // The Address Book's "Register": a Wii or "Others", then the card that asks for the number or address,
 // the nickname and a Mii in turn, and the friend's card saying it has been added. Watched on the console.
-#include <algorithm>
 #include <cstdlib>
 
 #include "address_book.h"
@@ -29,13 +28,6 @@ constexpr int kAddBarGoes = 21, kFriendGrows = 17, kFriendBar = 35, kFriendUp = 
 constexpr int kTellCard = 1, kTells = 17;
 // ... and once that has gone, the book as it was.
 constexpr int kToldBar = 1, kToldLight = 1, kToldArrows = 11, kToldUp = 29;
-
-// The faces on the console's Miis, a list of a hundred: is there any?
-bool has_miis(Nand& nand) {
-    Bytes b;
-    if (!nand.read("/shared2/menu/FaceLib/RFL_DB.dat", b, 4, 100 * 74) || b.size() != 100 * 74) return false;
-    return std::any_of(b.begin(), b.end(), [](u8 c) { return c != 0; });
-}
 }  // namespace
 
 bool AddressBook::load_add(const Arc& board) {
@@ -181,6 +173,7 @@ void AddressBook::step_add(bool input) {
             entry_.clear();
             new_name_.clear();
             entry_ok_ = false;
+            new_mii_.clear();
             enter(kRegGrow);
             break;
         }
@@ -211,8 +204,7 @@ void AddressBook::step_add(bool input) {
         auto at = [&](const Pointer& p) { return name_->hit("B_crd_edgi_00", p.x, p.y, s_.proj); };
         if (!input || !s_.pressed(kA, at)) break;
         if (step_ < 2) type_entry();
-        // Picking a Mii is still to come: a console without any is told as the menu tells it.
-        else if (!has_miis(s_.nand)) { s_.play("WIPL_SE_DECIDE"); ask_.open(s_.files.text(380), ok); }
+        else pick_mii(false);
         break;
     }
     case kRegKeys: {
@@ -270,6 +262,7 @@ void AddressBook::step_add(bool input) {
             card_->set_text("T_name_00", new_name_);
             card_->set_text("T_frnd_crd_00", wii_ ? wii_number(std::strtoull(entry_.c_str(), nullptr, 10)) : entry_);
             card_->set_text("T_card_msg_00", s_.files.text(68));
+            card_mii_ = new_mii_;
             for (int i = 0; i < kButtons; i++) { button_p_[i] = Play(); button_[i][3]->apply((float)(button_[i][3]->frames - 1)); }
             msg_p_ = Play();
             msg_in_->apply((float)(msg_in_->frames - 1));
@@ -290,7 +283,7 @@ void AddressBook::step_add(bool input) {
         break;
     case kRegTold:                                    // "OK": the friend is saved now
         if (t_ == 1) {
-            const int place = wii_ ? friends_.add_wii(std::strtoull(entry_.c_str(), nullptr, 10), new_name_, s_) : friends_.add_mail(entry_, new_name_, s_);
+            const int place = wii_ ? friends_.add_wii(std::strtoull(entry_.c_str(), nullptr, 10), new_name_, new_mii_, s_) : friends_.add_mail(entry_, new_name_, new_mii_, s_);
             saved_ = place >= 0;
             if (saved_ && !wii_) send_registration(s_, entry_);
         }

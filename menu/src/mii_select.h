@@ -13,7 +13,9 @@ public:
     void load();                                      // the window's files, ahead of need
     // Reads the console's Miis (RFL_DB.dat) afresh. False if it has none, or the menu lacks the window.
     bool read();
-    void open();                                      // grows out of the button
+    // What asked for it: a memo or letter's sheet, the card of a friend being added, or a friend's face.
+    enum Way { kSheet, kNewFriend, kChange };
+    void open(Way way = kSheet);                      // grows out of the button
     void close();                                     // goes back into it
     bool shown() const { return shown_; }
     // One frame. The place among the Miis of the one just pressed, or -1.
@@ -38,6 +40,7 @@ private:
     std::vector<Bytes> miis_;
     std::unique_ptr<Layout> lyt_;
     std::unique_ptr<Balloons> names_;
+    const Anim* way_[3][2] = {};                      // by way: in, out
     const Anim *in_ = nullptr, *out_ = nullptr, *left_ = nullptr, *right_ = nullptr, *number_ = nullptr, *loop_ = nullptr;
     const Anim *on_[kFaces] = {}, *off_[kFaces] = {};
     // The two arrows, left and right: come onto, left, pressed, appearing, going.

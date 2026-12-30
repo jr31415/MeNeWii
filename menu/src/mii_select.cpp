@@ -50,8 +50,12 @@ void MiiSelect::load() {
     const std::string name = "my_SelectNigaoe_a";
     std::unique_ptr<Layout> l;
     try { l.reset(new Layout(s_.files.layout("faceSel"), name, s_.files.fonts)); } catch (const Error&) { return; }
-    in_ = l->anim(name + "_NigaoeIn", "G_All");
-    out_ = l->anim(name + "_NigaoeOut", "G_All");
+    static const char* const kWay[3] = {"", "_b", "_a"};
+    for (int w = 0; w < 3; w++) {
+        way_[w][0] = l->anim(name + "_NigaoeIn" + kWay[w], "G_All");
+        way_[w][1] = l->anim(name + "_NigaoeOut" + kWay[w], "G_All");
+        if (!way_[w][0] || !way_[w][1]) return;
+    }
     left_ = l->anim(name + "_MoveArwR1", "G_NigaoeAll");    // to the page on the left, everything goes right
     right_ = l->anim(name + "_MoveArwL1", "G_NigaoeAll");
     number_ = l->anim(name + "_PageSwitch", "G_Page");
@@ -68,7 +72,7 @@ void MiiSelect::load() {
         arrow_[k][3] = l->anim(name + "_Appear", g + "_End");
         arrow_[k][4] = l->anim(name + "_Lost", g + "_End");
     }
-    if (!in_ || !out_ || !left_ || !right_) return;
+    if (!left_ || !right_) return;
     names_.reset(new Balloons(s_));
     lyt_ = std::move(l);
 }
@@ -85,8 +89,10 @@ bool MiiSelect::made(int page) {
     return all;
 }
 
-void MiiSelect::open() {
+void MiiSelect::open(Way way) {
     if (!lyt_) return;
+    in_ = way_[way][0];
+    out_ = way_[way][1];
     shown_ = true;
     closing_ = false;
     page_ = turning_ = t_ = 0;

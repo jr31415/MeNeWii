@@ -5,6 +5,7 @@
 #include "dialog.h"
 #include "friends.h"
 #include "keyboard.h"
+#include "mii_select.h"
 
 namespace mnw {
 
@@ -16,7 +17,7 @@ public:
         std::function<void(bool back)> cards;             // the three cards, away or back again
         std::function<void(const std::string& back, const std::string& right)> words;    // on the bar's two buttons
     };
-    AddressBook(Shared& s, Keyboard& keys, Dialog& ask, Board board);
+    AddressBook(Shared& s, Keyboard& keys, Dialog& ask, MiiSelect& miis, MiiFaces& faces, Board board);
     bool load(const Arc& board);                      // false: the console's files lack something
     void open();                                      // from its card among the three
     // To pick who a letter goes to: it slides in from the side over the sheet, only those who have
@@ -29,6 +30,11 @@ public:
     const Friend* writes() const { return mode_ == kAway ? &friends_.at(chosen_) : nullptr; }
     void returned(bool sent) { sent_ = sent; enter(kReturn); }
     bool step(bool input);                            // one frame; true once it is shut and gone
+    // The window of Miis, over a card: its "Back" is the bar's other left button. The board steps and
+    // draws the window, and tells who was pressed in it.
+    bool picking_mii() const { return mode_ == kMiiComes || mode_ == kMiiUp || mode_ == kMiiGoes; }
+    bool mii_up() const { return mode_ == kMiiUp; }
+    void mii_picked(const Bytes& mii);
     void draw_under();                                // the book, and the dark over it: under the bar
     void draw_over();                                 // the card and the nickname's window
 
@@ -48,7 +54,9 @@ private:
                 // Choosing who to write to
                 kChoosing, kPicked, kChooseBack,
                 // Writing from a friend's card
-                kSendOff, kAway, kReturn };
+                kSendOff, kAway, kReturn,
+                // Picking a Mii, for a new friend or one with a card up
+                kMiiComes, kMiiUp, kMiiGoes };
     Mode after_test_ = kBook;                         // where "Register" or "Send Message" leaves the book
     static constexpr int kRows = 5, kPages = 20, kButtons = 4;    // buttons of the card, the greyed one among them
 
@@ -70,10 +78,19 @@ private:
     void swap_to(int step);
     void type_entry();
     void take_entry();
+    void pick_mii(bool for_card);                     // for a friend who is there already, or one being added
+    void step_mii();
+    void show_face(Layout& l, const std::string& pane, const Bytes& id);    // or the empty head
 
     Shared& s_;
     Keyboard& keys_;
     Dialog& ask_;
+    MiiSelect& miis_;
+    MiiFaces& faces_;
+    Bytes places_;                                    // the console's Miis, as its database has them
+    Bytes new_mii_, card_mii_;                        // identities: the new friend's, and whoever's card shows
+    bool for_card_ = false;                           // the window was asked for from a friend's card
+    bool mii_back_ = false;                           // and is going again with nobody picked
     Board board_;
     FriendList friends_;
     std::unique_ptr<Layout> book_, card_, name_;

@@ -86,7 +86,7 @@ long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); 
 
 BoardScreen::BoardScreen(Shared& s)
     : s_(s), faces_(s), miis_(s, faces_), notes_(s, faces_), memo_(s, &faces_), letter_(s, &faces_), write_(s, &faces_), post_(s, &faces_), keys_(s),
-      book_(s, keys_, ask_,
+      book_(s, keys_, ask_, miis_, faces_,
             {[this](float from, float to) { change_p_.start(change_, from, to); },
              [this](bool shown) { arrows(shown); },
              [this](bool back) {
@@ -303,7 +303,7 @@ bool BoardScreen::under(int t, const Pointer& p) {
     case kWii: if (day) pane = "B_Ch"; break;
     case kArwL: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwL"; break;
     case kArwR: if (day || cal || ((mode_ == kBook || mode_ == kChoose) && book_.arrows_live())) pane = "B_ArwR"; break;
-    case kCalBack: if (cal || mode_ == kNote || (mode_ == kWrite && replying_) || mode_ == kMiiUp) pane = "B_CalExit"; break;
+    case kCalBack: if (cal || mode_ == kNote || (mode_ == kWrite && replying_) || mode_ == kMiiUp || (mode_ == kBook && book_.mii_up())) pane = "B_CalExit"; break;
     case kAddBack: if (choice || (mode_ == kWrite && !replying_) || ((mode_ == kBook || mode_ == kChoose) && book_.back_there())) pane = "B_AddExit"; break;
     case kSend: if (mode_ == kWrite || (mode_ == kBook && book_.right_there()) || (mode_ == kNote && replyable_)) pane = "B_Add_R"; break;
     case kPaper: return mode_ == kWrite && !under(kAddBack, p) && !under(kCalBack, p) && !under(kSend, p) && !under(kNigaoe, p) && writer_->on_paper(p);
@@ -448,7 +448,7 @@ void BoardScreen::press(int t) {
         return;
     }
     if (mode_ == kBook || mode_ == kChoose) {
-        if (t == kAddBack) { s_.play("WIPL_SE_CANCEL"); book_.back(); }
+        if (t == kAddBack || t == kCalBack) { s_.play("WIPL_SE_CANCEL"); book_.back(); }
         else { s_.play("WIPL_SE_DECIDE"); book_.right(); }
         return;
     }
@@ -549,7 +549,8 @@ bool BoardScreen::step(bool input) {
     read_->step(input && mode_ == kNote);
     write_.step(input && mode_ == kWrite && writer_ == &write_ && !ask_.active());
     post_.step(input && mode_ == kWrite && writer_ == &post_ && !ask_.active());
-    const int picked = miis_.step(input && mode_ == kMiiUp);
+    const int picked = miis_.step(input && (mode_ == kMiiUp || (mode_ == kBook && book_.mii_up())));
+    if (mode_ == kBook && picked >= 0) book_.mii_picked(miis_.mii(picked));
     t_++;
 
     if (turning_ && scroll_p_.done()) {
@@ -959,6 +960,9 @@ void BoardScreen::draw() {
     write_.draw();
     post_.draw();
     if (!from_card_ && (mode_ == kBook || mode_ == kChoose)) book_.draw_under();
+    // The window of Miis lies over a friend's card, and over the card that asks for one.
+    const bool over_card = mode_ == kBook && book_.picking_mii();
+    if (over_card) book_.draw_over();
     miis_.draw();
     change_p_.apply();
     // A white envelope cannot be thrown away: no bin comes up for one.
@@ -987,7 +991,7 @@ void BoardScreen::draw() {
     for (auto& r : rest) r.first->vis = r.second;
     balloons_->draw();
     if (mode_ == kOpening) main_->draw_balloons();     // the Message Board button's name, fading
-    if (mode_ == kBook || mode_ == kChoose) book_.draw_over();
+    if ((mode_ == kBook || mode_ == kChoose) && !over_card) book_.draw_over();
     ask_.draw();
     if (keys_.active()) keys_.draw();
 }

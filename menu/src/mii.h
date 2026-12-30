@@ -10,6 +10,10 @@ namespace mnw {
 // Could these be a Mii's 74 bytes? By the ranges its parts have; the menu shows none that could not.
 bool mii_ok(View mii);
 
+// The one that goes by these eight bytes of identity among the places of the console's database
+// (`places`: a hundred of 74 bytes, from its fifth byte on). Empty if there is none.
+Bytes mii_by_id(View places, View id);
+
 class MiiFaces {
 public:
     static constexpr int kSize = 76;                  // the size the menu draws them at

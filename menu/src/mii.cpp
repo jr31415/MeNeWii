@@ -7,6 +7,15 @@
 
 namespace mnw {
 
+Bytes mii_by_id(View places, View id) {
+    if (id.n != 8) return {};
+    for (size_t at = 0; at + 74 <= places.n; at += 74) {
+        const u8* m = places.p + at;
+        if (std::equal(id.p, id.p + 8, m + 0x18) && mii_ok(View(m, 74))) return Bytes(m, m + 74);
+    }
+    return {};
+}
+
 bool mii_ok(View m) {
     if (m.n != 74) return false;
     const u32 head = m.r16(0), month = head >> 10 & 15, day = head >> 5 & 31;

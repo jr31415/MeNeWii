@@ -11,6 +11,7 @@ struct Friend {
     bool confirmed = false;                           // or still waiting to be added by the other side
     bool wii = false;                                 // a Wii, or an e-mail address
     std::string name, address;                        // UTF-8; a Wii's number in four fours
+    Bytes mii;                                        // the Mii given to them, by its identity's 8 bytes; empty: none
 };
 
 // Sixteen figures in four fours, as a Wii number is written.
@@ -26,6 +27,7 @@ public:
     const Friend& at(int place) const { return friends_[place]; }
     bool rename(int place, const std::string& name, Shared& s);     // false: not written
     bool erase(int place, Shared& s);
+    bool set_mii(int place, const Bytes& id, Shared& s);
 
     // What an address may be refused for. kOwn is this console, or for e-mail one at the Wii's own domain.
     enum Refusal { kNone, kIncorrect, kOwn, kTaken };
@@ -33,8 +35,8 @@ public:
     Refusal refuses_mail(const std::string& address, Nand& nand) const;
     bool full() const;
     // Puts a friend in the first free place, still waiting for the other side; -1: not written.
-    int add_wii(std::uint64_t number, const std::string& name, Shared& s);
-    int add_mail(const std::string& address, const std::string& name, Shared& s);
+    int add_wii(std::uint64_t number, const std::string& name, const Bytes& mii, Shared& s);
+    int add_mail(const std::string& address, const std::string& name, const Bytes& mii, Shared& s);
     // This console's own number; all noughts if it was never given one.
     static std::string own(Nand& nand);
 
@@ -42,7 +44,7 @@ private:
     Bytes data_;                                      // the file, as it is on the console
     Friend friends_[kPlaces];
     void parse(int place);
-    int add(u32 type, std::uint64_t id, const Bytes& address, const std::string& name, Shared& s);
+    int add(u32 type, std::uint64_t id, const Bytes& address, const std::string& name, const Bytes& mii, Shared& s);
 };
 
 }  // namespace mnw

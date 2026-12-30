@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "mii.h"
+
 namespace mnw {
 
 namespace {
@@ -37,12 +39,18 @@ constexpr int kNameWindow = 23, kNameButtons = 38, kNameUp = 52;
 constexpr int kNameShrinks = 3, kNameButtonsOut = 23, kNameCardBar = 37, kNameDone = 55;
 // What the dark takes of the light when it is all there, out of 255, and the frames it takes to come.
 constexpr int kShade = 96, kShadeFrames = 10;
+// The window of Miis, from a new friend's card and from the face on a friend's card: the bar's buttons
+// leave, "Back" comes, the window grows. Going: "Back" pressed, the other buttons, at rest.
+constexpr int kMiiBackCame = 13, kMiiWindow = 2;       // and there the bar's buttons leave at once
+constexpr int kCardBarLeaves = 19, kCardBackCame = 33, kCardWindow = 22;
+constexpr int kMiiPressed = 20, kMiiButtons = 14, kMiiDone = 27;
 
 enum Button { kSend, kRename, kErase, kGreyed };
 const char* const kButtonPane[4] = {"crd_btn_00", "crd_btn_10", "crd_btn_11", "crd_btn_gry"};
 }  // namespace
 
-AddressBook::AddressBook(Shared& s, Keyboard& keys, Dialog& ask, Board board) : s_(s), keys_(keys), ask_(ask), board_(std::move(board)) {}
+AddressBook::AddressBook(Shared& s, Keyboard& keys, Dialog& ask, MiiSelect& miis, MiiFaces& faces, Board board)
+    : s_(s), keys_(keys), ask_(ask), miis_(miis), faces_(faces), board_(std::move(board)) {}
 
 bool AddressBook::load(const Arc& board) {
     if (book_) return true;
@@ -102,6 +110,11 @@ void AddressBook::enter(Mode mode) { mode_ = mode; t_ = 0; }
 
 void AddressBook::open() {
     friends_.load(s_.nand);                           // read afresh: others may have answered since
+    if (!s_.nand.read("/shared2/menu/FaceLib/RFL_DB.dat", places_, 4, 100 * 74)) places_.clear();
+    for (int i = 0; i < FriendList::kPlaces; i++) {   // their faces are asked for ahead of the pages
+        const Bytes mii = mii_by_id(places_, friends_.at(i).mii);
+        if (!mii.empty()) faces_.icon(mii);
+    }
     book_->set_text("T_wii_name", FriendList::own(s_.nand));
     page_ = leaf_ = 0;
     all_ = false;
@@ -160,6 +173,64 @@ void AddressBook::back() {
     else if (mode_ == kRegChoose) enter(kRegLeave);
     else if (mode_ == kRegCard) { if (step_ == 0) enter(kRegShrink); else swap_to(step_ - 1); }
     else if (mode_ == kRegAdded) enter(kRegUndo);
+    else if (mode_ == kMiiUp) {
+        mii_back_ = true;
+        miis_.close();
+        enter(kMiiGoes);
+    }
+}
+
+void AddressBook::pick_mii(bool for_card) {
+    s_.play("WIPL_SE_DECIDE");
+    if (!miis_.read()) { ask_.open(s_.files.text(380), s_.files.text(46)); return; }
+    for_card_ = for_card;
+    if (!for_card) board_.bar(3414, 3426);
+    enter(kMiiComes);
+}
+
+void AddressBook::mii_picked(const Bytes& mii) {
+    if (mode_ != kMiiUp || mii.size() != 74) return;
+    const Bytes id(mii.begin() + 0x18, mii.begin() + 0x20);
+    s_.play("WIPL_SE_DECIDE");
+    if (for_card_) {
+        if (friends_.set_mii(chosen_, id, s_)) card_mii_ = id;
+    } else new_mii_ = id;
+    mii_back_ = false;
+    miis_.close();
+    board_.bar(3214, 3226);                           // the console's is a frame on already
+    enter(kMiiGoes);
+}
+
+// The bar's buttons make way, the board's "Back" comes, the window grows; and the other way round. The
+// console moves the buttons it has under an opened note, which at rest look and lie as these do.
+void AddressBook::step_mii() {
+    const std::string back = s_.files.text(35), ok = s_.files.text(46);
+    if (mode_ == kMiiComes) {
+        const int comes = for_card_ ? kCardBackCame : kMiiBackCame;
+        if (for_card_ && t_ == kCardBarLeaves) board_.bar(3413, 3426);
+        if (t_ == comes) board_.bar(3113, 3126);
+        const int window = for_card_ ? kCardWindow : kMiiWindow;
+        if (t_ == window) miis_.open(for_card_ ? MiiSelect::kChange : MiiSelect::kNewFriend);
+        if (t_ >= std::max(window, comes)) enter(kMiiUp);
+    } else if (mode_ == kMiiGoes) {
+        const int press = mii_back_ ? kMiiPressed : 0;
+        if (press && t_ == press) board_.bar(3213, 3226);
+        if (t_ == press + kMiiButtons) {
+            if (for_card_) board_.bar(3113, 3126);    // a card has only "Back"
+            else { board_.words(back, ok); board_.bar(3313, 3326); }
+        }
+        if (t_ == press + kMiiDone) {
+            if (for_card_) { board_.words(back, ""); board_.bar(4715, 4715); enter(kCard); }
+            else { board_.bar(4313, 4313); enter(kRegCard); }
+        }
+    }
+}
+
+void AddressBook::show_face(Layout& l, const std::string& pane, const Bytes& id) {
+    const Bytes mii = mii_by_id(places_, id);
+    const Tex face = mii.empty() ? nullptr : faces_.icon(mii);
+    if (face) l.set_texture(pane, 0, face);
+    else l.set_texture(pane, 0, "th_mii_icon_a.tpl");
 }
 
 void AddressBook::right() {
@@ -308,6 +379,7 @@ bool AddressBook::step(bool input) {
             nickname_ = f.name;
             card_->set_text("T_name_00", f.name);
             card_->set_text("T_frnd_crd_00", f.address);
+            card_mii_ = f.mii;
             card_->at("N_crd_btn_00").show(f.confirmed);
             card_->at("N_crd_btn_gry").show(!f.confirmed);
             for (int b = 0; b < kButtons; b++) { button_p_[b] = Play(); over_button_[b] = false; button_[b][3]->apply(0); }
@@ -321,6 +393,11 @@ bool AddressBook::step(bool input) {
     }
     case kCard: {
         if (ask_.active()) { ask_.step(input); break; }
+        // Their face, or the empty head: another Mii can be given to them.
+        if (input && s_.pressed(kA, [&](const Pointer& p) { return card_->hit("B_mii_icon_00", p.x, p.y, s_.proj); })) {
+            pick_mii(true);
+            break;
+        }
         const bool confirmed = friends_.at(chosen_).confirmed;
         for (int b = 0; b < kButtons; b++) {
             if (b == (confirmed ? kGreyed : kSend)) continue;
@@ -445,6 +522,9 @@ bool AddressBook::step(bool input) {
         if (t_ == kNameCardBar) { board_.words(back, ""); board_.bar(4700, 4715); name_shown_ = false; }
         if (t_ == kNameDone) { nickname_ = friends_.at(chosen_).name; enter(kCard); }
         break;
+    case kMiiComes: case kMiiUp: case kMiiGoes:
+        step_mii();
+        break;
     default:
         step_add(input);
         break;
@@ -461,6 +541,8 @@ void AddressBook::draw_book() {
     fly_.apply();
     for (const Play& p : row_p_) p.apply();
     for (int r = 0; r < kRows; r++) {
+        show_face(*book_, fmt("mii_b_%02d", r), friends_.at((std::max(page_, 1) - 1) * kRows + r).mii);
+        show_face(*book_, fmt("mii_c_%02d", r), friends_.at((std::max(leaf_, 1) - 1) * kRows + r).mii);
         const Friend& f = friends_.at((std::max(leaf_, 1) - 1) * kRows + r);
         grey_[r]->apply(f.there && !f.confirmed ? 1.0f : 0.0f);
     }
@@ -497,6 +579,7 @@ void AddressBook::draw_card() {
     card_p_.apply();
     msg_p_.apply();
     for (const Play& p : button_p_) p.apply();
+    show_face(*card_, "mii_icon_00", card_mii_);
     card_->draw(s_.proj);
 }
 
@@ -525,6 +608,7 @@ void AddressBook::draw_over() {
     if (!name_shown_) return;
     name_p_.apply();
     for (const Play& p : word_p_) p.apply();
+    show_face(*name_, "mii_icon_00", new_mii_);
     name_->draw(s_.proj);
 }
 

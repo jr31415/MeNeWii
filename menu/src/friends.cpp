@@ -12,7 +12,7 @@ const char* const kConfig = "/shared2/wc24/nwc24msg.cfg";
 // The file: a header with a bit and an identifier for every place, then the places.
 constexpr u32 kHeader = 0x360, kEntry = 0x140, kSize = kHeader + FriendList::kPlaces * kEntry;
 constexpr u32 kCount = 0x0C, kMarks = 0x10, kIds = 0x40;
-constexpr u32 kName = 0x08, kAddress = 0x40;          // within a place
+constexpr u32 kName = 0x08, kMii = 0x20, kAddress = 0x40;   // within a place
 constexpr int kNameRoom = 12;                         // 16-bit letters, the last of them nought
 
 u32 word(const u8* p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
@@ -95,6 +95,7 @@ void FriendList::parse(int place) {
         }
         put_utf8(f.name, c);
     }
+    if (wide(e + kMii)) f.mii.assign(e + kMii, e + kMii + 8);
     if (f.wii) f.address = wii_number(wide(e + kAddress));
     else for (u32 i = kAddress; i < kEntry && e[i]; i++) f.address += (char)e[i];
 }
@@ -110,6 +111,15 @@ bool FriendList::rename(int place, const std::string& name, Shared& s) {
     const u32 at = kHeader + kEntry * place + kName;
     if (!s.patch_file(kFile, at, out)) return false;
     std::copy(out.begin(), out.end(), data_.begin() + at);
+    parse(place);
+    return true;
+}
+
+bool FriendList::set_mii(int place, const Bytes& id, Shared& s) {
+    if (data_.empty() || !friends_[place].there || id.size() != 8 || !s.patch_file) return false;
+    const u32 at = kHeader + kEntry * place + kMii;
+    if (!s.patch_file(kFile, at, id)) return false;
+    std::copy(id.begin(), id.end(), data_.begin() + at);
     parse(place);
     return true;
 }
@@ -146,18 +156,18 @@ FriendList::Refusal FriendList::refuses_mail(const std::string& a, Nand& nand) c
     return kNone;
 }
 
-int FriendList::add_wii(std::uint64_t number, const std::string& name, Shared& s) {
+int FriendList::add_wii(std::uint64_t number, const std::string& name, const Bytes& mii, Shared& s) {
     Bytes address(8);
     put_wide(address.data(), number);
-    return add(1, number, address, name, s);
+    return add(1, number, address, name, mii, s);
 }
 
-int FriendList::add_mail(const std::string& a, const std::string& name, Shared& s) {
-    return add(2, mail_id(a), Bytes(a.begin(), a.end()), name, s);
+int FriendList::add_mail(const std::string& a, const std::string& name, const Bytes& mii, Shared& s) {
+    return add(2, mail_id(a), Bytes(a.begin(), a.end()), name, mii, s);
 }
 
 // The place first, then the header that says it is taken, as the console's library writes them.
-int FriendList::add(u32 type, std::uint64_t id, const Bytes& address, const std::string& name, Shared& s) {
+int FriendList::add(u32 type, std::uint64_t id, const Bytes& address, const std::string& name, const Bytes& mii, Shared& s) {
     if (data_.empty() || !s.patch_file || address.size() > kAddressRoom) return -1;
     int place = 0;
     while (place < kPlaces && wide(data_.data() + kIds + 8 * place)) place++;
@@ -171,6 +181,7 @@ int FriendList::add(u32 type, std::uint64_t id, const Bytes& address, const std:
         entry[kName + 2 * i + 1] = (u8)letters[i];
     }
     std::copy(address.begin(), address.end(), entry.begin() + kAddress);
+    if (mii.size() == 8) std::copy(mii.begin(), mii.end(), entry.begin() + kMii);
     const u32 at = kHeader + kEntry * place;
     if (!s.patch_file(kFile, at, entry)) return -1;
     Bytes head(data_.begin(), data_.begin() + kHeader);
