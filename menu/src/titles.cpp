@@ -193,12 +193,45 @@ static int factory_rank(const Channel& c) {
     return i;
 }
 
+const char* const kMenuRecord = "/title/00000001/00000002/data/iplsave.bin";
+
+bool record_places(Bytes& b, const std::vector<u64>& places) {
+    if (b.size() != 0x4C0 || !View(b).tag(0, "RIPL")) return false;
+    const Bytes old = b;
+    const View was(old);
+    const size_t count = std::min<size_t>(places.size(), 48);
+    auto holds = [&](size_t i, u64 what) {             // the record's line i is for that
+        const int type = was.r8(0x10 + i * 16);
+        return what == kPlaceDisc ? type == 1 : type == 3 && was.r64(0x18 + i * 16) == what;
+    };
+    for (size_t i = 0; i < count; i++) {
+        const u64 want = places[i];
+        u8* line = &b[0x10 + i * 16];
+        if (want == kPlaceEmpty) {
+            for (size_t k = 0; k < count; k++) if (places[k] != kPlaceEmpty && holds(i, places[k])) std::fill_n(line, 16, 0);     // it has moved on
+            continue;
+        }
+        size_t from = i;
+        for (size_t k = 0; !holds(from, want) && k < 48; k++) if (holds(k, want)) from = k;
+        if (holds(from, want)) std::copy_n(&old[0x10 + from * 16], 16, line);
+        else {                                         // never placed before: as the menu writes a new one
+            std::fill_n(line, 16, 0);
+            line[0] = want == kPlaceDisc ? 1 : 3;
+            line[1] = want == kPlaceDisc ? 1 : 0;
+            line[7] = want == kPlaceDisc ? 0x0F : 0x0E;
+            if (want != kPlaceDisc) for (int k = 0; k < 8; k++) line[8 + k] = (u8)(want >> (56 - 8 * k));
+        }
+    }
+    md5(b.data(), 0x4B0, &b[0x4B0]);
+    return true;
+}
+
 std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places) {
     std::vector<int> v(places, kNoChannel);
     std::vector<bool> put(c.size(), false);
     bool disc = false;
     Bytes b;                                          // "RIPL", then 16 bytes for each place
-    if (n.read("/title/00000001/00000002/data/iplsave.bin", b) && View(b).tag(0, "RIPL")) {
+    if (n.read(kMenuRecord, b) && View(b).tag(0, "RIPL")) {
         View d(b);
         for (int i = 0; i < places && 0x20 + (size_t)i * 16 <= d.n; i++) {
             const size_t o = 0x10 + i * 16;

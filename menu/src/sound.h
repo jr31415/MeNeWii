@@ -17,6 +17,7 @@ public:
     int play(const char* name, float volume = 1);     // returns a number to refer to it by (0: there is no such sound)
     int play(std::shared_ptr<const Wave> wave, float volume = 1);
     void volume(int id, float to, int frames = 0);    // glides there; frames of the picture
+    void aim(int id, float pan, float pitch = 1);     // from -1 left to 1 right; pitch: a factor on the speed
     void stop(int id, int frames = 0);                // fades out; the sound is gone afterwards
     void hold(int id, bool on);                       // pauses and goes on
     void freeze(bool on, int frames);                 // every sound there now is fades out and waits, or comes back
@@ -28,7 +29,7 @@ public:
     std::function<void(const char*)> on_play;         // for tests: told about every sound of the menu
 private:
     struct Sound;
-    struct Order { enum Kind : u8 { kStart, kVolume, kStop, kHold, kFreeze, kClear } kind; int id; float to; int frames; Sound* sound; };
+    struct Order { enum Kind : u8 { kStart, kVolume, kStop, kHold, kFreeze, kClear, kAim } kind; int id; float to; int frames; Sound* sound; float pitch = 1; };
     // Orders travel one way and finished sounds the other, so neither side ever waits and
     // the mixing side never allocates.
     template <class T, int N> struct Pipe {

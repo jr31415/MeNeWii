@@ -97,7 +97,8 @@ struct Sequence {
 
     Sequence(View commands, u32 start, const Bank& b);
     void ticks();                                     // everything that happens before the next 3 ms; call once before each mix()
-    void mix(const MixBus& bus, float level);         // adds the next 3 ms
+    // Adds the next 3 ms. pan and pitch move the whole cue: -1 left to 1 right, and a factor on how fast it plays.
+    void mix(const MixBus& bus, float level, float pan = 0, float pitch = 1);
     bool active() const { for (const Track& t : tr) if (t.on) return true; return false; }
     bool done() const { return !active() && voices.empty(); }
     // "Hold until told otherwise" cues (e.g. dragging a channel): every track is waiting for

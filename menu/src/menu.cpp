@@ -194,6 +194,7 @@ void Menu::step() {
     if (!fade_.len) { fade_.in(20); return; }
     if (home_->active()) { home_step(); return; }
     if ((s_.down() & kHome) && !switching_ && !fade_.busy() && !s_.no_home) {
+        main->put_back();                             // a channel in hand goes back to its place
         if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
@@ -368,7 +369,7 @@ void Menu::draw() {
     else { main->draw(); main->draw_balloons(); }
     for (int i = 0; i < kPads; i++) {
         const bool board = screen_ == kBoard && !home_->active();
-        cursors_->grab[i] = board && board_->holds(i);
+        cursors_->grab[i] = (board && board_->holds(i)) || (screen_ == kGrid && !home_->active() && main->holds(i));
         Cursors::Pull& q = cursors_->pull[i];
         q.on = board && board_->pulls(i, q.x, q.y, q.dy, q.moving);
     }

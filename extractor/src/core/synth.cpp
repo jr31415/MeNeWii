@@ -364,7 +364,7 @@ void Sequence::ticks() {
     acc_ += (double)tempo * timebase * (kMixFrame * 1000 / kMixRate) / (234 * 256);
 }
 
-void Sequence::mix(const MixBus& bus, float level) {
+void Sequence::mix(const MixBus& bus, float level, float place, float pitch) {
     for (Voice& v : voices) {
         // The console notices a little late that a sample has run out (a sequence may wait for it).
         if (v.ended) { if (++v.ended > 3) v.dead = true; continue; }
@@ -381,10 +381,10 @@ void Sequence::mix(const MixBus& bus, float level) {
         v.lfo_t += 3;
         if (t.mod_type == 0) semi += lfo;
         if (t.mod_type == 1) db += lfo * 60;
-        float pan = v.pan + (t.pan.v + t.init_pan) / 63.f + (t.mod_type == 2 ? lfo : 0);
+        float pan = v.pan + (t.pan.v + t.init_pan) / 63.f + (t.mod_type == 2 ? lfo : 0) + place;
         float tv = t.vol.v / 127.f * (t.expr.v / 127.f) * (main.v / 127.f);
         v.send_a = t.send_a; v.send_b = t.send_b;
-        if (!v.mix(bus, (double)v.w->rate / kMixRate * v.tune * powf(2.f, semi / 12.f), level * v.level * tv * tv * powf(10.f, db / 200.f), pan)) v.ended = 1;
+        if (!v.mix(bus, (double)v.w->rate / kMixRate * v.tune * powf(2.f, semi / 12.f) * pitch, level * v.level * tv * tv * powf(10.f, db / 200.f), pan)) v.ended = 1;
     }
     size_t k = 0;
     for (size_t i = 0; i < voices.size(); i++) if (!voices[i].dead) { if (k != i) voices[k] = voices[i]; k++; }

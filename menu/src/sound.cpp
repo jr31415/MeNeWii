@@ -19,12 +19,13 @@ struct Sounds::Sound {
     std::shared_ptr<const Wave> wave;                 // ... or one recording
     Voice voice;
     double rate = 1;
+    float pan = 0, pitch = 1;                         // set while it plays
 
     bool mix(const MixBus& bus) {                     // false once there is nothing left to hear
         const float v = level * fade.v * duck.v;
-        if (seq) { seq->ticks(); seq->mix(bus, v); return !seq->done(); }
+        if (seq) { seq->ticks(); seq->mix(bus, v, pan, pitch); return !seq->done(); }
         voice.env.ms(3);
-        return !voice.env.silent() && voice.mix(bus, rate, v * voice.level * powf(10.f, voice.env.v / 200.f), voice.pan);
+        return !voice.env.silent() && voice.mix(bus, rate * pitch, v * voice.level * powf(10.f, voice.env.v / 200.f), voice.pan + pan);
     }
 };
 
@@ -93,6 +94,7 @@ int Sounds::play(std::shared_ptr<const Wave> w, float v) {
 }
 
 void Sounds::volume(int id, float to, int frames) { if (id) orders_.put({Order::kVolume, id, to, frames, nullptr}); }
+void Sounds::aim(int id, float pan, float pitch) { if (id) orders_.put({Order::kAim, id, pan, 0, nullptr, pitch}); }
 void Sounds::stop(int id, int frames) { if (id) orders_.put({Order::kStop, id, 0, frames, nullptr}); }
 void Sounds::hold(int id, bool on) { if (id) orders_.put({Order::kHold, id, on ? 1.f : 0.f, 0, nullptr}); }
 void Sounds::freeze(bool on, int frames) { orders_.put({Order::kFreeze, next_id_ - 1, on ? 1.f : 0.f, frames, nullptr}); }
@@ -144,6 +146,7 @@ void Sounds::obey(const Order& o) {
         if (o.kind == Order::kVolume) s.fade.set(o.to, t);
         if (o.kind == Order::kStop) { s.stopping = true; s.held = false; s.fade.set(0, std::max(t, 1)); }
         if (o.kind == Order::kHold) s.held = o.to != 0;
+        if (o.kind == Order::kAim) { s.pan = o.to; s.pitch = o.pitch; }
     }
 }
 

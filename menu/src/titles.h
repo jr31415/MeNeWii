@@ -46,6 +46,11 @@ constexpr int kNoChannel = -1, kDiscDrive = -2;
 // As the Wii Menu arranges them: the disc drive and each channel where the menu last had them;
 // channels it has not seen yet take the first free places.
 std::vector<int> arrange(Nand& n, const std::vector<Channel>& c, int places);
+// Writes into that record of the menu's what is now in each place: a channel's title ID, or one of these. A place
+// keeps what the record had for it; one that is empty also keeps the line of a title that is not shown.
+constexpr u64 kPlaceEmpty = 0, kPlaceDisc = 1;
+extern const char* const kMenuRecord;              // its path
+bool record_places(Bytes& record, const std::vector<u64>& places);                        // false: not such a file
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p);                        // unwrapped: an archive, or audio
 Bytes load_shared_file(Nand& n, const std::string& name);                                 // one the Wii Menu shares with channels; empty if not found

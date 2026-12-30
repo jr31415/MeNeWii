@@ -58,6 +58,7 @@ MainScreen::MainScreen(Shared& s, std::vector<Slot>& slots)
     for (const char* n : {"Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumNull", "AM", "PM"}) if (Pane* q = clock_.pane(n)) q->show(false);
     clock_.set_text("T_WiiMenu", s.files.text(1));
     for (Slot& t : slots_) { t.noise = (float)(std::rand() % noise_a_->frames); if (t.icon && t.kind == Slot::kChannel) t.icon->shuffle(); }
+    carry_load();
     start();
 }
 
@@ -86,6 +87,7 @@ void MainScreen::messages(int count) {
 }
 
 void MainScreen::set_up() {
+    put_back();
     noise_t_ = 0;
     loop_p_.start(arw_loop_, 10000, 10055, true);
     loop_p_.at = 10011;                               // the arrows have been moving since the screen was set up
@@ -194,6 +196,8 @@ MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
     else if (even && since_ > kClockWait + clk_change_->frames) { clk_p_.start(clk_min_); clk_p_.next(); }   // the colon blinks
     for (Slot& s : slots_) if (s.icon) s.icon->advance();
     if (turning_ && scroll_.done()) { page += turning_; turning_ = 0; scroll_.start(scroll_a_, 0, 0); arrows(); }
+    // With a channel in hand, or one just let go, the pointers do nothing else.
+    if (carry_.state != Carry::kIdle) { balloons_.drop(); carry_step(); return kNothing; }
 
     // Pointing.
     bool now[kTargets] = {};
@@ -225,6 +229,7 @@ MainScreen::Choice MainScreen::step(bool input, bool arrows_only, bool frozen) {
         return d < 0 ? kEarlier : d > 0 ? kLater : kNothing;
     }
     if (!input) return kNothing;
+    if (!turning_ && pick_up()) return kNothing;
     auto on = [&](int t) { return [this, t](const Pointer& p) { for (int k : under(p)) if (k == t) return true; return false; }; };
     if (!turning_) if (const int d = arrow_pressed()) turn(d);
     if (turning_) return kNothing;
@@ -287,8 +292,9 @@ void MainScreen::tile(int pg, int i, const Mtx& m, float alpha) {
     if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
     gfx::scissor(x0, y0, x1 - x0, y1 - y0);
     if (s.kind == Slot::kDisc) disc_.draw(p, m, alpha);
-    else if (s.kind == Slot::kEmpty || !s.icon) { noise_a_->apply(std::fmod(noise_t_ + s.noise, (float)noise_a_->frames)); noise_.draw(p, m, alpha); }
+    else if (s.kind == Slot::kEmpty || !s.icon || (carry_.state == Carry::kHeld && pg * kPerPage + i == carry_.from)) { noise_a_->apply(std::fmod(noise_t_ + s.noise, (float)noise_a_->frames)); noise_.draw(p, m, alpha); }
     else s.icon->draw(p, m, alpha);
+    carry_tile(pg * kPerPage + i, m, alpha);
     gfx::scissor_off();
 }
 
@@ -326,6 +332,7 @@ void MainScreen::draw_sheet(const Mtx& view, const Mtx& bar) {
     grid_.draw(p, view);
     for (int i = 0; i < kPerPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_.draw(p, view * tile_at(page * kPerPage + i)); }
     if (disc_alpha_ > 0) disc_.draw_beside(p, disc_at_, disc_alpha_);
+    carry_draw();                                     // under the arrows, which are drawn after the sheet
 }
 
 // The layout with the two round buttons also holds the arrows: draws the one or the other.

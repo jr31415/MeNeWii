@@ -42,6 +42,8 @@ public:
 
     int page = 0, chosen = 0;                         // chosen: slot number for kOpen
     Mtx tile_at(int slot) const;                      // where a slot is on the current page
+    bool holds(int pad) const { return carry_.state == Carry::kHeld && carry_.pad == pad; }    // a channel: its hand is closed
+    void put_back();                                  // a channel held or just let go: all as at rest, at once
     bool sd_inserted = false;
     // How many messages the board has for today: the envelope button shows the number, which pulses.
     void messages(int count);
@@ -61,11 +63,36 @@ private:
     void arrows();                                    // those the page has
     void buttons_part(bool arrows, const Mtx& view);
     void clock_digits();
+    // Moving a channel (main_carry.cpp).
+    struct Carry {
+        enum { kIdle, kHeld, kSet, kBack } state = kIdle;    // kSet and kBack: just let go, into a place or not
+        int pad = 0, from = 0, to = -1;
+        int age = 0;                                  // frames since picked up, or since let go
+        float x = 0, y = 0, pitch = 1;                // where it is held, layout units; of the noise it makes
+        int drag = 0;                                 // that noise
+        int arrow[2] = {-1, -1};                      // frames an arrow has been pointed at: left, right
+        bool let_go = false;
+        bool dim[kSlots] = {};                        // greyed: the places that were taken
+    };
+    void carry_load();
+    bool pick_up();                                   // B and A on a channel, this frame
+    void carry_step();
+    void set_down(int target);                        // into that slot; -1: nowhere
+    bool takes(int slot) const;
+    void glow(int t, bool on);
+    void move_channel(int from, int to);
+    void carry_tile(int slot, const Mtx& m, float alpha);
+    void carry_draw();
+    void carry_aim(int id, float pitch = 1) const;
 
     Shared& s_;
     std::vector<Slot>& slots_;
     Layout bar_, grid_, noise_, glow_, clock_, btn_, sd_;
     Balloons balloons_;
+    Carry carry_;
+    std::unique_ptr<Layout> shade_, mask_, flash_;
+    const Anim *shade_in_, *shade_out_, *mask_in_, *mask_out_, *flash_in_, *flash_out_;
+    Play shade_p_, mask_p_, flash_p_;
     DiscTile disc_;
     Mtx disc_at_;                                     // where the disc's tile was drawn
     float disc_alpha_ = 0;                            // 0: it was not
