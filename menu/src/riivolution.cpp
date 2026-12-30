@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 
 #include "util.h"
 
@@ -9,7 +10,7 @@ namespace mnw {
 namespace riiv {
 
 namespace {
-const char* const kFolders[] = {"/riivolution", "/apps/riivolution"};    // in the order Riivolution reads them
+const char* const kFolder = "/riivolution";           // where RiftWii looks
 constexpr std::uint64_t kMostXml = 512 * 1024;
 constexpr int kDeepest = 32;
 
@@ -139,7 +140,7 @@ bool meant_for(const Node& wiidisc, const Disc& disc) {
 }
 
 // One file's <options>: its sections, with its macros' copies made.
-std::vector<Section> sections_of(const Node& options) {
+std::vector<Section> sections_of(const Node& options, const std::string& file) {
     std::vector<Section> out;
     for (const Node& s : options.children) {
         if (s.tag != "section") continue;
@@ -162,8 +163,11 @@ std::vector<Section> sections_of(const Node& options) {
                 copy.id += copy.name;
                 copies.push_back(std::move(copy));
             }
-            if (copies.empty()) section.options.push_back(std::move(option));
-            else section.options.insert(section.options.end(), copies.begin(), copies.end());
+            if (copies.empty()) copies.push_back(std::move(option));
+            for (Option& made : copies) {
+                made.parts = {{file, section.name, made.name, made.choices.size()}};
+                section.options.push_back(std::move(made));
+            }
         }
         out.push_back(std::move(section));
     }
@@ -179,12 +183,47 @@ void merge(std::vector<Section>& into, std::vector<Section> more) {
         for (Option& o : s.options) {
             const auto option = std::find_if(section->options.begin(), section->options.end(), [&](const Option& p) { return p.id == o.id; });
             if (option == section->options.end()) section->options.push_back(std::move(o));
-            else option->choices.insert(option->choices.end(), o.choices.begin(), o.choices.end());
+            else {
+                option->choices.insert(option->choices.end(), o.choices.begin(), o.choices.end());
+                option->parts.insert(option->parts.end(), o.parts.begin(), o.parts.end());
+            }
         }
     }
 }
 
 std::string config_path(const Disc& disc) { return "/riivolution/config/" + disc.id.substr(0, 4) + ".xml"; }
+
+bool put(CardStore& card, const std::string& path, const std::string& text) {
+    if (!card.create(path)) return false;
+    const bool written = card.write(0, (const u8*)text.data(), text.size());
+    return card.close() && written;
+}
+
+// A field of RiftWii's file: tabs and ends of lines are what part them.
+std::string field(std::string s) {
+    for (char& c : s) if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    return s;
+}
+
+// RiftWii's: a line for each file that has options, on or off, and one for each option in it with the
+// name of its choice, or nothing.
+std::string rift_choices(const Mods& mods) {
+    std::map<std::string, bool> on;
+    std::string lines;
+    for (const Section& s : mods.sections)
+        for (const Option& o : s.options) {
+            size_t from = 1;                              // the number of this part's first choice
+            for (const Part& p : o.parts) {
+                const bool here = o.chosen >= (int)from && o.chosen < (int)(from + p.choices);
+                on[p.file] = on[p.file] || here;
+                lines += field(p.file) + "\t" + field(p.section) + "/" + field(p.option) + "\t" + (here ? field(o.choices[o.chosen - 1]) : "") + "\n";
+                from += p.choices;
+            }
+        }
+    std::string files;
+    for (const auto& f : on) files += field(f.first) + "\t" + (f.second ? "on" : "off") + "\n";
+    return files + lines;
+}
 
 std::string escaped(const std::string& s) {
     std::string out;
@@ -200,16 +239,15 @@ std::string escaped(const std::string& s) {
 
 Mods read(Volume& card, const Disc& disc) {
     Mods mods;
-    for (const char* folder : kFolders)
-        for (const Volume::Entry& e : card.entries(folder)) {
-            if (e.folder || e.name.empty() || e.name[0] == '.' || !ends_with(lower(e.name), ".xml")) continue;
-            Node root;
-            if (!read_xml(card, std::string(folder) + "/" + e.name, root)) { mods.unread++; continue; }
-            const Node* wiidisc = child(root, "wiidisc");
-            if (!wiidisc || (wiidisc->find("version") && number(wiidisc->value("version")) != 1) || !meant_for(*wiidisc, disc)) continue;
-            for (const Node& options : wiidisc->children)
-                if (options.tag == "options") merge(mods.sections, sections_of(options));
-        }
+    for (const Volume::Entry& e : card.entries(kFolder)) {
+        if (e.folder || e.name.empty() || e.name[0] == '.' || !ends_with(lower(e.name), ".xml")) continue;
+        Node root;
+        if (!read_xml(card, std::string(kFolder) + "/" + e.name, root)) { mods.unread++; continue; }
+        const Node* wiidisc = child(root, "wiidisc");
+        if (!wiidisc || (wiidisc->find("version") && number(wiidisc->value("version")) != 1) || !meant_for(*wiidisc, disc)) continue;
+        for (const Node& options : wiidisc->children)
+            if (options.tag == "options") merge(mods.sections, sections_of(options, e.name));
+    }
     mods.sections.erase(std::remove_if(mods.sections.begin(), mods.sections.end(), [](const Section& s) { return s.options.empty(); }), mods.sections.end());
 
     Node kept;
@@ -233,9 +271,7 @@ bool save(CardStore& card, const Disc& disc, const Mods& mods) {
     for (const Section& s : mods.sections)
         for (const Option& o : s.options) xml += "\t<option id=\"" + escaped(o.id) + "\" default=\"" + std::to_string(o.chosen) + "\"/>\n";
     xml += "</riivolution>\n";
-    if (!card.create(config_path(disc))) return false;
-    const bool written = card.write(0, (const u8*)xml.data(), xml.size());
-    return card.close() && written;
+    return put(card, config_path(disc), xml) && put(card, std::string("/riftwii/choices/") + kRiftChoices, rift_choices(mods));
 }
 
 }  // namespace riiv

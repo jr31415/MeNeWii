@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "riivolution.h"
 #include "aim.h"
 #include "card.h"
 #include "cios.h"
@@ -477,12 +478,17 @@ struct Chosen {
     std::string problem;                              // ... or why it cannot be started
 };
 
-// A program as the booter takes it.
-std::shared_ptr<Bytes> for_booter(const Bytes& dol) {
-    std::shared_ptr<Bytes> out = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size());
-    const backup::Program head{backup::kProgram, (u32)dol.size(), {}};
+// A program as the booter takes it, with the words to start it with.
+std::shared_ptr<Bytes> for_booter(const Bytes& dol, const std::vector<std::string>& words = {}) {
+    std::string args;
+    for (const std::string& w : words) { args += w; args += '\0'; }
+    if (!args.empty()) args += '\0';
+    if (args.size() > backup::kMostArgs) args.clear();
+    std::shared_ptr<Bytes> out = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size() + args.size());
+    const backup::Program head{backup::kProgram, (u32)dol.size(), (u32)args.size(), {}};
     std::memcpy(out->data(), &head, sizeof head);
     std::memcpy(out->data() + sizeof head, dol.data(), dol.size());
+    std::memcpy(out->data() + sizeof head + dol.size(), args.data(), args.size());
     return out;
 }
 
@@ -649,10 +655,12 @@ Chosen run() {
     wii_finish_look_for_lan();
     Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, ""};
     if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
-    if (chosen.leave == Leave::kRiivolution) {        // the app reads the disc and the card itself
+    if (chosen.leave == Leave::kRiivolution) {        // RiftWii starts the disc with the mods, showing no menu
         Bytes dol;
-        if (sd.ready() && app_program(sd, "/apps/riivolution", &dol)) chosen.program = for_booter(dol);
-        else chosen.problem = "Riivolution could not be read from the SD card.";
+        if (sd.ready() && app_program(sd, "/apps/riftwii", &dol))
+            chosen.program = for_booter(dol, {"sd:/apps/riftwii/boot.dol", "--launch", "game=" + chosen.disc.id, "from=disc",
+                                              std::string("choices=") + riiv::kRiftChoices, "return_to=menu"});
+        else chosen.problem = "RiftWii could not be read from the SD card.";
     }
     write_log();
     write_log = nullptr;

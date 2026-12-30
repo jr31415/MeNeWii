@@ -23,8 +23,10 @@ struct Order {
     List list;
 };
 
-// Instead of an order: a program (.dol) to be run, which follows these words.
+// Instead of an order: a program (.dol) to be run, which follows these words, and after it the words
+// it is to be started with, if any: each ended by a nought, and one more nought at the end.
 constexpr u32 kProgram = 0x4D4E5744;                  // "MNWD"
-struct Program { u32 magic, size, spare[6]; };
+constexpr u32 kMostArgs = 1024;
+struct Program { u32 magic, size, args, spare[5]; };
 
 }  // namespace backup

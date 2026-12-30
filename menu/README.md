@@ -63,9 +63,11 @@ The only times channels are written to or removed from the console are the SD ca
 
 ## Riivolution
 
-With a game disc in the drive, the Disc Channel's screen has a settings button in its corner (the cogwheel is drawn by MeNeWii: the console has no such picture). Its **Riivolution** lists the disc's mods as Riivolution's own menu does: from the XML files in `riivolution/` and `apps/riivolution/` on the SD card that are meant for this disc, a page for each section, each press moving an option to its next choice, "Disabled" among them. **Launch** writes the choices to `riivolution/config/<first four letters of the game's ID>.xml`, where Riivolution keeps them, and starts `apps/riivolution` (`boot.dol` or `boot.elf`). **There you press Launch once more:** Riivolution has no way to be told to skip its own menu.
+With a game disc in the drive, the Disc Channel's screen has a settings button in its corner (the cogwheel is drawn by MeNeWii: the console has no such picture). Its **Riivolution** lists the disc's mods as Riivolution's own menu does: from the XML files in `riivolution/` on the SD card that are meant for this disc, a page for each section, each press moving an option to its next choice, "Disabled" among them. **Launch** starts the game with those mods, with no other menu on the way.
 
-Riivolution is not included. Only the SD card's XML files are listed, not those on a USB drive or the network. It is for discs only: backups do not have the button. Tried on the computer and in Dolphin with made-up XML files and a stand-in program, **never with Riivolution itself**.
+MeNeWii does not apply the mods itself: [RiftWii](https://github.com/KakarottoCake/Riftwii) does, and has to be on the SD card in `apps/riftwii/` (it is not included). Launch writes the choices to `riftwii/choices/menewii.txt`, and to `riivolution/config/<first four letters of the game's ID>.xml` where Riivolution keeps them, then starts RiftWii told to boot the disc from that file (`--launch game=<ID> from=disc choices=menewii.txt`). RiftWii shows its progress as text while it does.
+
+Only XML files in the SD card's `riivolution/` are listed, not those on a USB drive or the network. It is for discs only: backups do not have the button. Tried on the computer and in Dolphin with made-up XML files and a stand-in program that records how it was started, **never with RiftWii itself**.
 
 ## Build
 

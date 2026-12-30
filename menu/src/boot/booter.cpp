@@ -22,6 +22,7 @@ alignas(32) u8 tmd_bytes[di::kTmdBytes];
 alignas(32) backup::Order order;                      // the menu's, if the game is a backup
 u8 disc_id[32];                                       // the disc's first bytes, kept
 alignas(32) u8 buf[0x2000];
+alignas(32) char words[backup::kMostArgs];              // a program is started with these
 
 constexpr u32 kApploader = 0x81200000, kApploaderRoom = 0x100000;
 
@@ -117,7 +118,7 @@ void set_low_memory(u32 tv) {
 
 // A program in place of a game: its parts are put where it says, under the IOS MeNeWii ran under (with
 // the same access to the hardware), and it is entered. The menu checked that the parts fit.
-[[noreturn]] void run_program(const u8* dol) {
+[[noreturn]] void run_program(const u8* dol, u32 h_size, u32 args) {
     struct Head { u32 from[18], to[18], len[18], bss, bss_len, entry; };
     Head h;
     std::memcpy(&h, dol, sizeof h);
@@ -137,6 +138,17 @@ void set_low_memory(u32 tv) {
         DCFlushRange((void*)h.to[i], h.len[i]);
         ICInvalidateRange((void*)h.to[i], h.len[i]);
     }
+    // Words for it, as the Homebrew Channel passes them: a program built to take them has a mark after
+    // its first instruction, and room behind that for where they are.
+    u32* mark = (u32*)(h.entry + 4);
+    if (args && args <= sizeof words && *mark == 0x5F617267) {
+        std::memcpy(words, dol + h_size, args);
+        DCFlushRange(words, sizeof words);
+        mark[1] = 0x5F617267;
+        mark[2] = (u32)words;
+        mark[3] = args;
+        DCFlushRange(mark, 16);
+    }
     ((void (*)())h.entry)();
     for (;;) {}
 }
@@ -150,10 +162,10 @@ int main() {
     order.magic = 0;
     if (left->magic == backup::kProgram) {
         const backup::Program* program = (const backup::Program*)left;
-        DCInvalidateRange((void*)left, sizeof *program + program->size);
+        DCInvalidateRange((void*)left, sizeof *program + program->size + backup::kMostArgs);
         left->magic = 0;                              // so that it is run once
         DCFlushRange(left, 32);
-        run_program((const u8*)(program + 1));
+        run_program((const u8*)(program + 1), program->size, program->args);
     }
     if (left->magic == backup::kMagic && left->list.num <= backup::kMostRuns) {
         std::memcpy(&order, left, sizeof order);

@@ -26,7 +26,7 @@ float smooth(float t) { t = clamp01(t); return t * t * (3 - 2 * t); }
 
 constexpr int kGearSize = 56;                         // of the settings button's picture
 constexpr float kGearX = 576, kGearY = 56;            // its middle on the screen
-const char* const kRiivolution = "/apps/riivolution";
+const char* const kRiftWii = "/apps/riftwii";              // it starts a disc with Riivolution's mods
 
 // A round button in the menu's manner with a cogwheel on it, drawn here: the console has no such picture.
 Tex gear_picture() {
@@ -372,9 +372,9 @@ ChannelScreen::Event ChannelScreen::step() {
             if (told_ || dialog_.chosen() != 0 || waiting_) settings_done();      // or the disc has changed
             else {
                 Volume* card = s_.open_volume ? s_.open_volume(0) : nullptr;
-                if (!card || !app_program(*card, kRiivolution, nullptr)) {
+                if (!card || !app_program(*card, kRiftWii, nullptr)) {
                     told_ = true;
-                    dialog_.open("Riivolution is not on the SD card.\nPut it in its apps/riivolution\nfolder.", std::string("OK"));
+                    dialog_.open("Mods are started with RiftWii.\nPut it on the SD card, in its\napps/riftwii folder.", std::string("OK"));
                 } else open_mods();
             }
         }
