@@ -1,4 +1,5 @@
 #include "mail.h"
+#include "mii.h"
 
 #include <algorithm>
 #include <cctype>
@@ -158,34 +159,6 @@ bool span(const std::string& message, u32 at, u32 size, std::string& out) {
     return true;
 }
 
-// Whether a Mii's 74 bytes could be one, by the ranges its parts have (wii-ipl, RFL_DataUtility.c); the
-// menu leaves a Mii out of a letter if not.
-bool mii_ok(const std::string& m) {
-    if (m.size() != 74) return false;
-    auto word = [&](int at) { return (u32)(u8)m[at] << 8 | (u8)m[at + 1]; };
-    const u32 head = word(0), month = head >> 10 & 15, day = head >> 5 & 31;
-    static const u8 kDays[13] = {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (month > 12 || !month != !day || (month && day > kDays[month]) || (head >> 1 & 15) >= 12) return false;
-    if ((u8)m[0x16] > 128 || (u8)m[0x17] > 128 || m.compare(0x18, 8, std::string(8, '\0')) == 0) return false;
-    struct Field { u8 at, from, width, low, high; };      // from: bits below the top of the word
-    static constexpr Field kFields[] = {
-        {0x20, 0, 3, 0, 7},  {0x20, 3, 3, 0, 5},  {0x20, 6, 4, 0, 11},                                          // face
-        {0x22, 0, 7, 0, 71}, {0x22, 7, 3, 0, 7},                                                                // hair
-        {0x24, 0, 5, 0, 23}, {0x24, 5, 5, 0, 11}, {0x26, 0, 3, 0, 7}, {0x26, 3, 4, 0, 8}, {0x26, 7, 5, 3, 18}, {0x26, 12, 4, 0, 12},  // brows
-        {0x28, 0, 6, 0, 47}, {0x28, 6, 5, 0, 7},  {0x28, 11, 5, 0, 18}, {0x2A, 0, 3, 0, 5}, {0x2A, 3, 4, 0, 7}, {0x2A, 7, 4, 0, 12},  // eyes
-        {0x2C, 0, 4, 0, 11}, {0x2C, 4, 4, 0, 8},  {0x2C, 8, 5, 0, 18},                                          // nose
-        {0x2E, 0, 5, 0, 23}, {0x2E, 5, 2, 0, 2},  {0x2E, 7, 4, 0, 8},  {0x2E, 11, 5, 0, 18},                    // mouth
-        {0x30, 0, 4, 0, 8},  {0x30, 4, 3, 0, 5},  {0x30, 7, 4, 0, 7},  {0x30, 11, 5, 0, 20},                    // glasses
-        {0x32, 0, 2, 0, 3},  {0x32, 2, 2, 0, 3},  {0x32, 4, 3, 0, 7},  {0x32, 7, 4, 0, 8}, {0x32, 11, 5, 0, 16},  // beard
-        {0x34, 1, 4, 0, 8},  {0x34, 5, 5, 0, 30}, {0x34, 10, 5, 0, 16},                                         // mole
-    };
-    for (const Field& f : kFields) {
-        const u32 v = word(f.at) >> (16 - f.from - f.width) & ((1u << f.width) - 1);
-        if (v < f.low || v > f.high) return false;
-    }
-    return true;
-}
-
 // Line ends as the menu's library leaves them in a message that came by e-mail.
 std::u16string unix_lines(const std::u16string& s) {
     std::u16string out;
@@ -314,7 +287,7 @@ bool understand(const u8* e, const std::string& message, const std::string& own,
     // A Mii sent along.
     if (!(for_all && !(flags & kFromAbove)) && header(head, "x-wiiface", v)) {
         const std::string face = decode64(v);
-        if (mii_ok(face)) d.face.assign(face.begin(), face.end());
+        if (mii_ok(View((const u8*)face.data(), face.size()))) d.face.assign(face.begin(), face.end());
     }
 
     // What is attached: at most two, and only one of them may say what kind of record it is.

@@ -1,6 +1,7 @@
 // A message opened from the Message Board: it grows out of its note, and scrolls if it is long.
 // Memos and e-mail are read on one sheet, letters from a Wii on another with the same parts.
 #pragma once
+#include "mii.h"
 #include "board_store.h"
 #include "screen.h"
 
@@ -8,7 +9,7 @@ namespace mnw {
 
 class BoardSheet {
 public:
-    explicit BoardSheet(Shared& s) : s_(s) {}
+    explicit BoardSheet(Shared& s, MiiFaces* faces = nullptr) : s_(s), faces_(faces) {}
     void load(const Arc& board, const std::string& layout, bool to_write = false);
     void open(const Letter& letter);                  // starts growing out of its place on the board
     void close();                                     // ... and goes back into it
@@ -46,6 +47,8 @@ private:
     void draw_writing();
 
     Shared& s_;
+    MiiFaces* faces_;                                 // for reading: the sender's Mii
+    Bytes face_;
     std::unique_ptr<Layout> lyt_;
     const Anim *in_ = nullptr, *out_ = nullptr, *appear_ = nullptr, *loop_ = nullptr;
     const Anim *on_[2] = {}, *off_[2] = {}, *press_[2] = {};

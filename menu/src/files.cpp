@@ -61,6 +61,30 @@ void MenuFiles::set_language(int language) {
     }
 }
 
+Bytes MenuFiles::face_parts() {
+    // The Mii faces' parts are in a content of their own, an archive holding the one file.
+    Bytes tb;
+    if (!nand_.read(std::string(kDir) + "/content/title.tmd", tb)) return {};
+    View t(tb);
+    for (u32 i = 0; i < t.r16(0x1DE); i++) {
+        std::string p = content_path(nand_, kDir, t.r16(0x1E4 + i * 36 + 4));
+        Bytes b;
+        if (p.empty() || !nand_.read(p, b, 0, 0x20) || !View(b).tag(0, "\x55\xAA\x38\x2D")) continue;
+        const u32 size = View(b).r32(4) + View(b).r32(8);
+        if (size > (1u << 20) || !nand_.read(p, b, 0, size)) continue;
+        try {
+            Archive a{View(b)};
+            for (const auto& f : a.files)
+                if (ends_with(lower(f.name), "rfl_res.dat")) {
+                    Bytes out;
+                    if (!nand_.read(p, out, f.off, f.len) || out.size() != f.len) return {};
+                    return unpack(std::move(out));
+                }
+        } catch (const Error&) {}
+    }
+    return {};
+}
+
 bool MenuFiles::has(const std::string& p) const { return table_.count(p) != 0; }
 Bytes MenuFiles::file(const std::string& p) {
     auto f = table_.find(p);

@@ -1,13 +1,14 @@
 // The notes and envelopes lying on a day of the Message Board.
 #pragma once
 #include "board_store.h"
+#include "mii.h"
 #include "screen.h"
 
 namespace mnw {
 
 class BoardNotes {
 public:
-    explicit BoardNotes(Shared& s) : s_(s) {}
+    BoardNotes(Shared& s, MiiFaces& faces) : s_(s), faces_(faces) {}
     void load(const Arc& board);
     void show(std::vector<Letter> letters);           // a day's notes, lying there
     void add(Letter letter, int wait);                // one more, pasted onto the page shown
@@ -36,6 +37,7 @@ private:
     Page page(std::vector<Letter> letters, bool paste, int wait) const;
     void draw(const Page& notes, float dx);
     Shared& s_;
+    MiiFaces& faces_;
     std::unique_ptr<Layout> lyt_[3];                  // a memo, a yellow envelope, a white one
     const Anim *def_[3] = {}, *new_[3] = {}, *paste_[3] = {};
     const Anim *in_[3] = {}, *out_[3] = {}, *take_[3] = {}, *back_[3] = {};

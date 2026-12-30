@@ -63,6 +63,7 @@ private:
     std::unique_ptr<Layout> bar_, btn_, back_, cal_, place_, mail_;
     std::unique_ptr<Balloons> balloons_;
     BoardStore store_;
+    MiiFaces faces_;
     BoardNotes notes_;
     BoardSheet memo_, letter_, write_, post_;
     BoardSheet* writer_ = &write_;                    // the one being written on

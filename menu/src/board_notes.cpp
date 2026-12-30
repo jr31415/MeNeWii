@@ -31,8 +31,8 @@ void BoardNotes::load(const Arc& board) {
         out_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_FocusOut");
         take_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_SelectLetter");
         back_[k] = lyt_[k]->anim(std::string(kAnim[k]) + "_ExitLetter");
-        // No Mii of the sender and nothing attached is shown.
-        for (const char* n : {"Nigaoe", "N_Pic"}) if (Pane* q = lyt_[k]->pane(n)) q->gone = true;
+        // Nothing attached is shown.
+        for (const char* n : {"N_Pic"}) if (Pane* q = lyt_[k]->pane(n)) q->gone = true;
     }
 }
 
@@ -143,6 +143,12 @@ void BoardNotes::draw(const Page& notes, float dx) {
         n.play.apply();                               // its last frame holds: lifted, put down, taken
         if (new_[k]) new_[k]->apply((float)n.blink);
         lyt_[k]->set_text("T_Letter", n.label);
+        if (Pane* q = lyt_[k]->pane("Nigaoe")) {      // the sender's Mii
+            const Tex face = faces_.icon(n.letter.face);
+            q->gone = !face;
+            q->vis = 1;                               // whatever the animations say
+            if (face) lyt_[k]->set_texture("Nigaoe", 0, face);
+        }
         lyt_[k]->draw(s_.proj, Mtx::translate(n.letter.x + dx, n.letter.y));
     }
 }

@@ -96,6 +96,8 @@ bool BoardStore::read(const std::string& path, Letter& out) {
         const u32 title = m.r32(0x11C), body = m.r32(0x120);
         if (title && title < m.n) out.title = utf16be(m, title, m.n - title);       // 0: there is none
         if (body && body < m.n) out.body = utf16be(m, body, m.n - body);
+        const u32 face = m.r32(0x124);
+        if (face && face < m.n && m.n - face >= 74) out.face.assign(m.p + face, m.p + face + 74);
         // A position that is no number, or far off the board, would be drawn nowhere.
         if (!(out.x > -1000 && out.x < 1000)) out.x = 0;
         if (!(out.y > -1000 && out.y < 1000)) out.y = 0;

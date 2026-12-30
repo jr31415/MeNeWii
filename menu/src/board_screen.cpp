@@ -82,7 +82,7 @@ long month_start(int month) { return day_number(month / 12, month % 12 + 1, 1); 
 }  // namespace
 
 BoardScreen::BoardScreen(Shared& s)
-    : s_(s), notes_(s), memo_(s), letter_(s), write_(s), post_(s), keys_(s),
+    : s_(s), faces_(s), notes_(s, faces_), memo_(s, &faces_), letter_(s, &faces_), write_(s), post_(s), keys_(s),
       book_(s, keys_, ask_,
             {[this](float from, float to) { change_p_.start(change_, from, to); },
              [this](bool shown) { arrows(shown); },
@@ -524,6 +524,7 @@ bool BoardScreen::step(bool input) {
     for (Play& p : grow_p_) p.next();
     for (Play& p : place_p_) p.next();
     balloons_->step();
+    faces_.step();
     notes_.step();
     read_->step(input && mode_ == kNote);
     write_.step(input && mode_ == kWrite && writer_ == &write_ && !ask_.active());

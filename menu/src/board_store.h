@@ -18,6 +18,7 @@ struct Letter {
     u32 from = 0;                                     // 0 this console or nobody, 1 a Wii, 2 an e-mail address
     u64 number = 0;                                   // ... the Wii's
     bool no_reply = false;
+    Bytes face;                                       // a Mii that came with it, 74 bytes, or none
 };
 
 // A message from someone else, as it goes on the board.

@@ -105,6 +105,7 @@ void BoardSheet::open(const Letter& letter) {
     lyt_->set_text("T_Header", letter.title);
     x_ = letter.x; y_ = letter.y;
     writing_ = false;
+    face_ = letter.face;
     reset();
     fly_.once(in_);
 }
@@ -344,6 +345,12 @@ void BoardSheet::draw() {
     root.srt[Pane::Y] = y_ * away + at_;
     draw_paper();
     lyt_->draw_only("T_Letter", p);
+    if (Pane* q = lyt_->pane("Nigaoe")) {
+        const Tex face = faces_ ? faces_->icon(face_) : nullptr;
+        q->gone = !face;
+        q->vis = 1;
+        if (face) { lyt_->set_texture("Nigaoe", 0, face); lyt_->draw_only("Nigaoe", p); }
+    }
     if (closing_) return;
     appear_p_.apply();
     loop_p_.apply();
