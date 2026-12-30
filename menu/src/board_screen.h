@@ -60,6 +60,7 @@ private:
     void set_dates();
     void set_months();
     void sheet(int which, const Mtx& m, float alpha); // the calendar's places, on one of its three sheets
+    Projection flat() const;                           // for drawing a day on the sheet
     Btn* button(int target);
     bool monday_first() const { return s_.set.region == 2; }
     int first_column(long first_day) const;           // where the month's first day falls in the week

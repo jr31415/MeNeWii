@@ -291,7 +291,8 @@ void BoardScreen::set_months() {
     for (int d = 0; d < 3; d++) {
         const int m = month_ + d - 1, year = m / 12;
         const std::string name = s_.files.text(118 + m % 12);
-        cal_->set_text(kPanes[d], s_.set.region == 0 ? fmt("%d年%s", year, name.c_str()) : s_.set.region == 4 ? fmt("%d년 %s", year, name.c_str()) : fmt("%s %d", name.c_str(), year));
+        // On a Japanese or Korean console the month's name begins with the word for the year.
+        cal_->set_text(kPanes[d], s_.set.region == 0 || s_.set.region == 4 ? fmt("%d%s", year, name.c_str()) : fmt("%s %d", name.c_str(), year));
     }
 }
 
@@ -331,7 +332,7 @@ bool BoardScreen::under(int t, const Pointer& p) {
         const int at = i - first_column(first);
         if (at < 0 || at >= (int)(month_start(month_ + 1) - first)) return false;      // another month's day
         if (under(kArwL, p) || under(kArwR, p) || under(kCalBack, p)) return false;    // those lie over the sheet
-        return place_->hit("B_Cal", p.x, p.y, s_.proj, sheet_at_ * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)));
+        return place_->hit("B_Cal", p.x, p.y, flat(), sheet_at_ * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)));
     }
     }
     return pane && btn_->hit(pane, p.x, p.y, s_.proj);
@@ -1008,6 +1009,14 @@ bool BoardScreen::step(bool input) {
     return false;
 }
 
+// The days' own layout goes where the calendar's sheet is, which on a 16:9 TV has already been
+// narrowed: they must not be narrowed again.
+Projection BoardScreen::flat() const {
+    Projection p = s_.proj;
+    p.wide = false;
+    return p;
+}
+
 void BoardScreen::sheet(int which, const Mtx& m, float alpha) {
     const int month = month_ + which - 1;
     const long first = month_start(month), today = day_number(s_.clock.year, s_.clock.month, s_.clock.day);
@@ -1030,7 +1039,7 @@ void BoardScreen::sheet(int which, const Mtx& m, float alpha) {
         if (which == 1 && place_p_[i].a) place_p_[i].apply(); else swell_->apply(0);
         if (flash_) { if (which == 1 && pressed_place_ == i) flash_p_.apply(); else flash_->apply(50); }
         place_->set_text("T_Cal", fmt("%d", d.day));
-        place_->draw(s_.proj, m * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)), alpha);
+        place_->draw(flat(), m * Mtx::translate(70.0f * (i % 7), -48.0f * (i / 7)), alpha);
         if (k == places) break;
     }
 }
