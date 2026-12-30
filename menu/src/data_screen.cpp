@@ -11,7 +11,7 @@ namespace {
 // The menu's messages.
 constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 189, kMsgBlank = 242,
               kMsgNoCard = 289, kMsgWii = 317, kMsgSdCard = 318,
-              kMsgEraseAsk = 247, kMsgErased = 248, kMsgErasing = 251, kMsgEraseFailed = 229, kMsgYes = 321, kMsgNo = 322,
+              kMsgEraseAsk = 247, kMsgErased = 248, kMsgErasing = 251, kMsgErasingCard = 314, kMsgEraseFailed = 229, kMsgYes = 321, kMsgNo = 322,
               kMsgCopyAsk = 261, kMsgCopying = 262, kMsgCopied = 263, kMsgCopyFailed = 227,
               kMsgMoveAsk = 267, kMsgMoving = 268, kMsgMoved = 269, kMsgMoveFailed = 215,
               kMsgCantCopy = 284, kMsgCantMove = 205, kMsgPartOnly = 311, kMsgCardBad = 56, kMsgCardFailed = 151,
@@ -192,6 +192,11 @@ void DataScreen::read() {
             } else if (!card) {
                 for (u64 id : list_saves(s->nand)) job->saves.push_back(load_save(s->nand, id));
                 job->free = free_blocks(s->nand);
+            } else if (!channels) {                   // the channels on a card are not listed yet
+                if (Nand* sd = s->open_card ? s->open_card() : nullptr) {
+                    job->saves = list_card_saves(*s, *sd);
+                    job->free = card_free_blocks(*s);
+                }
             }
         } catch (const Error&) {}
         job->done = true;
@@ -212,7 +217,7 @@ void DataScreen::press(Act act) {
     act_ = act;
     check_.reset();
     state_ = kPress;
-    if (act == kActErase) return;
+    if (act == kActErase && tab_ == kWiiTab) return;
     // What stands in the way is looked into while the button flashes.
     const Save& v = saves_[boxes_[open_].save];
     std::shared_ptr<Work> check = std::make_shared<Work>();
@@ -220,9 +225,12 @@ void DataScreen::press(Act act) {
     Shared* s = &s_;
     const u64 id = v.id;
     const bool moving = act == kActMove, no_move = v.no_move, no_copy = v.no_copy, present = s_.card;
-    s_.background([s, check, id, moving, no_move, no_copy, present] {
+    const bool erasing = act == kActErase;            // of a save on the card
+    s_.background([s, check, id, moving, no_move, no_copy, present, erasing] {
         try {
-            if (no_copy) check->note = moving ? kMsgCantMove : kMsgCantCopy;
+            if (erasing) {
+                if (!present || !s->card_store || !s->open_card || !s->open_card()) check->note = kMsgCardFailed;
+            } else if (no_copy) check->note = moving ? kMsgCantMove : kMsgCantCopy;
             else if (moving && no_move) check->note = kMsgPartOnly;
             else if (!present) check->note = kMsgNoCard;
             else if (Nand* card = s->open_card ? s->open_card() : nullptr) {
@@ -245,15 +253,17 @@ void DataScreen::start_work() {
     Shared* s = &s_;
     const bool channel = kind_ == kChannels;
     const Act act = act_;
+    const bool from_card = tab_ == kSdTab;
     s_.no_home = true;
     s_.play("WIPL_SE_COPYING");
     if (Pane* q = win_.pane("N_Wait")) q->show(true);
     if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
-    say(act == kActMove ? kMsgMoving : act == kActCopy ? kMsgCopying : kMsgErasing);
+    say(act == kActMove ? kMsgMoving : act == kActCopy ? kMsgCopying : from_card ? kMsgErasingCard : kMsgErasing);
     if (channel) s_.channels_changed = true;
-    s_.background([s, work, id, channel, act] {
+    s_.background([s, work, id, channel, act, from_card] {
         try {
-            if (act == kActErase) work->ok = channel ? erase_channel(*s, id) : erase_save(*s, id);
+            if (from_card) work->ok = s->card_store->remove(card_save_path(id));     // only erasing, so far
+            else if (act == kActErase) work->ok = channel ? erase_channel(*s, id) : erase_save(*s, id);
             else {
                 // A move is a copy, and then, only if all of it is on the card, an erase.
                 work->ok = copy_save_to_card(*s, id) == CardCopy::kOk;
@@ -540,8 +550,8 @@ void DataScreen::step_window(bool input) {
         if (input && s_.pressed(kA, under)) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
-            // A channel cannot be moved or copied yet.
-            if (k == kActErase || kind_ == kSaveData) { press((Act)k); break; }
+            // A channel cannot be moved or copied yet, nor a save from the card.
+            if (k == kActErase || (kind_ == kSaveData && tab_ == kWiiTab)) { press((Act)k); break; }
         }
     }
 }
@@ -637,6 +647,16 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
         break;
     }
 
+    // The card taken out from under its saves.
+    if (state_ == kNormal && tab_ == kSdTab && !s_.card) {
+        balloons_.drop();
+        base_.at("N_Capa_00").show(false);
+        page_ = 0;
+        boxes_out();
+        for (Box& b : boxes_) b.picture.reset();
+        read();
+        state_ = kTab;
+    }
     if (state_ == kMessage && tab_ == kSdTab && s_.card && finished(text_p_)) {
         run(text_p_, text_out_);
         message_ = false;
@@ -744,7 +764,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     }
     arrows();
     // "Blocks Open" shows with the memory's own page.
-    const bool count = tab_ == kWiiTab && free_ >= 0 && state_ != kComing && state_ != kIn && state_ != kBoxesIn && state_ != kTab && state_ != kMessage && state_ != kMessageGoing && state_ != kLeaving;
+    const bool count = (tab_ == kWiiTab || s_.card) && free_ >= 0 && state_ != kComing && state_ != kIn && state_ != kBoxesIn && state_ != kTab && state_ != kMessage && state_ != kMessageGoing && state_ != kLeaving;
     if (count) {
         std::string label = s_.files.text(kMsgBlocksOpen);
         while (!label.empty() && label.back() == ' ') label.pop_back();

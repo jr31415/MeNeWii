@@ -38,7 +38,7 @@ struct CardStore {
     virtual bool create(const std::string& path) = 0;
     virtual bool write(u32 at, const u8* data, size_t len) = 0;
     virtual bool close() = 0;
-    virtual void remove(const std::string& path) = 0;
+    virtual bool remove(const std::string& path) = 0;
 };
 
 

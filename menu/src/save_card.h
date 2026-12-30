@@ -2,11 +2,17 @@
 // its checksum, encrypted with the card key; then each file of the save, encrypted likewise; then
 // the console's signature over those, with the certificates to check it by.
 #pragma once
+#include "saves.h"
 #include "screen.h"
 
 namespace mnw {
 
 std::string card_save_path(u64 id);
+// The saves on the card, in the order of its folders, as Data Management shows them: one whose file
+// is damaged is there too, marked broken.
+std::vector<Save> list_card_saves(Shared& s, Nand& card);
+// "Blocks Open" for the card. -1: unknown.
+int card_free_blocks(Shared& s);
 // The card holds a save of this title already (a file too short to be one does not count).
 bool save_on_card(Nand& card, u64 id);
 

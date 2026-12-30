@@ -88,9 +88,16 @@ bool WiiCard::close() {
     return ok;
 }
 
-void WiiCard::remove(const std::string& path) {
+bool WiiCard::remove(const std::string& path) {
     close();
-    if (mounted_) std::remove((std::string(kName) + ":" + path).c_str());
+    return mounted_ && !std::remove((std::string(kName) + ":" + path).c_str());
+}
+
+bool WiiCard::size(const std::string& path, u32& bytes) {
+    struct stat st;
+    if (!mounted_ || stat((std::string(kName) + ":" + path).c_str(), &st) || !S_ISREG(st.st_mode)) return false;
+    bytes = (u32)st.st_size;
+    return true;
 }
 
 namespace {

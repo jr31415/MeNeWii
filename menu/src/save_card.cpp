@@ -1,6 +1,7 @@
 #include "save_card.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "card_values.h"
 #include "titles.h"
@@ -12,6 +13,7 @@ namespace {
 constexpr u32 kHead = 0xF0C0, kInfo = 0x80, kEntry = 0x80, kSeal = 0x40 + 0x180 + 0x180, kCert = 0x180;
 constexpr u32 kBannerLeast = 0x60A0, kBannerMost = 0xF0A0;
 constexpr u32 kNameMost = 0x44, kChunk = 64 * 1024, kPerm = 0x3F;
+constexpr u32 kBlock = 128 * 1024;                    // as blocks are shown
 constexpr int kDeepest = 8;
 
 std::string title_dir(u64 id) { return fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id); }
@@ -62,6 +64,50 @@ std::string card_save_path(u64 id) {
     if (data_only_title(id)) return fmt("/private/wii/title/%08x/data.bin", (unsigned)low);
     return fmt("/private/wii/title/%c%c%c%c/data.bin", low >> 24, (low >> 16) & 255, (low >> 8) & 255, low & 255);
 }
+
+std::vector<Save> list_card_saves(Shared& s, Nand& card) {
+    std::vector<Save> out;
+    const CardValues* values = card_values(s.nand);
+    for (const std::string& name : card.list("/private/wii/title")) {
+        // A folder is named by the four letters of the title's code, or for a title that is only its
+        // data, by the code's eight digits.
+        u32 code = 0;
+        if (name.size() == 4) {
+            for (char c : name) code = code << 8 | (u8)c;
+        } else if (name.size() == 8) {
+            char* end = nullptr;
+            code = (u32)std::strtoul(name.c_str(), &end, 16);
+            if (*end || !data_only_title(code) || !(code & 0xFF000000) || !(code & 0xFF0000) || !(code & 0xFF00) || !(code & 0xFF)) continue;
+        } else continue;
+        const std::string path = "/private/wii/title/" + name + "/data.bin";
+        u32 size = 0;
+        if (!card.size(path, size) || size <= kHead) continue;
+
+        Save v;
+        v.id = 0x0001000000000000ull | code;
+        v.blocks = (size + kBlock - 1) / kBlock;
+        v.broken = true;
+        // The header: whole, by its checksum, and of the title the folder says.
+        Bytes head;
+        if (values && s.card_decrypt && card.read(path, head, 0, kHead) && head.size() == kHead && s.card_decrypt(values->start, head)) {
+            u8 kept[16], sum[16];
+            std::memcpy(kept, &head[0x0E], 16);
+            std::memcpy(&head[0x0E], values->blank, 16);
+            md5(head.data(), head.size(), sum);
+            const View h(head);
+            const u32 banner = h.r32(8);
+            if (!std::memcmp(kept, sum, 16) && (u32)h.r64(0) == code && banner <= kHead - 0x20 && parse_save_banner(h.sub(0x20, banner), v)) {
+                v.id = h.r64(0);
+                v.broken = false;
+                if (v.flags & 1) v.no_copy = v.no_move = true;
+            }
+        }
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+int card_free_blocks(Shared& s) { return s.card_store ? (int)std::min<std::uint64_t>(s.card_store->room() / kBlock, 999999) : -1; }
 
 bool save_on_card(Nand& card, u64 id) {
     Bytes past;

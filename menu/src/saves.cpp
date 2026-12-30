@@ -13,7 +13,9 @@ constexpr u32 kBlock = 128 * 1024;
 
 std::string title_dir(u64 id) { return fmt("/title/%08x/%08x", (unsigned)(id >> 32), (unsigned)id); }
 
-bool parse(View d, Save& s) {
+}  // namespace
+
+bool parse_save_banner(View d, Save& s) {
     if (d.n < kHeader + kBanner + kIcon || std::memcmp(d.p, "WIBN", 4)) return false;
     s.flags = d.r32(4);
     s.speed = d.r16(8);
@@ -24,8 +26,6 @@ bool parse(View d, Save& s) {
     s.icons.assign(d.p + kHeader + kBanner, d.p + kHeader + kBanner + icons * kIcon);
     return true;
 }
-
-}  // namespace
 
 std::vector<u64> list_saves(Nand& n) {
     std::vector<u64> out;
@@ -45,9 +45,9 @@ Save load_save(Nand& n, u64 id) {
     bool ok = false;
     if (data_only_title(id)) {                              // its banner is the title's first content, past a small header
         const std::string path = content_path(n, dir, 0);
-        ok = !path.empty() && n.read(path, file, 0x40) && parse(View(file), s);
+        ok = !path.empty() && n.read(path, file, 0x40) && parse_save_banner(View(file), s);
     } else {
-        ok = n.read(dir + "/data/banner.bin", file) && parse(View(file), s);
+        ok = n.read(dir + "/data/banner.bin", file) && parse_save_banner(View(file), s);
     }
     s.broken = !ok;
 

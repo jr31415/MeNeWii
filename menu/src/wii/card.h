@@ -20,7 +20,8 @@ public:
     bool create(const std::string& path) override;
     bool write(u32 at, const u8* data, size_t len) override;
     bool close() override;
-    void remove(const std::string& path) override;
+    bool remove(const std::string& path) override;
+    bool size(const std::string& path, u32& bytes) override;
     mutex_t lock = LWP_MUTEX_NULL;                    // held while the slot's driver is restarted
 
 private:

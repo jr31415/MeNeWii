@@ -20,6 +20,8 @@ struct Save {
 // The titles that have save data, by type of title and then as the memory lists them.
 std::vector<u64> list_saves(Nand& n);
 Save load_save(Nand& n, u64 id);
+// A banner file's titles, flags and pictures into s. False: it is not one.
+bool parse_save_banner(View file, Save& s);
 // "Blocks Open": what is left of the part of memory meant for games and channels. -1: unknown.
 int free_blocks(Nand& n);
 
