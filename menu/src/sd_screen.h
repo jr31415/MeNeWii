@@ -4,13 +4,14 @@
 #include <atomic>
 
 #include "dialog.h"
+#include "sd_view.h"
 
 namespace mnw {
 
 class SdScreen {
 public:
-    explicit SdScreen(Shared& s);
-    void forget() { grid_.reset(); dialog_.forget(); }    // the language has changed: loaded anew
+    SdScreen(Shared& s, int& music);                  // music: the menu's
+    void forget() { grid_.reset(); view_.forget(); dialog_.forget(); }    // the language has changed: loaded anew
     bool open();                                      // false: the console's files lack something
     bool step(bool input);                            // one frame; true once "Wii Menu" was chosen
     void draw();                                      // all but the pointers
@@ -39,6 +40,10 @@ private:
     void forget_card();
     int tile_under(const Pointer& p);
     void point_tile(int i);
+    void show_arrows(bool left, bool right);          // slides the ones that change in or out
+    void step_view(bool input);                       // with a channel open
+    void open_view(int i);
+    int neighbour(int place, int dir) const;          // the next channel on the card, round and round
     bool welcome_due();
     void welcome_done();
 
@@ -46,6 +51,9 @@ private:
     std::unique_ptr<Layout> grid_, empty_, glow_, count_, bar_, box_, help_icon_, wait_icon_;
     Balloons balloons_;
     Dialog dialog_;
+    SdView view_;
+    int& music_;
+    int view_place_ = 0;
     const Anim *scroll_ = nullptr, *noise_ = nullptr, *glow_on_ = nullptr, *glow_off_ = nullptr, *wait_loop_ = nullptr, *spin_ = nullptr;
     const Anim *box_in_ = nullptr, *box_out_ = nullptr, *load_in_ = nullptr, *load_out_ = nullptr, *arw_loop_ = nullptr;
     const Anim *end_in_[2] = {}, *end_out_[2] = {}, *over_anim_[kTargets] = {}, *off_anim_[kTargets] = {}, *press_[kTargets] = {};

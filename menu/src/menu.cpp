@@ -61,7 +61,7 @@ void Menu::load() {
     channel.reset(new ChannelScreen(s_, *main, music_));
     options_.reset(new OptionsScreen(s_));
     settings_.reset(new SettingsScreen(s_, music_));
-    sd_.reset(new SdScreen(s_));
+    sd_.reset(new SdScreen(s_, music_));
     board_.reset(new BoardScreen(s_));
     try { file_play(s_); } catch (const Error&) {}    // what was played last goes on the board
     loaded_ = true;

@@ -16,7 +16,7 @@ constexpr int kMsgNext = 163, kMsgClose = 164, kMsgBack = 165, kWiiMenuName = 16
 constexpr int kWithWait = 159, kWithHelp = 202;       // the pages with a picture in them
 }  // namespace
 
-SdScreen::SdScreen(Shared& s) : s_(s), balloons_(s), dialog_(s) {}
+SdScreen::SdScreen(Shared& s, int& music) : s_(s), balloons_(s), dialog_(s), view_(s, music), music_(music) {}
 
 void SdScreen::load() {
     if (grid_) return;
@@ -88,6 +88,8 @@ void SdScreen::load() {
 
 bool SdScreen::open() {
     try { load(); } catch (const std::exception&) { grid_.reset(); return false; }
+    try { view_.load(); } catch (const std::exception&) { view_.forget(); }    // then channels do not open
+    view_.drop();
     if (!scroll_ || !noise_ || !box_in_ || !load_in_ || !load_out_) { grid_.reset(); return false; }
     page_ = turning_ = 0;
     noise_t_ = 0;
@@ -261,9 +263,7 @@ bool SdScreen::step(bool input) {
         page_ += turning_;
         turning_ = 0;
         scroll_p_.start(scroll_, 0, 0);
-        const bool shown[2] = {page_ > 0, page_ < kSdPages - 1};
-        bool* const was[2] = {&left_shown_, &right_shown_};
-        for (int i = 0; i < 2; i++) if (shown[i] != *was[i]) { *was[i] = shown[i]; end_p_[i].once(shown[i] ? end_in_[i] : end_out_[i]); }
+        show_arrows(page_ > 0, page_ < kSdPages - 1);
     }
     if (leaving_) return false;
 
@@ -281,6 +281,11 @@ bool SdScreen::step(bool input) {
         return false;
     }
     take_job();
+    if (view_.active() && !s_.card) {                 // taken out with a channel open: back at once
+        view_.drop();
+        show_arrows(page_ > 0, page_ < kSdPages - 1);
+        if (Sounds* a = s_.sounds) music_ = a->play("WIPL_BGM_MENU");
+    }
     if (settle_) settle_--; else look();
     if (box_state_ != kLoading && !places_.empty()) {
         start_job(false);
@@ -292,6 +297,7 @@ bool SdScreen::step(bool input) {
             }
     }
     for (const std::shared_ptr<Picture>& i : icons_) if (i) i->advance();
+    if (view_.active()) { step_view(input); return false; }
 
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p) && (!turning_ || t >= kHelp)) now[t] = true;
@@ -325,8 +331,65 @@ bool SdScreen::step(bool input) {
         press_p_[kWiiMenu].once(press_[kWiiMenu]);
         leaving_ = true;
         return true;
-    }
+    } else if (!turning_ && over_tile_ >= 0 && s_.pressed(kA, [&](const Pointer& p) { return tile_under(p) == over_tile_; })) open_view(over_tile_);
     return false;
+}
+
+void SdScreen::show_arrows(bool left, bool right) {
+    const bool shown[2] = {left, right};
+    bool* const was[2] = {&left_shown_, &right_shown_};
+    for (int i = 0; i < 2; i++) if (shown[i] != *was[i]) { *was[i] = shown[i]; end_p_[i].once(shown[i] ? end_in_[i] : end_out_[i]); }
+}
+
+int SdScreen::neighbour(int place, int dir) const {
+    for (int k = 1; k < kSdPlaces; k++) {
+        const int at = (place + kSdPlaces + dir * k) % kSdPlaces;
+        if (places_[at]) return at;
+    }
+    return place;
+}
+
+void SdScreen::open_view(int i) {
+    const int place = page_ * kPerSdPage + i;
+    if (!grid_ || icons_.empty() || !icons_[place]) return;
+    try { view_.load(); } catch (const std::exception&) { view_.forget(); return; }
+    view_place_ = place;
+    view_.open(mats_[i]);
+    view_.show(icons_[place], places_[place]->name);
+    balloons_.clear();
+    over_tile_ = -1;
+    for (Play& p : glow_p_) p = Play();
+    for (int t = 0; t < kTargets; t++) { over_[t] = false; point_p_[t] = Play(); }
+    show_arrows(false, false);
+}
+
+void SdScreen::step_view(bool input) {
+    const bool was = view_.shown();
+    const bool back = view_.step(input);
+    if (back) { show_arrows(page_ > 0, page_ < kSdPages - 1); return; }
+    const bool several = neighbour(view_place_, 1) != view_place_;
+    if (!was && view_.shown()) show_arrows(several, several);
+    if (was && !view_.shown()) show_arrows(false, false);        // on the way out
+    // The next channel's icon may still be coming off the card.
+    if (view_.wants_channel()) {
+        const int page = view_place_ / kPerSdPage;
+        if (icons_[view_place_] || (asked_[page] && !job_)) view_.show(icons_[view_place_], places_[view_place_]->name);
+    }
+    bool now[kTargets] = {};
+    if (input && view_.shown()) for (const Pointer& p : s_.ptr) if (p.on) for (int t : {(int)kArwL, (int)kArwR}) if (under(t, p)) now[t] = true;
+    for (int t : {(int)kArwL, (int)kArwR}) if (now[t] != over_[t]) focus(t, now[t]);
+    if (!input || !view_.shown() || view_.changing() || !several) return;
+    auto pressed = [&](int t) { return s_.pressed(kA, [&](const Pointer& p) { return under(t, p); }); };
+    const int d = pressed(kArwL) ? -1 : pressed(kArwR) ? 1 : (s_.down() & kPrev) ? -1 : (s_.down() & kNext) ? 1 : 0;
+    if (!d) return;
+    if (over_[d > 0]) press_p_[d > 0].once(press_[d > 0]);
+    s_.play("WSD_SELECT");
+    view_.change();
+    view_place_ = neighbour(view_place_, d);
+    if (view_place_ / kPerSdPage != page_) {          // the menu behind goes to its page, out of sight
+        page_ = view_place_ / kPerSdPage;
+        scroll_p_.start(scroll_, 0, 0);
+    }
 }
 
 int SdScreen::tile_under(const Pointer& p) {
@@ -353,7 +416,7 @@ void SdScreen::point_tile(int i) {
 // --- picture ----------------------------------------------------------------------------
 void SdScreen::tile(int page, int i, const Mtx& m, float alpha) {
     if (page < 0 || page >= kSdPages) return;
-    if (page == page_) mats_[i] = m;
+    if (page == page_ && !view_.active()) mats_[i] = m;
     const Projection& p = s_.proj;
     const float hw = kTileW / 2 * m.m[0][0] * p.kx, hh = kTileH / 2 * m.m[1][1] * p.ky, cx = p.cx + m.m[0][3] * p.kx, cy = p.cy - m.m[1][3] * p.ky;
     auto edge = [](float v) { return (int)std::ceil(v - 7.0f / 12); };
@@ -382,6 +445,15 @@ void SdScreen::draw() {
     for (const Play& q : end_p_) q.apply();
     for (const Play& q : point_p_) q.apply();
     for (const Play& q : press_p_) q.apply();
+    if (view_.active()) {
+        view_.draw([&](const Mtx& view, const Mtx& bar) {
+            bar_->draw_only("background", p, bar);
+            grid_->draw(p, view);
+            for (const char* n : {"N_BtnL", "N_BtnR", "N_T"}) bar_->draw_only(n, p, bar);
+        });
+        for (const char* n : {"N_ArwL", "N_ArwR"}) bar_->draw_only(n, p);       // no camera moves the arrows
+        return;
+    }
     bar_->draw_only("background", p);
     grid_->draw(p);
     for (int i = 0; i < kPerSdPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_->draw(p, mats_[i]); }
