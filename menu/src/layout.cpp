@@ -578,7 +578,8 @@ Picture::Picture(Arc arc, const std::string& name, int language, const FontSourc
     }
     if (!start_ || !loop_) { if (start_) clips.push_back({start_, 0, start_->frames}); if (loop_) clips.push_back({loop_, 0, loop_->frames}); start_ = loop_ = nullptr; }
 
-    // Text and pictures in other languages are switched off by group.
+    // Text and pictures in other languages are switched off by group. As the Wii Menu does it, so is
+    // every other group but the ones the channel's program drives ("Rso0"...), whatever it is called.
     const char* mine = language >= 0 && language < 10 ? kLangGroup[language] : "ENG";
     if (!layout.group(mine)) mine = "ENG";
     if (!layout.group(mine)) for (const char* g : kLangGroup) if (layout.group(g)) { mine = g; break; }
@@ -586,6 +587,12 @@ Picture::Picture(Arc arc, const std::string& name, int language, const FontSourc
     if (const auto* g = layout.group(mine)) keep.insert(g->begin(), g->end());
     for (const char* l : kLangGroup) if (const auto* g = layout.group(l)) for (Pane& q : layout.panes)
         if (!keep.count(q.name) && std::find(g->begin(), g->end(), q.name) != g->end()) q.gone = true;
+    for (const auto& g : layout.groups()) {
+        const bool parts = g.first.size() == 4 && !g.first.compare(0, 3, "Rso");
+        if (parts || g.first == "RootGroup" || std::find(std::begin(kLangGroup), std::end(kLangGroup), g.first) != std::end(kLangGroup)) continue;
+        for (Pane& q : layout.panes) if (!keep.count(q.name) && std::find(g.second.begin(), g.second.end(), q.name) != g.second.end()) q.show(false);
+    }
+    for (Pane& q : layout.panes) if (keep.count(q.name)) q.show(true);
 }
 
 void Picture::run_first_part() {

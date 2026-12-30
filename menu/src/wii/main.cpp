@@ -99,6 +99,25 @@ void self_test(Nand& nand) {
     if (fd >= 0) ISFS_Close(fd);
 }
 
+// Each channel's picture file, put on the card once, so a picture that comes out wrong on a console can
+// be looked at. It is the owner's own, and is never read back.
+void keep_banners(Nand& nand, WiiCard& sd, int language) {
+    if (!__io_wiisd.isInserted() || !sd.mount()) return;
+    int kept = 0;
+    for (const Channel& c : find_channels(nand, language)) {
+        const std::string to = "/menewii/banners/" + fmt("%08x%08x.app", (unsigned)(c.id >> 32), (unsigned)c.id);
+        Bytes file;
+        u32 there = 0;
+        if (!nand.read(c.path, file) || file.empty() || (sd.size(to, there) && there == file.size())) continue;
+        if (!sd.create(to)) return;
+        const bool ok = sd.write(0, file.data(), file.size());
+        if (!sd.close() || !ok) { sd.remove(to); return; }   // a full card, most likely
+        report("banner: %08x%08x %s (%u bytes)", (unsigned)(c.id >> 32), (unsigned)c.id, c.name.c_str(), (unsigned)file.size());
+        kept++;
+    }
+    if (kept) report("banner: %d put in menewii/banners", kept);
+}
+
 // Read-only.
 struct IsfsNand : Nand {
     static constexpr u32 kChunk = 128 * 1024;
@@ -567,11 +586,11 @@ Chosen run() {
         unwritten += wii_log_take();
         if (!unwritten.empty() && sd.append("/menewii/log.txt", unwritten)) unwritten.clear();
     };
-    struct Loader { Menu& menu; Nand& nand; std::string problem; volatile bool done; } loader{menu, nand, "", false};
+    struct Loader { Menu& menu; Nand& nand; WiiCard& sd; std::string problem; volatile bool done; } loader{menu, nand, sd, "", false};
     lwp_t thread;
     LWP_CreateThread(&thread, [](void* p) -> void* {
         Loader& j = *(Loader*)p;
-        try { j.menu.load(); self_test(j.nand); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
+        try { j.menu.load(); self_test(j.nand); keep_banners(j.nand, j.sd, Sysconf(j.nand).number("IPL.LNG", 1)); } catch (const std::bad_alloc&) { j.problem = "Out of memory."; } catch (const std::exception& e) { j.problem = e.what(); }
         j.done = true;
         return nullptr;
     }, &loader, nullptr, 256 * 1024, 40);
