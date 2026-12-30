@@ -1,7 +1,8 @@
-// Data Management's two screens, the Wii save data and the channels: pages of them for internal
-// memory, the tabs for the memory and the SD card, and the window with one's banner or icon and what
-// can be done with it. From the console's wiiMem and chanEdit layouts, which are built alike; it lies
-// over Wii Options, whose bar and Back button it shares.
+// Data Management's three screens, the Wii save data, the channels and the GameCube save data: pages
+// of them for internal memory, the tabs for the memory and the SD card (for GameCube saves, for the
+// two Memory Card slots), and the window with one's banner or icon and what can be done with it. From
+// the console's wiiMem, chanEdit and gcMem layouts, which are built alike; it lies over Wii Options,
+// whose bar and Back button it shares.
 #pragma once
 #include <atomic>
 
@@ -13,7 +14,7 @@ namespace mnw {
 
 class DataScreen {
 public:
-    enum Kind { kSaveData, kChannels };
+    enum Kind { kSaveData, kChannels, kGameCube };
     DataScreen(Shared& s, Kind kind);
     Kind kind() const { return kind_; }
     void open();
@@ -37,7 +38,7 @@ private:
                  // kNote: saying why it cannot be done, the bar's button reading "OK".
                  kPress, kAskComing, kAsking, kDeclined, kWorking, kClearing, kSaid, kDone, kNote };
     enum Act { kActMove, kActCopy, kActErase };       // the window's buttons
-    enum { kWiiTab, kSdTab };
+    enum { kWiiTab, kSdTab };                        // of GameCube saves: Slot A and Slot B
     struct Box {
         std::unique_ptr<Layout> lyt;
         const Anim *in = nullptr, *out = nullptr, *on = nullptr, *off = nullptr;
@@ -55,6 +56,8 @@ private:
         std::vector<Channel> channels;
         std::array<std::shared_ptr<Picture>, kPerPage> pictures;     // of the first page
         int free = -1;
+        std::vector<GcCards::Entry> entries;          // of the GameCube saves
+        u32 note = 0;                                 // why a slot shows nothing, a message
     };
     struct Work {                                     // as does changing them
         std::atomic<bool> done{false};
@@ -68,6 +71,9 @@ private:
         std::array<bool, kPerPage> broken{};
     };
     void read();
+    bool there() const;                               // what the tab that is up stands for
+    u32 arrival_note() const;                         // what there is to say in place of its pages
+    void arrive();                                    // what has been read comes in
     void take();                                      // what the job has read
     void fill_page();
     void draw_picture(Picture& p, float x, float y, float scale, float half_w, float half_h);
@@ -114,6 +120,8 @@ private:
     std::shared_ptr<Pictures> pictures_;
     std::vector<Save> saves_;
     std::vector<Channel> channels_;
+    std::vector<GcCards::Entry> entries_;
+    bool was_there_ = true;                           // as the tab's pages were last read
     std::shared_ptr<Picture> window_picture_;
     const char* root_ = "N_Data_00";                  // the pane of a box that is put in its place
     State state_ = kComing;

@@ -182,8 +182,7 @@ OptionsScreen::Choice OptionsScreen::step() {
         }
         for (int k = 0; k < 2; k++) {
             auto at = [this, k](const Pointer& p) { return under(k, p); };
-            // GameCube save data has no screen of its own yet.
-            if ((level_ == 2 && k == 1) || !s_.pressed(kA, at)) continue;
+            if (!s_.pressed(kA, at)) continue;
             chosen_ = k;
             since_ = t_;
             state_ = kChosen;
@@ -199,7 +198,7 @@ OptionsScreen::Choice OptionsScreen::step() {
         if (level_ == 0 && chosen_ == 1) {
             if (t_ - since_ == kAfterChoice) return kSettings;
         } else if (idle()) {
-            if (level_ == 2) open_data(DataScreen::kSaveData);
+            if (level_ == 2) open_data(chosen_ ? DataScreen::kGameCube : DataScreen::kSaveData);
             else if (level_ == 1 && chosen_ == 1) open_data(DataScreen::kChannels);
             else {
                 level_++;
@@ -218,7 +217,7 @@ OptionsScreen::Choice OptionsScreen::step() {
         break;
     case kDataGone: {                                 // the chosen button comes back down beside its fellow
         if (t_ - since_ < kClosing) break;
-        const int title = front_->kind() == DataScreen::kChannels ? 1 : 0;
+        const int title = front_->kind() == DataScreen::kSaveData ? 0 : 1;
         start(btn_[level_][title].p, btn_[level_][title].home);
         start(btn_[level_][1 - title].p, btn_[level_][1 - title].in);
         state_ = kReturning;

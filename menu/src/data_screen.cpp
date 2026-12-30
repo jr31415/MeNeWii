@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "erase.h"
+#include "gc_save.h"
 #include "save_card.h"
 #include "sd_channels.h"
 
@@ -19,13 +20,26 @@ constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 
               kMsgCardFull = 278, kMsgOnCard = 295, kMsgOk = 46, kMsgBack = 315,
               // From the card back to the console.
               kMsgToWiiAsk = 272, kMsgToWii = 273, kMsgWiiFull = 274, kMsgMoveToWiiAsk = 275, kMsgMovingToWii = 276,
-              kMsgNotAllCopied = 291, kMsgPlayToCopy = 292, kMsgOnWii = 296, kMsgNotAllMoved = 307, kMsgPlayToMove = 310;
+              kMsgNotAllCopied = 291, kMsgPlayToCopy = 292, kMsgOnWii = 296, kMsgNotAllMoved = 307, kMsgPlayToMove = 310,
+              // GameCube saves. Those of a pair are for Slot A and Slot B, or follow by 2.
+              kMsgGcNoCardToMove = 206, kMsgGcDeviceToMove = 208, kMsgGcExistsToMove = 213, kMsgGcNoRoomToMove = 214,
+              kMsgGcNoCardToCopy = 218, kMsgGcDeviceToCopy = 220, kMsgGcCantCopy = 217, kMsgGcExistsToCopy = 225, kMsgGcNoRoomToCopy = 226,
+              kMsgGcEmpty = 230, kMsgGcDevice = 232, kMsgGcCard = 234, kMsgGcMoveAsk = 243, kMsgGcCopyAsk = 244,
+              kMsgGcCopying = 249, kMsgGcMoving = 250, kMsgSlotA = 319, kMsgSlotB = 320;
 constexpr float kWordsAt = 20;                        // the frame of the changing over at which the new words go in
 constexpr int kZoom = 12;                             // frames the window takes to reach the middle
 constexpr float kEdge = 244;                          // name tags stay this side of the picture's edges
 
 // An animation is over in the frame that shows its last picture: what follows it starts in the next.
 bool finished(const Play& p) { return !p.on || p.at == p.to; }
+
+// Seconds since 2000 by the clock, as a Memory Card dates its files.
+u32 seconds_since_2000(const Clock& c) {
+    const int year = c.year - (c.month <= 2), era = year / 400, of_era = year - era * 400;
+    const int of_year = (153 * (c.month + (c.month > 2 ? -3 : 9)) + 2) / 5 + c.day - 1;           // counted from March
+    const int days = era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 730425;  // the last: 1 January 2000
+    return (u32)days * 86400u + c.hour * 3600 + c.minute * 60 + c.second;
+}
 
 // The icon of a channel; the console's own stand-in for one that cannot be read.
 std::shared_ptr<Picture> picture_of(Shared& s, const Channel& c, bool broken) {
@@ -40,17 +54,21 @@ Tex tpl_texture(const Bytes& file, int index) {
     const int h = d.r16(head), w = d.r16(head + 2), fmt = (int)d.r32(head + 4);
     return gfx::tex_native(fmt, w, h, d.from(d.r32(head + 8)));
 }
+const char* arc_of(DataScreen::Kind kind) {
+    return kind == DataScreen::kChannels ? "chanEdit" : kind == DataScreen::kGameCube ? "gcMem" : "wiiMem";
+}
 }  // namespace
 
 DataScreen::DataScreen(Shared& s, Kind kind)
     : s_(s), kind_(kind),
-      base_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "it_ObjChannelEdit_a" : "it_ObjCubeEdit_a", s.files.fonts),
-      win_(s.files.layout(kind == kChannels ? "chanEdit" : "wiiMem"), kind == kChannels ? "mn_ChannelDetail_a" : "081210_sys4_mn_DataDetail_a", s.files.fonts),
+      base_(s.files.layout(arc_of(kind)), kind == kChannels ? "it_ObjChannelEdit_a" : "it_ObjCubeEdit_a", s.files.fonts),
+      win_(s.files.layout(arc_of(kind)), kind == kChannels ? "mn_ChannelDetail_a" : kind == kGameCube ? "it_CubeDetail_a" : "081210_sys4_mn_DataDetail_a", s.files.fonts),
       balloons_(s), ask_(s) {
     const bool channels = kind == kChannels;
     const std::string of_base = channels ? "it_ObjChannelEdit_a_" : "it_ObjCubeEdit_a_";
     const std::string of_box = channels ? "it_ObjChannelEdit_b_SaveData" : "it_ObjCubeEdit_b_SaveData";
-    const std::string of_window = channels ? "mn_ChannelDetail_a_" : "081210_sys4_mn_DataDetail_a_";
+    const bool gc = kind == kGameCube;
+    const std::string of_window = channels ? "mn_ChannelDetail_a_" : gc ? "it_CubeDetail_a_" : "081210_sys4_mn_DataDetail_a_";
     auto base = [this, &of_base](const char* name, const char* group) { return base_.anim(of_base + name, group); };
     data_in_ = base("DataIn", "G_DataAll");
     data_out_ = base("DataOut", "G_DataAll");
@@ -94,10 +112,10 @@ DataScreen::DataScreen(Shared& s, Kind kind)
     wait_ = win("Wait", "G_Wait");
     if (channels) cover_in_ = win("CoverAlphaIn", "G_Cover");
 
-    base_.set_text("T_SelectWii_00", s.files.text(kMsgWii));
-    base_.set_text("T_SelectWii_01", s.files.text(kMsgWii));
-    base_.set_text("T_SelectSd_00", s.files.text(kMsgSdCard));
-    base_.set_text("T_SelectSd_01", s.files.text(kMsgSdCard));
+    base_.set_text("T_SelectWii_00", s.files.text(gc ? kMsgSlotA : kMsgWii));
+    base_.set_text("T_SelectWii_01", s.files.text(gc ? kMsgSlotA : kMsgWii));
+    base_.set_text("T_SelectSd_00", s.files.text(gc ? kMsgSlotB : kMsgSdCard));
+    base_.set_text("T_SelectSd_01", s.files.text(gc ? kMsgSlotB : kMsgSdCard));
     win_.set_text("T_Move_00", s.files.text(kMsgMove));
     win_.set_text("T_Copy_00", s.files.text(kMsgCopy));
     win_.set_text("T_Del_00", s.files.text(kMsgErase));
@@ -107,10 +125,10 @@ DataScreen::DataScreen(Shared& s, Kind kind)
     if (channels)
         if (Pane* q = win_.pane(s.proj.wide ? "N_Mask4x3" : "N_Mask16x9")) q->show(false);
 
-    Arc a = s.files.layout(channels ? "chanEdit" : "wiiMem");
+    Arc a = s.files.layout(arc_of(kind));
     root_ = channels ? "N_All" : "N_Data_00";
     for (Box& b : boxes_) {
-        b.lyt.reset(new Layout(a, channels ? "it_ObjChannelEdit_b" : "it_ObjDataEdit_b", s.files.fonts));
+        b.lyt.reset(new Layout(a, channels ? "it_ObjChannelEdit_b" : gc ? "it_ObjCubeEdit_b" : "it_ObjDataEdit_b", s.files.fonts));
         b.in = b.lyt->anim(of_box + "In", "G_Data");
         b.out = b.lyt->anim(of_box + "Out", "G_Data");
         b.on = b.lyt->anim(of_box + "FoucusIn", "G_Data");
@@ -162,9 +180,9 @@ void DataScreen::open() {
     for (Play* p : {&tab_p_[0], &tab_p_[1], &arrow_p_[0], &arrow_p_[1], &point_p_[0], &point_p_[1], &press_p_[0], &press_p_[1], &win_p_}) *p = Play();
     for (const char* n : {"N_ArwL", "N_ArwR", "N_Capa_00", "N_Error"}) base_.at(n).show(false);
     base_.set_text("T_Error_00", "");
-    // The tab of the console's own memory is the one that is up.
-    if (kind_ == kSaveData)
-        if (const Anim* a = base_.anim("it_ObjCubeEdit_a_WiiSwitch", "G_Switch")) a->apply((float)(a->frames - 1));
+    // The tab of the console's own memory is the one that is up. The GameCube's saves have a look of their own.
+    if (kind_ != kChannels)
+        if (const Anim* a = base_.anim(kind_ == kGameCube ? "it_ObjCubeEdit_a_CubeSwitch" : "it_ObjCubeEdit_a_WiiSwitch", "G_Switch")) a->apply((float)(a->frames - 1));
     if (select_in_) select_in_->apply(0);
     data_p_.once(data_in_);
     data_p_.apply();
@@ -176,10 +194,20 @@ void DataScreen::read() {
     job_ = job;
     pictures_.reset();
     Shared* s = &s_;
-    const bool card = tab_ == kSdTab, channels = kind_ == kChannels;
-    s_.background([s, job, card, channels] {
+    const bool card = tab_ == kSdTab, channels = kind_ == kChannels, gc = kind_ == kGameCube;
+    const int slot = tab_;
+    was_there_ = there();
+    s_.background([s, job, card, channels, gc, slot] {
         try {
-            if (!card && channels) {
+            if (gc) {
+                const GcCards::State state = s->gc_cards ? s->gc_cards->open(slot) : GcCards::kNone;
+                u32 free = 0;
+                if (state == GcCards::kNone) job->note = kMsgGcEmpty + slot;
+                else if (state == GcCards::kUnformatted) job->note = kMsgGcCard + slot;      // it is not offered to format it
+                else if (state != GcCards::kOk || !list_gc_saves(*s->gc_cards, s->nand, job->saves, job->entries, free)) job->note = kMsgGcDevice + slot;
+                else job->free = (int)free;
+                if (s->gc_cards) s->gc_cards->close();
+            } else if (!card && channels) {
                 for (u64 id : list_user_channels(s->nand)) {
                     Channel c;
                     Save v;
@@ -224,6 +252,28 @@ void DataScreen::read() {
 void DataScreen::take() {
     saves_ = std::move(job_->saves);
     channels_ = std::move(job_->channels);
+    entries_ = std::move(job_->entries);
+}
+
+bool DataScreen::there() const { return kind_ == kGameCube ? s_.memcard[tab_] : tab_ == kWiiTab || s_.card; }
+
+u32 DataScreen::arrival_note() const { return kind_ == kGameCube ? job_->note : there() ? 0 : kMsgNoCard; }
+
+void DataScreen::arrive() {
+    if (there() != was_there_) { read(); return; }    // put in or taken out while it was being read
+    const u32 note = arrival_note();
+    take();
+    free_ = job_->free;
+    if (note) {
+        base_.set_text("T_Error_00", s_.files.text(note));
+        base_.at("N_Error").show(true);
+        run(text_p_, text_in_);
+        message_ = true;
+        state_ = kMessage;
+    } else {
+        boxes_in();
+        state_ = kBoxesIn;
+    }
 }
 
 void DataScreen::say(u32 message) {
@@ -235,7 +285,7 @@ void DataScreen::press(Act act) {
     act_ = act;
     check_.reset();
     state_ = kPress;
-    if (act == kActErase && tab_ == kWiiTab) return;
+    if (act == kActErase && (tab_ == kWiiTab || kind_ == kGameCube)) return;
     // What stands in the way is looked into while the button flashes.
     const Save& v = saves_[boxes_[open_].save];
     std::shared_ptr<Work> check = std::make_shared<Work>();
@@ -245,6 +295,25 @@ void DataScreen::press(Act act) {
     const bool moving = act == kActMove, no_move = v.no_move, no_copy = v.no_copy || (kind_ == kChannels && v.broken), present = s_.card;
     const bool channel = kind_ == kChannels;
     const bool erasing = act == kActErase, from_card = tab_ == kSdTab;    // erasing: only of a card's save comes here
+    if (kind_ == kGameCube) {
+        const int slot = tab_, other = 1 - tab_;
+        const GcCards::Entry file = entries_[v.id];
+        const bool there = s_.memcard[other];
+        s_.background([s, check, file, slot, other, moving, there] {
+            const GcCopy c = there && s->gc_cards ? may_copy_gc_save(*s->gc_cards, slot, file, moving) : GcCopy::kNoCard;
+            switch (c) {
+            case GcCopy::kOk: break;
+            case GcCopy::kNoCard: check->note = (moving ? kMsgGcNoCardToMove : kMsgGcNoCardToCopy) + other; break;
+            case GcCopy::kUnusable: check->note = (moving ? kMsgGcDeviceToMove : kMsgGcDeviceToCopy) + other; break;
+            case GcCopy::kProtected: check->note = moving ? kMsgCantMove : kMsgGcCantCopy; break;
+            case GcCopy::kExists: check->note = moving ? kMsgGcExistsToMove : kMsgGcExistsToCopy; break;
+            case GcCopy::kNoRoom: check->note = moving ? kMsgGcNoRoomToMove : kMsgGcNoRoomToCopy; break;
+            case GcCopy::kFailed: check->note = moving ? kMsgMoveFailed : kMsgCopyFailed; break;
+            }
+            check->done = true;
+        });
+        return;
+    }
     s_.background([s, check, id, moving, no_move, no_copy, present, erasing, from_card, channel] {
         try {
             if (erasing) {
@@ -281,6 +350,25 @@ void DataScreen::start_work() {
     s_.play("WIPL_SE_COPYING");
     if (Pane* q = win_.pane("N_Wait")) q->show(true);
     if (wait_) { wait_p_.start(wait_); wait_p_.loop = true; wait_p_.to = (float)wait_->frames; wait_p_.apply(); }
+    if (kind_ == kGameCube) {
+        const int slot = tab_;
+        const GcCards::Entry file = entries_[id];
+        say(act == kActErase ? kMsgErasing : act == kActMove ? kMsgGcMoving : kMsgGcCopying);
+        const u32 now = seconds_since_2000(s_.clock);
+        s_.background([s, work, file, slot, act, now] {
+            if (act == kActErase) {
+                work->ok = erase_gc_save(*s->gc_cards, slot, file);
+                work->note = work->ok ? kMsgErased : kMsgEraseFailed;
+            } else {
+                const bool moving = act == kActMove;
+                work->ok = copy_gc_save(*s->gc_cards, slot, file, moving, now) == GcCopy::kOk;
+                work->note = work->ok ? (moving ? kMsgMoved : kMsgCopied) : (moving ? kMsgMoveFailed : kMsgCopyFailed);
+            }
+            work->done = true;
+        });
+        state_ = kWorking;
+        return;
+    }
     say(act == kActErase ? (from_card ? kMsgErasingCard : kMsgErasing)
         : act == kActMove ? (from_card ? kMsgMovingToWii : kMsgMoving) : from_card ? kMsgToWii : kMsgCopying);
     if (channel && !from_card && act != kActCopy) s_.channels_changed = true;
@@ -367,6 +455,7 @@ void DataScreen::step_act(bool input) {
             break;
         }
         win_.set_text("T_Message_00", s_.files.text(act_ == kActErase ? kMsgEraseAsk
+            : kind_ == kGameCube ? (act_ == kActMove ? kMsgGcMoveAsk : kMsgGcCopyAsk) + 2 * (1 - tab_)
             : act_ == kActMove ? (tab_ == kSdTab ? kMsgMoveToWiiAsk : kMsgMoveAsk) : tab_ == kSdTab ? kMsgToWiiAsk : kMsgCopyAsk));
         bar_ = kHide;
         state_ = kAskComing;
@@ -403,6 +492,7 @@ void DataScreen::step_act(bool input) {
     case kSaid:
         if (!reloaded_ && job_->done) {
             take();
+            if (kind_ == kGameCube) free_ = job_->free;      // its count changes as soon as it is read
             if (page_ && page_ * kPerPage >= (int)saves_.size()) page_--;
             fill_page();
             reloaded_ = true;
@@ -456,7 +546,9 @@ void DataScreen::fill_page() {
         b.picture = page_ ? nullptr : job_->pictures[i];
         if (b.save < 0 || kind_ == kChannels) continue;
         const Save& s = saves_[b.save];
-        for (size_t at = 0; at + 0x1200 <= s.icons.size(); at += 0x1200) b.icons.push_back(gfx::tex_native(5, 48, 48, View(s.icons.data() + at, 0x1200)));
+        const int side = kind_ == kGameCube ? 32 : 48;
+        const size_t bytes = (size_t)side * side * 2;
+        for (size_t at = 0; at + bytes <= s.icons.size(); at += bytes) b.icons.push_back(gfx::tex_native(5, side, side, View(s.icons.data() + at, bytes)));
         b.clock.start(s.speed, s.flags);
     }
     // The icons of a later page are read as it arrives.
@@ -552,8 +644,9 @@ void DataScreen::open_window(int i) {
     win_.set_text("T_Message_00", " ");
     if (Pane* q = win_.pane("N_Wait")) q->show(false);
     saying_ = 0;
-    if (Pane* q = win_.pane("BaseMove_off")) q->show(s.no_move);
-    if (Pane* q = win_.pane("BaseMove_off_00")) q->show(s.no_copy);
+    // A GameCube save's buttons all look alike, whatever may be done with it.
+    if (Pane* q = win_.pane("BaseMove_off")) q->show(s.no_move && kind_ != kGameCube);
+    if (Pane* q = win_.pane("BaseMove_off_00")) q->show(s.no_copy && kind_ != kGameCube);
     const bool wide = kind_ == kChannels && s_.proj.wide;
     win_.at(wide ? "BlockLine01" : "BlockLine").show(true);
     win_.set_text(wide ? "T_Title_02" : "T_Title_00", s.broken ? "???" : s.title);
@@ -568,6 +661,15 @@ void DataScreen::open_window(int i) {
         if (tab_ == kSdTab && !s.broken && !c.data && s_.open_card)
             if (Nand* sd = s_.open_card()) SdChannels::icon(*sd, s_.nand, s_.card_decrypt, c);
         window_picture_ = picture_of(s_, c, s.broken || (tab_ == kSdTab && !c.data));
+    } else if (kind_ == kGameCube) {
+        // The banner, or for a save without one its icon.
+        const bool has = !s.banner.empty();
+        win_.at("Banner_00").show(has);
+        win_.at("Banner_01").show(!has && !boxes_[i].icons.empty());
+        if (has) {
+            banner_ = gfx::tex_native(5, 96, 32, View(s.banner));
+            if (banner_) win_.set_texture("Banner_00", 0, banner_);
+        }
     } else {
         win_.at("Banner_00").show(true);
         banner_ = s.broken ? broken_banner_ : gfx::tex_native(5, 192, 64, View(s.banner));
@@ -607,7 +709,7 @@ void DataScreen::step_window(bool input) {
             s_.play("WIPL_SE_DECIDE");
             run(btn_flash_p_[k], btn_flash_[k]);
             // A channel cannot be brought back from a card: that would install it.
-            if (k == kActErase || kind_ == kSaveData || tab_ == kWiiTab) { press((Act)k); break; }
+            if (k == kActErase || kind_ != kChannels || tab_ == kWiiTab) { press((Act)k); break; }
         }
     }
 }
@@ -642,12 +744,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
         if (finished(data_p_)) { run(select_p_, select_in_); state_ = kIn; }
         break;
     case kIn:
-        if (finished(select_p_) && job_->done) {
-            take();
-            free_ = job_->free;
-            boxes_in();
-            state_ = kBoxesIn;
-        }
+        if (finished(select_p_) && job_->done) arrive();
         break;
     case kBoxesIn:
         if (boxes_idle()) state_ = kNormal;
@@ -655,24 +752,11 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     case kMessageGoing:                               // the words go, then the tabs change over
         if (finished(text_p_)) { run(select_p_, tab_flash_[tab_]); state_ = kTab; }
         break;
-    case kTab: {                                      // the old page going, the tab changing over
+    case kTab:                                        // the old page going, the tab changing over
         // The new page comes as soon as the old has gone; only the words wait for the tabs.
-        const bool message = tab_ == kSdTab && !s_.card;
-        if (!job_->done || !boxes_idle() || (message && !finished(select_p_))) break;
-        take();
-        free_ = job_->free;
-        if (message) {
-            base_.set_text("T_Error_00", s_.files.text(kMsgNoCard));
-            base_.at("N_Error").show(true);
-            run(text_p_, text_in_);
-            message_ = true;
-            state_ = kMessage;
-        } else {
-            boxes_in();
-            state_ = kBoxesIn;
-        }
+        if (!job_->done || !boxes_idle() || (arrival_note() && !finished(select_p_))) break;
+        arrive();
         break;
-    }
     case kScrolling:
         place_boxes();
         if (finished(move_p_)) {
@@ -710,7 +794,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     }
 
     // The card taken out from under its saves.
-    if (state_ == kNormal && tab_ == kSdTab && !s_.card) {
+    if (state_ == kNormal && !there()) {
         balloons_.drop();
         base_.at("N_Capa_00").show(false);
         page_ = 0;
@@ -719,7 +803,8 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
         read();
         state_ = kTab;
     }
-    if (state_ == kMessage && tab_ == kSdTab && s_.card && finished(text_p_)) {
+    // One put in where there was none, or taken out of a slot that had something to say of it.
+    if (state_ == kMessage && there() != was_there_ && finished(text_p_)) {
         run(text_p_, text_out_);
         message_ = false;
         read();
@@ -826,7 +911,7 @@ bool DataScreen::step(bool input, bool back, bool flashing) {
     }
     arrows();
     // "Blocks Open" shows with the memory's own page.
-    const bool count = (tab_ == kWiiTab || s_.card) && free_ >= 0 && state_ != kComing && state_ != kIn && state_ != kBoxesIn && state_ != kTab && state_ != kMessage && state_ != kMessageGoing && state_ != kLeaving;
+    const bool count = there() && free_ >= 0 && state_ != kComing && state_ != kIn && state_ != kBoxesIn && state_ != kTab && state_ != kMessage && state_ != kMessageGoing && state_ != kLeaving;
     if (count) {
         std::string label = s_.files.text(kMsgBlocksOpen);
         while (!label.empty() && label.back() == ' ') label.pop_back();
@@ -873,6 +958,10 @@ void DataScreen::draw() {
     }
     balloons_.draw();
     for (const char* n : {"N_ArwL", "N_ArwR"}) base_.draw_only(n, s_.proj);
+    if (kind_ == kGameCube && open_ >= 0 && boxes_[open_].save >= 0 && !boxes_[open_].icons.empty()) {
+        const Box& b = boxes_[open_];
+        win_.set_texture("Banner_01", 0, b.icons[std::min<size_t>(b.clock.frame(), b.icons.size() - 1)]);
+    }
     win_.draw(s_.proj);
     // The window's icon comes once the window has arrived, under the frame that rounds its corners.
     const bool acting = (state_ >= kPress && state_ <= kClearing) || state_ == kNote;

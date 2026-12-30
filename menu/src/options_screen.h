@@ -38,7 +38,7 @@ private:
     Button btn_[kLevels][2];
     Play bar_p_, alpha_p_, wii_p_;
     bool bar_on_ = false;
-    std::unique_ptr<DataScreen> data_[2];              // save data, channels
+    std::unique_ptr<DataScreen> data_[3];              // save data, channels, GameCube saves
     DataScreen* front_ = nullptr;                     // the one of them that is up
     State state_ = kListening;
     int t_ = 0, level_ = 0, chosen_ = -1, since_ = 0;   // t_: frames since open(); since_: when a choice was made

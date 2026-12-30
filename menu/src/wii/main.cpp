@@ -16,6 +16,7 @@
 
 #include "aim.h"
 #include "card.h"
+#include "gc_cards.h"
 #include "save_store.h"
 #include "title_export.h"
 #include "disc.h"
@@ -462,6 +463,8 @@ Chosen run() {
     sh.save_store = &saves;
     static WiiTitleExport titles_out;
     sh.title_export = &titles_out;
+    static WiiGcCards memcards;
+    sh.gc_cards = &memcards;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
@@ -477,6 +480,7 @@ Chosen run() {
         read_clock(sh.clock, sh.clock_shift);
         drive.poll(sh.disc);
         card.poll(sh.card, sd.lock);
+        memcards.poll(sh.memcard);
         out.play(sh.sounds);
         menu.step();
         wii_step_remotes();

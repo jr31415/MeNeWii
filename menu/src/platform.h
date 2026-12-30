@@ -68,6 +68,20 @@ struct CardStore {
     virtual bool remove(const std::string& path) = 0;
 };
 
+// The Memory Cards in the GameCube slots (0 is A, 1 is B). A file is the card's 64-byte directory
+// entry for it and its blocks of 8 KB. One card is taken up at a time, from open() to close().
+struct GcCards {
+    enum State { kNone, kOk, kUnusable, kUnformatted };  // unformatted: or damaged, and only formatting would help
+    using Entry = std::array<u8, 64>;
+    virtual ~GcCards() {}
+    virtual State open(int slot) = 0;
+    virtual void close() = 0;
+    virtual bool files(std::vector<Entry>& out, u32& free_blocks) = 0;   // in the order of the card's directory
+    virtual bool read(const Entry& file, u32 off, u32 len, Bytes& out) = 0;     // off and len multiples of 512
+    // A new file with this entry (all of it but where its blocks are). Nothing of it is left if it fails.
+    virtual bool create(const Entry& file, const Bytes& data) = 0;
+    virtual bool remove(const Entry& file) = 0;
+};
 
 enum Button : u32 {
     kA = 1, kB = 2, kHome = 4, kPrev = 8, kNext = 16,

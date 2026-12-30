@@ -80,6 +80,10 @@ struct Shared {
     std::function<bool(const u8 hash[20], const u8 signature[60], const Bytes& certificates)> verify{};
     SaveStore* save_store = nullptr;
     TitleExport* title_export = nullptr;
+    // The GameCube's Memory Cards, and whether there is something in each slot, kept up to date like
+    // the SD card. Null where there are no slots.
+    GcCards* gc_cards = nullptr;
+    bool memcard[2] = {};
     // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
     // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
     std::vector<u32> typed{};
