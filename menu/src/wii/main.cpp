@@ -89,6 +89,14 @@ struct IsfsNand : Nand {
         std::free(num);
         return v;
     }
+    bool usage(const std::string& p, u32& blocks, u32& inodes) override {
+        Hold hold(lock);
+        u32* n = (u32*)memalign(32, 64);
+        const bool ok = set(p) && ISFS_GetUsage(path, n, n + 8) >= 0;    // one cache line each
+        if (ok) blocks += n[0], inodes += n[8];
+        std::free(n);
+        return ok;
+    }
 };
 
 // libogc holds the settings file in memory and writes that copy back whenever the remotes are shut

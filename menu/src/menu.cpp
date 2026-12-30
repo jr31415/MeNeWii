@@ -265,10 +265,8 @@ void Menu::step() {
         }
     } else {
         const OptionsScreen::Choice c = options_->step();
-        // Data Management has no screen of its own yet: it leads back here.
         if (c == OptionsScreen::kBack) go(kGrid, 19);
         else if (c == OptionsScreen::kSettings) go(kSettings, 137);
-        else if (c != OptionsScreen::kNothing) go(kOptions, 6);
     }
 }
 

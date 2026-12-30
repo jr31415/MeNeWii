@@ -13,6 +13,8 @@ struct Nand {
     virtual ~Nand() {}
     virtual bool read(const std::string& path, Bytes& out, u32 off = 0, u32 len = 0xFFFFFFFF) = 0;   // short files give short results
     virtual std::vector<std::string> list(const std::string& path) = 0;
+    // What a folder and all in it take up: blocks of 16 KB, and files and folders. False: cannot say.
+    virtual bool usage(const std::string&, u32&, u32&) { return false; }
 };
 
 enum Button : u32 {

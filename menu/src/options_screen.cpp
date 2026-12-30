@@ -10,6 +10,8 @@ namespace {
 constexpr int kBarIn = 21, kButtonsIn = 36, kReady = 53;
 // How long after the press the screen begins to fade away.
 constexpr int kAfterBack = 17, kAfterChoice = 39;
+// Frames the console takes to be rid of the save data's screen before the buttons come back.
+constexpr int kClosing = 2;
 }  // namespace
 
 OptionsScreen::OptionsScreen(Shared& s)
@@ -18,77 +20,244 @@ OptionsScreen::OptionsScreen(Shared& s)
     sel_.set_text("T_Datamanage0_00", s.files.text(253));
     sel_.set_text("T_DataManage_01", s.files.text(253));
     sel_.set_text("T_Setting_00", s.files.text(316));
+    for (const char* n : {"_00", "_01"}) {
+        sel_.set_text(std::string("T_SaveData") + n, s.files.text(254));
+        sel_.set_text(std::string("T_Channel") + n, s.files.text(255));
+        sel_.set_text(std::string("T_Wii") + n, s.files.text(256));
+        sel_.set_text(std::string("T_Cube") + n, s.files.text(257));
+    }
     bar_.set_text("T_Button_00", s.files.text(315));
 
-    // The same animations serve all the big buttons of the layout; each button takes those of its two
+    // The same animations serve all the big buttons of a level; each button takes those of its two
     // groups of panes, the second being the flash laid over it.
-    const char* const name[] = {"DataManage", "Setting"};
-    std::vector<std::string> both;
-    for (int b = 0; b < kBackButton; b++) {
-        std::vector<std::string> panes;
-        for (const char* n : {"_00", "_01"})
-            if (const std::vector<std::string>* g = sel_.group(std::string("G_") + name[b] + n)) panes.insert(panes.end(), g->begin(), g->end());
-        btn_[b].over = sel_.anim_only("it_ObjSetUp_a_SetUpFoucusIn", panes);
-        btn_[b].off = sel_.anim_only("it_ObjSetUp_a_SetUpFoucusOut", panes);
-        btn_[b].press = sel_.anim_only("it_ObjSetUp_a_SetUpFoucusFlash", panes);
-        btn_[b].give_way = sel_.anim_only("it_ObjSetUp_a_SetUpOut", panes);
-        both.insert(both.end(), panes.begin(), panes.end());
+    const char* const name[kLevels][2] = {{"DataManage", "Setting"}, {"SaveData", "Channel"}, {"Wii", "Cube"}};
+    const char* const bound[kLevels][2] = {{"B_DataManage_00", "B_Setting_00"}, {"B_SaveData_00", "B_Channel_00"}, {"B_Wii_00", "B_Cube_00"}};
+    const char* const set[kLevels] = {"SetUp", "DataChannel", "SaveData"};
+    std::vector<std::string> first;
+    for (int l = 0; l < kLevels; l++) {
+        for (int k = 0; k < 2; k++) {
+            std::vector<std::string> panes;
+            for (const char* n : {"_00", "_01"})
+                if (const std::vector<std::string>* g = sel_.group(std::string("G_") + name[l][k] + n)) panes.insert(panes.end(), g->begin(), g->end());
+            auto anim = [&](const char* what) { return sel_.anim_only(std::string("it_ObjSetUp_a_") + set[l] + what, panes); };
+            Button& b = btn_[l][k];
+            b.in = anim("In");
+            b.over = anim("FoucusIn");
+            b.off = anim("FoucusOut");
+            b.press = anim("FoucusFlash");
+            b.give_way = anim("Out");
+            b.home = anim("Back");
+            b.bound = bound[l][k];
+            if (!l) first.insert(first.end(), panes.begin(), panes.end());
+        }
     }
-    sel_in_ = sel_.anim_only("it_ObjSetUp_a_SetUpIn", both);
-    bar_in_ = bar_.anim("it_Button_a_SeenIn");
-    btn_[kBackButton].over = bar_.anim("it_Button_a_BtnFoucusIn", "G_SelectBtnA");
-    btn_[kBackButton].off = bar_.anim("it_Button_a_BtnFoucusOut", "G_SelectBtnA");
-    btn_[kBackButton].press = bar_.anim("it_Button_a_BtnFlash", "G_SelectBtnA");
+    sel_in_ = sel_.anim_only("it_ObjSetUp_a_SetUpIn", first);
+    bar_in_ = bar_.anim("it_Button_a_SeenIn", "G_BarIn");
+    bar_over_ = bar_.anim("it_Button_a_BtnFoucusIn", "G_FocusBtnA");
+    bar_off_ = bar_.anim("it_Button_a_BtnFoucusOut", "G_FocusBtnA");
+    bar_press_ = bar_.anim("it_Button_a_BtnFlash", "G_SelectBtnA");
+    alpha_in_ = bar_.anim("it_Button_a_AlphIn", "G_FocusBtnA");
+    alpha_out_ = bar_.anim("it_Button_a_AlphOut", "G_FocusBtnA");
+    wii_in_ = bar_.anim("it_Button_a_WiiAppear", "G_Wii");
+    wii_out_ = bar_.anim("it_Button_a_WiiLost", "G_Wii");
 }
 
 void OptionsScreen::open() {
     t_ = 0;
+    level_ = 0;
     chosen_ = -1;
-    for (Button& b : btn_) { b.p = Play(); b.on = false; }
+    state_ = kListening;
+    blink_ = 0;
+    bar_on_ = false;
+    bar_p_ = alpha_p_ = wii_p_ = Play();
+    for (auto& level : btn_)
+        for (Button& b : level) { b.p = Play(); b.on = false; }
+    // The bar as it comes: its button whole and at rest, the logo there.
+    for (const Anim* a : {bar_off_, alpha_in_, wii_in_})
+        if (a) a->apply((float)(a->frames - 1));
+    entrance();
+}
+
+// The bars slide in, then the first two buttons come, each holding its place once there.
+void OptionsScreen::entrance() {
+    auto show = [this](const Anim* a, int from) {
+        if (a && t_ <= from + a->frames) a->apply((float)std::max(0, std::min(t_ - from, a->frames - 1)));
+    };
+    show(bar_in_, kBarIn);
+    show(sel_in_, kButtonsIn);
 }
 
 bool OptionsScreen::under(int b, const Pointer& p) {
     if (b == kBackButton) return bar_.hit("B_Button_00", p.x, p.y, s_.proj);
-    return sel_.hit(b == kDataButton ? "B_DataManage_00" : "B_Setting_00", p.x, p.y, s_.proj);
+    return sel_.hit(btn_[level_][b].bound, p.x, p.y, s_.proj);
+}
+
+// The console moves an animation on in the very frame it starts it, except for the bar's button
+// under a pointer. It applies one only while it runs, and the bar's animations depend on that: each
+// also holds still what the others move.
+void OptionsScreen::start(Play& p, const Anim* a, bool at_once) {
+    p.once(a);
+    if (at_once) p.next();
+    p.apply();
+}
+
+void OptionsScreen::advance(Play& p) {
+    if (!p.on) return;
+    p.next();
+    p.apply();
+}
+
+bool OptionsScreen::idle() const {
+    for (const auto& level : btn_)
+        for (const Button& b : level)
+            if (b.p.on && b.p.at != b.p.to) return false;
+    return true;
+}
+
+// One level up: the title becomes a button again beside its fellow, as these two leave.
+void OptionsScreen::go_back() {
+    for (int k = 0; k < 2; k++) {
+        start(btn_[level_][k].p, btn_[level_][k].give_way);
+        btn_[level_][k].on = false;
+    }
+    level_--;
+    const int title = 0;                              // Data Management and Save Data are both on the left
+    start(btn_[level_][title].p, btn_[level_][title].home);
+    start(btn_[level_][1 - title].p, btn_[level_][1 - title].in);
+    for (Button& b : btn_[level_]) b.on = false;
 }
 
 OptionsScreen::Choice OptionsScreen::step() {
     t_++;
-    for (Button& b : btn_) b.p.next();
-    if (chosen_ >= 0) {
-        if (t_ - since_ != (chosen_ == kBackButton ? kAfterBack : kAfterChoice)) return kNothing;
-        return chosen_ == kBackButton ? kBack : chosen_ == kDataButton ? kData : kSettings;
+    entrance();                                       // before the buttons' own animations, which lie over it
+    for (auto& level : btn_)
+        for (Button& b : level) advance(b.p);
+    advance(bar_p_);
+    advance(alpha_p_);
+    advance(wii_p_);
+
+    // The Back button: under a pointer, and pressed. It serves whatever is in front.
+    bool back = false;
+    const bool buttons_listen = state_ == kListening && t_ >= kReady;
+    const bool listens = t_ >= kReady && !blink_ && !(bar_p_.on && bar_p_.a == bar_press_) && (buttons_listen || (state_ == kSaves && saves_->wants_back()));
+    if (listens) {
+        auto at = [this](const Pointer& p) { return under(kBackButton, p); };
+        const bool on = s_.any(at);
+        if (on != bar_on_) {
+            bar_on_ = on;
+            start(bar_p_, on ? bar_over_ : bar_off_, false);
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", at);
+        }
+        if (s_.pressed(kA, at)) {
+            back = true;
+            since_ = t_;
+            s_.play("WIPL_SE_CANCEL");
+            start(bar_p_, bar_press_);
+            bar_on_ = false;                          // pressed, it forgets the pointer, to light again later
+        }
     }
-    if (t_ < kReady) return kNothing;
-    // The console moves an animation on in the very frame it starts it, except for the bar's button
-    // under a pointer.
-    auto start = [this](int b, const Anim* a, bool at_once) { btn_[b].p.once(a); if (at_once) btn_[b].p.next(); };
-    for (int b = 0; b < kButtons; b++) {
-        const bool on = s_.any([&](const Pointer& p) { return under(b, p); });
-        if (on == btn_[b].on) continue;
-        btn_[b].on = on;
-        start(b, on ? btn_[b].over : btn_[b].off, b != kBackButton);
-        if (on) s_.hover("WIPL_SE_BT_TARGETTING", [&](const Pointer& p) { return under(b, p); });
+
+    switch (state_) {
+    case kListening:
+        if (!buttons_listen) break;
+        if (back) {
+            state_ = kLeaving;
+            break;
+        }
+        for (int k = 0; k < 2; k++) {
+            Button& b = btn_[level_][k];
+            auto at = [this, k](const Pointer& p) { return under(k, p); };
+            const bool on = s_.any(at);
+            if (on == b.on) continue;
+            b.on = on;
+            start(b.p, on ? b.over : b.off);
+            if (on) s_.hover("WIPL_SE_BT_TARGETTING", at);
+        }
+        for (int k = 0; k < 2; k++) {
+            auto at = [this, k](const Pointer& p) { return under(k, p); };
+            // Channels and GameCube have no screens of their own yet.
+            if ((level_ == 1 && k == 1) || (level_ == 2 && k == 1) || !s_.pressed(kA, at)) continue;
+            chosen_ = k;
+            since_ = t_;
+            state_ = kChosen;
+            s_.play("WIPL_SE_DECIDE");
+            start(btn_[level_][k].p, btn_[level_][k].press);
+            start(btn_[level_][1 - k].p, btn_[level_][1 - k].give_way);
+            for (Button& b : btn_[level_]) b.on = false;
+            if (level_ == 2) start(wii_p_, wii_out_);
+            break;
+        }
+        break;
+    case kChosen:
+        if (level_ == 0 && chosen_ == 1) {
+            if (t_ - since_ == kAfterChoice) return kSettings;
+        } else if (idle()) {
+            if (level_ < 2) {
+                level_++;
+                for (Button& b : btn_[level_]) start(b.p, b.in);
+                state_ = kComing;
+            } else {
+                if (!saves_) saves_.reset(new SaveScreen(s_));
+                saves_->open();
+                state_ = kSaves;
+            }
+        }
+        break;
+    case kComing:
+        if (idle()) state_ = kListening;
+        break;
+    case kReturning:
+        if (!idle()) break;
+        state_ = kListening;
+        if (wii_p_.a == wii_out_) start(wii_p_, wii_in_);          // the logo comes back last
+        break;
+    case kSavesGone:
+        if (t_ - since_ < kClosing) break;
+        start(btn_[2][0].p, btn_[2][0].home);
+        start(btn_[2][1].p, btn_[2][1].in);
+        state_ = kReturning;
+        break;
+    case kLeaving:
+        if (!level_) {
+            if (t_ - since_ == kAfterBack) return kBack;
+        } else if (!bar_p_.on) {
+            go_back();
+            state_ = kReturning;
+        }
+        break;
+    case kSaves:
+        if (saves_->step(!blink_, back, bar_p_.on && bar_p_.a == bar_press_)) {
+            since_ = t_;
+            state_ = kSavesGone;
+        }
+        if (saves_->take_blink()) blink_ = 3;
+        break;
     }
-    for (int b = 0; b < kButtons && chosen_ < 0; b++) {
-        if (!s_.pressed(kA, [&](const Pointer& p) { return under(b, p); })) continue;
-        chosen_ = b;
-        since_ = t_;
-        s_.play(b == kBackButton ? "WIPL_SE_CANCEL" : "WIPL_SE_DECIDE");
-        start(b, btn_[b].press, true);
-        if (b != kBackButton) start(1 - b, btn_[1 - b].give_way, true);
+
+    // The Back button goes and comes again, once it has done flashing. The menu takes these steps
+    // one at a time, from a queue: the new words go in between.
+    if (blink_ == 3 && !bar_p_.on) {
+        blink_ = 1;
+        blink_wait_ = 1;
+    } else if (blink_ == 1 && blink_wait_ && !--blink_wait_) {
+        start(alpha_p_, alpha_out_);
+    } else if (blink_ == 1 && !blink_wait_ && !alpha_p_.on) {
+        blink_ = 2;
+        blink_wait_ = 2;
+    } else if (blink_ == 2 && blink_wait_ && !--blink_wait_) {
+        start(alpha_p_, alpha_in_);
+        bar_on_ = false;
+    } else if (blink_ == 2 && !blink_wait_ && !alpha_p_.on) {
+        blink_ = 0;
     }
     return kNothing;
 }
 
 void OptionsScreen::draw() {
     bg_.draw(s_.proj);
-    // Each animation holds its last frame, so a button's own comes after the one that brought it in.
-    if (bar_in_) bar_in_->apply((float)std::max(0, std::min(t_ - kBarIn, bar_in_->frames - 1)));
-    if (sel_in_) sel_in_->apply((float)std::max(0, std::min(t_ - kButtonsIn, sel_in_->frames - 1)));
-    for (Button& b : btn_) b.p.apply();
     bar_.draw(s_.proj);
     sel_.draw(s_.proj);                               // over the bar: a chosen button ends up as its title
+    if (state_ == kSaves) saves_->draw();
 }
 
 }  // namespace mnw

@@ -32,7 +32,18 @@ struct DirNand : Nand {
             while (dirent* e = readdir(d)) if (e->d_name[0] != '.') v.push_back(e->d_name);
             closedir(d);
         }
+        std::sort(v.begin(), v.end());                // as Dolphin lists what it did not create itself
         return v;
+    }
+    bool usage(const std::string& p, u32& blocks, u32& inodes) override {
+        struct stat st;
+        const std::string f = root + p;
+        if (stat(f.c_str(), &st)) return false;
+        inodes++;
+        if (S_ISDIR(st.st_mode)) {
+            for (const std::string& n : list(p)) usage(p + "/" + n, blocks, inodes);
+        } else blocks += (u32)(((u64)st.st_size + 16383) / 16384);
+        return true;
     }
 };
 
