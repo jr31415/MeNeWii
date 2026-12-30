@@ -11,6 +11,11 @@ namespace {
 constexpr float kDimAfterMs = 5 * 60 * 1000;
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
+    // As the Wii Menu does, a remembered copy of a channel from an SD card that is gone is forgotten.
+    if (const u64 temporary = temporary_title(s.nand)) {
+        const std::vector<u64> there = list_user_channels(s.nand);
+        if (s.save_settings && std::find(there.begin(), there.end(), temporary) == there.end()) s.save_settings({{"IPL.TID", Bytes(8, 0)}});
+    }
     const std::vector<Channel> all = find_channels(s.nand, s.set.language);
     const std::vector<int> at = arrange(s.nand, all, kSlots);
     for (int k = 0; k < kSlots; k++) {

@@ -31,6 +31,7 @@ using namespace mnw;
 
 extern "C" const u8 booter_dol[];                     // src/boot, built into this program
 extern "C" s32 CONF_Set(const char* name, const void* buffer, u32 length);    // libogc's; its header leaves it out
+extern "C" u8* __CONF_Find(const char* name);      // libogc's: where a setting is in its copy of the file
 
 namespace {
 
@@ -147,10 +148,28 @@ struct IsfsNand : Nand {
 // down, as before a channel starts. So a change goes into the copy, and libogc saves it: it takes
 // only settings the file has, in their own size.
 bool save_settings(const std::map<std::string, Bytes>& changes) {
+    // CONF_Set does not take an eight-byte setting (its type, 6, then the name, then the value).
+    const auto fits = [](const std::string& name, size_t size) {
+        if (size != 8) return CONF_GetLength(name.c_str()) == (s32)size;
+        const u8* e = __CONF_Find(name.c_str());
+        return e && *e >> 5 == 6;
+    };
     for (const auto& c : changes)                     // all of them, or none
-        if (CONF_GetLength(c.first.c_str()) != (s32)c.second.size()) return false;
-    for (const auto& c : changes)
-        if (CONF_Set(c.first.c_str(), c.second.data(), c.second.size()) != (s32)c.second.size()) return false;
+        if (!fits(c.first, c.second.size())) return false;
+    bool by_hand = false;
+    for (const auto& c : changes) {
+        if (c.second.size() == 8) {
+            std::memcpy(__CONF_Find(c.first.c_str()) + 1 + c.first.size(), c.second.data(), 8);
+            by_hand = true;
+        } else if (CONF_Set(c.first.c_str(), c.second.data(), c.second.size()) != (s32)c.second.size()) return false;
+    }
+    // libogc saves only after CONF_Set, so the language is set to what it already is.
+    if (by_hand) {
+        u8* e = __CONF_Find("IPL.LNG");
+        if (!e) return false;
+        const u8 language = e[1 + std::strlen("IPL.LNG")];
+        if (CONF_Set("IPL.LNG", &language, 1) != 1) return false;
+    }
     return CONF_SaveChanges() >= 0;
 }
 

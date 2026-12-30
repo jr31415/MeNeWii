@@ -25,7 +25,8 @@ constexpr u32 kMsgBlocksOpen = 156, kMsgMove = 167, kMsgCopy = 178, kMsgErase = 
               kMsgGcNoCardToMove = 206, kMsgGcDeviceToMove = 208, kMsgGcExistsToMove = 213, kMsgGcNoRoomToMove = 214,
               kMsgGcNoCardToCopy = 218, kMsgGcDeviceToCopy = 220, kMsgGcCantCopy = 217, kMsgGcExistsToCopy = 225, kMsgGcNoRoomToCopy = 226,
               kMsgGcEmpty = 230, kMsgGcDevice = 232, kMsgGcCard = 234, kMsgGcMoveAsk = 243, kMsgGcCopyAsk = 244,
-              kMsgGcCopying = 249, kMsgGcMoving = 250, kMsgSlotA = 319, kMsgSlotB = 320;
+              kMsgGcCopying = 249, kMsgGcMoving = 250, kMsgSlotA = 319, kMsgSlotB = 320,
+              kMsgSdMenuData = 303;
 constexpr float kWordsAt = 20;                        // the frame of the changing over at which the new words go in
 constexpr int kZoom = 12;                             // frames the window takes to reach the middle
 constexpr float kEdge = 244;                          // name tags stay this side of the picture's edges
@@ -43,8 +44,8 @@ u32 seconds_since_2000(const Clock& c) {
 
 // The icon of a channel; the console's own stand-in for one that cannot be read.
 std::shared_ptr<Picture> picture_of(Shared& s, const Channel& c, bool broken) {
-    if (!broken) return channel_icon(s, c);
-    try { return std::make_shared<Picture>(s.files.arc("corrupt_icon.ash"), "icon", s.set.language, s.files.fonts); }
+    if (!broken && !c.temporary) return channel_icon(s, c);
+    try { return std::make_shared<Picture>(s.files.arc(c.temporary ? "tmptitle_icon.ash" : "corrupt_icon.ash"), "icon", s.set.language, s.files.fonts); }
     catch (const Error&) { return nullptr; }
 }
 
@@ -208,7 +209,11 @@ void DataScreen::read() {
                 else job->free = (int)free;
                 if (s->gc_cards) s->gc_cards->close();
             } else if (!card && channels) {
-                for (u64 id : list_user_channels(s->nand)) {
+                std::vector<u64> ids = list_user_channels(s->nand);
+                const u64 temporary = temporary_title(s->nand);       // listed first
+                const auto at = std::find(ids.begin(), ids.end(), temporary);
+                if (at != ids.end()) std::rotate(ids.begin(), at, at + 1);
+                for (u64 id : ids) {
                     Channel c;
                     Save v;
                     v.id = id;
@@ -216,6 +221,13 @@ void DataScreen::read() {
                     v.title = c.name;
                     v.sub = c.line2;
                     v.blocks = channel_blocks(s->nand, id);
+                    if (id == temporary) {
+                        // Only to be erased; under its own name stands whose it is.
+                        c.temporary = v.no_copy = v.no_move = true;
+                        v.broken = false;
+                        v.title = s->files.text(kMsgSdMenuData);
+                        v.sub = c.name;
+                    }
                     if (job->saves.size() < kPerPage) job->pictures[job->saves.size()] = picture_of(*s, c, v.broken);
                     job->saves.push_back(std::move(v));
                     job->channels.push_back(std::move(c));

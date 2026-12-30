@@ -127,6 +127,8 @@ bool erase_channel(Shared& s, u64 id) {
     if (!delete_meta(s, id) || !delete_contents(s, id)) return false;
     if ((((u32)id & 0xFFFFFF00) == kRemote || empty_title(s, id)) && !delete_title(s, id)) return false;
     delete_downloads(s, (u32)id);
+    // The SD Card Menu's copy is then forgotten too.
+    if (id == temporary_title(s.nand) && s.save_settings) s.save_settings({{"IPL.TID", Bytes(8, 0)}});
     return true;
 }
 

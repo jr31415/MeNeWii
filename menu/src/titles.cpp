@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "compress.h"
+#include "sysconf.h"
 
 namespace mnw {
 
@@ -162,7 +163,14 @@ bool parse_banner(View d, int language, Channel& c) {
     return c.icon.len || c.banner.len || !c.name.empty();
 }
 
+u64 temporary_title(Nand& n) {
+    const Sysconf settings(n);
+    const View v = settings.bytes("IPL.TID");
+    return v.n == 8 ? (u64)v.r32(0) << 32 | v.r32(4) : 0;
+}
+
 std::vector<Channel> find_channels(Nand& n, int language) {
+    const u64 temporary = temporary_title(n);
     std::vector<Channel> v;
     for (const char* hi : {"00010002", "00010001", "00010004"}) {
         std::vector<std::string> ids = n.list(std::string("/title/") + hi);
@@ -171,6 +179,7 @@ std::vector<Channel> find_channels(Nand& n, int language) {
             if (lo.size() != 8 || lo.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
             Channel c;
             set_id(c, std::strtoull((hi + lo).c_str(), nullptr, 16));
+            if (c.id == temporary) continue;
             try { if (!read_channel(n, std::string("/title/") + hi + "/" + lo, language, c)) continue; }
             catch (const Error&) { continue; }        // one damaged title must not hide the others
             if (c.name.empty()) c.name = c.code;

@@ -15,6 +15,7 @@ struct Channel {
     std::shared_ptr<const Bytes> data;                // that file, when it is not in internal memory (a disc's)
     struct Part { u32 off = 0, len = 0; } icon, banner, sound;
     std::array<u8, 16> ratings{};                     // the age ratings, one for each board
+    bool temporary = false;                           // the SD Card Menu's copy (temporary_title)
 };
 
 // The names and the places of the parts, from the start of a channel's file or of a disc's opening.bnr.
@@ -30,6 +31,10 @@ std::string content_path(Nand& n, const std::string& title_dir, u32 index);
 // has what it came for; false if none did.
 bool search_menu_programs(Nand& n, const std::function<bool(const Bytes&)>& found);
 
+// A channel started from the SD Card Menu is run from a copy in the console's memory. The settings file
+// remembers which title that is (IPL.TID): the menu leaves it out of its places, and Data Management
+// lists it as "SD Card Menu Data". 0: there is none.
+u64 temporary_title(Nand& n);
 std::vector<Channel> find_channels(Nand& n, int language);
 // The games, channels and saves there are (types 00010000, 1, 4, 6 and 7), in the order the menu has them.
 std::vector<u64> user_titles(Nand& n);

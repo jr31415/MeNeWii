@@ -2,7 +2,7 @@
 """Reads or changes the settings file of a test console (a Dolphin "Wii" folder).
 
   sysconf.py <Wii folder>                          list the settings
-  sysconf.py <Wii folder> IPL.LNG=3 IPL.CD=1 ...   change or add byte-sized settings"""
+  sysconf.py <Wii folder> IPL.LNG=3 IPL.CD=1 ...   change or add byte-sized settings; 0x... for longer ones"""
 import struct, sys
 
 KINDS = {1: "bigarray", 2: "smallarray", 3: "byte", 4: "short", 5: "long", 6: "longlong", 7: "bool"}
@@ -41,7 +41,7 @@ def main():
         new = bytes.fromhex(v[2:]) if v.startswith("0x") else bytes([int(v)])
         for it in items:
             if it[0] == k: it[2] = new if it[1] > 2 else new.ljust(len(it[2]), b"\0"); break
-        else: items.append([k, 7 if k in ("IPL.CD", "IPL.CD2", "IPL.EULA", "IPL.UPT") else 3, new])
+        else: items.append([k, 6 if len(new) == 8 else 7 if k in ("IPL.CD", "IPL.CD2", "IPL.EULA", "IPL.UPT") else 3, new])
     if len(sys.argv) > 2: save(path, items)
     else:
         for n, k, v in items: print(f"{n:10} {KINDS[k]:10} {len(v):4}  {v[:24].hex()}")
