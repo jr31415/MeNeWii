@@ -112,7 +112,69 @@ bool SdScreen::open() {
     dialog_.drop();
     in_dialog_ = leaving_ = false;
     wait_ = settle_ = 0;
+    forget_card();
     return true;
+}
+
+// --- the card ---------------------------------------------------------------------------
+void SdScreen::forget_card() {
+    if (job_ && !job_->done) s_.background([] {});     // it has the card: let it finish
+    job_.reset();
+    card_ = nullptr;
+    places_.clear();
+    icons_.clear();
+    for (bool& a : asked_) a = false;
+    over_tile_ = -1;
+}
+
+// Reads the names and places, or else the icons of the page shown or of one next to it.
+void SdScreen::start_job(bool names) {
+    if ((!names && !card_) || !s_.card_decrypt || (job_ && !job_->done)) return;
+    int page = -1;
+    if (!names) {
+        for (int d : {0, 1, -1})
+            if (page < 0 && page_ + d >= 0 && page_ + d < kSdPages && !asked_[page_ + d]) page = page_ + d;
+        if (page < 0) return;
+    }
+    std::shared_ptr<Job> job = std::make_shared<Job>();
+    job_ = job;
+    Shared* s = &s_;
+    Nand* card = card_;
+    std::vector<std::pair<int, std::shared_ptr<Channel>>> wanted;
+    if (names) page = page_;
+    else for (int i = 0; i < kPerSdPage; i++) if (const std::shared_ptr<Channel>& c = places_[page * kPerSdPage + i]) wanted.push_back({page * kPerSdPage + i, c});
+    asked_[page] = true;
+    s_.background([s, job, card, names, page, wanted]() mutable {
+        try {
+            if (names) {
+                card = s->open_card ? s->open_card() : nullptr;
+                job->card = card;
+                if (!card) { job->done = true; return; }
+                job->places = SdChannels::read(*card, s->nand, s->card_decrypt, s->set.language);
+                for (int i = 0; i < kPerSdPage; i++) if (const std::shared_ptr<Channel>& c = job->places[page * kPerSdPage + i]) wanted.push_back({page * kPerSdPage + i, c});
+            }
+            for (auto& w : wanted) {
+                // A copy takes the icon's bytes: the screen is reading the names meanwhile.
+                Channel c = *w.second;
+                if (SdChannels::icon(*card, s->nand, s->card_decrypt, c)) job->icons.push_back({w.first, channel_icon(*s, c)});
+            }
+        } catch (const std::exception&) {}
+        job->done = true;
+    });
+}
+
+void SdScreen::take_job() {
+    if (!job_ || !job_->done) return;
+    if (job_->card) card_ = job_->card;
+    if (!job_->places.empty()) {
+        places_ = std::move(job_->places);
+        icons_.assign(kSdPlaces, nullptr);
+    }
+    if (!icons_.empty()) for (auto& i : job_->icons) {
+        icons_[i.first] = std::move(i.second);
+        if (icons_[i.first]) icons_[i.first]->shuffle();
+    }
+    job_.reset();
 }
 
 // --- the welcome ------------------------------------------------------------------------
@@ -171,6 +233,7 @@ void SdScreen::turn(int dir) {
 // Nothing in the slot: the box says so, and stays. A card: it is read, with the box saying so.
 void SdScreen::look() {
     if (!s_.card) {
+        if (card_) forget_card();
         if (box_state_ != kNothing) { box_state_ = kNothing; box_p_.once(box_in_); spin_p_ = Play(); }
         return;
     }
@@ -179,7 +242,9 @@ void SdScreen::look() {
         box_p_.once(load_in_);
         spin_p_.start(spin_);
         spin_p_.loop = true;
-    } else if (box_state_ == kLoading && box_p_.done()) {
+        forget_card();
+        start_job(true);
+    } else if (box_state_ == kLoading && box_p_.done() && (!job_ || job_->done)) {
         box_state_ = kGoing;
         box_p_.once(load_out_);
     } else if (box_state_ == kGoing && box_p_.done()) box_state_ = kNoBox;       // box_p_ stays at its end: read
@@ -215,14 +280,30 @@ bool SdScreen::step(bool input) {
         if (input && wait_++ >= kWelcomeAfter) { help_ = false; page_dialog(0); if (!in_dialog_) welcomed_ = true; }
         return false;
     }
+    take_job();
     if (settle_) settle_--; else look();
+    if (box_state_ != kLoading && !places_.empty()) {
+        start_job(false);
+        // Icons far from the page shown are let go.
+        for (int pg = 0; pg < kSdPages; pg++)
+            if (asked_[pg] && std::abs(pg - page_) > 2 && !job_) {
+                asked_[pg] = false;
+                for (int i = 0; i < kPerSdPage; i++) icons_[pg * kPerSdPage + i].reset();
+            }
+    }
+    for (const std::shared_ptr<Picture>& i : icons_) if (i) i->advance();
 
     bool now[kTargets] = {};
     if (input) for (const Pointer& p : s_.ptr) if (p.on) for (int t = 0; t < kTargets; t++) if (under(t, p) && (!turning_ || t >= kHelp)) now[t] = true;
     for (int t = 0; t < kTargets; t++) if (now[t] != over_[t]) focus(t, now[t]);
     if (now[kWiiMenu]) balloons_.point(s_.files.text(kWiiMenuName), {-229, -106});
     else if (now[kHelp]) balloons_.point(s_.files.text(kHelpName), {229, -114, -274, 248});
-    else balloons_.drop();
+    else {
+        int on = -1;
+        if (input && !turning_) for (const Pointer& q : s_.ptr) if (q.on && on < 0) on = tile_under(q);
+        point_tile(on);
+    }
+    for (int i = 0; i < kPerSdPage; i++) if (i != over_tile_ && glow_p_[i].a == glow_on_ && glow_p_[i].done()) glow_p_[i].once(glow_off_);
     if (!input) return false;
 
     auto pressed = [&](int t) { return s_.pressed(kA, [&](const Pointer& p) { return under(t, p); }); };
@@ -248,17 +329,42 @@ bool SdScreen::step(bool input) {
     return false;
 }
 
+int SdScreen::tile_under(const Pointer& p) {
+    if (places_.empty() || box_state_ != kNoBox) return -1;
+    for (int i = 0; i < kPerSdPage; i++)
+        if (grid_->hit(fmt("N_Ch_c%02d", i + 1), p.x, p.y, s_.proj)) return places_[page_ * kPerSdPage + i] ? i : -1;
+    return -1;
+}
+
+// The channel pointed at glows, is named, and is announced as on the first screen.
+void SdScreen::point_tile(int i) {
+    if (i != over_tile_) {
+        over_tile_ = i;
+        if (i >= 0) {
+            s_.hover("WIPL_SE_CH_TARGETTING", [&](const Pointer& p) { return tile_under(p) == i; }, true);
+            glow_p_[i].once(glow_on_);
+        }
+    }
+    if (i < 0) { balloons_.drop(); return; }
+    const Mtx& m = mats_[i];
+    balloons_.point(places_[page_ * kPerSdPage + i]->name, {m.m[0][3], m.m[1][3] - 70, -244, 244, 19, 20, true});
+}
+
 // --- picture ----------------------------------------------------------------------------
 void SdScreen::tile(int page, int i, const Mtx& m, float alpha) {
     if (page < 0 || page >= kSdPages) return;
+    if (page == page_) mats_[i] = m;
     const Projection& p = s_.proj;
     const float hw = kTileW / 2 * m.m[0][0] * p.kx, hh = kTileH / 2 * m.m[1][1] * p.ky, cx = p.cx + m.m[0][3] * p.kx, cy = p.cy - m.m[1][3] * p.ky;
     auto edge = [](float v) { return (int)std::ceil(v - 7.0f / 12); };
     const int x0 = edge(cx - hw), x1 = edge(cx + hw), y0 = edge(cy - hh), y1 = edge(cy + hh);
     if (x1 <= 0 || y1 <= 0 || x0 >= gfx::kW || y0 >= gfx::kH) return;
     gfx::scissor(x0, y0, x1 - x0, y1 - y0);
-    noise_->apply(std::fmod(noise_t_ + starts_[i], (float)noise_->frames));
-    empty_->draw(p, m, alpha);
+    if (Picture* icon = icons_.empty() ? nullptr : icons_[page * kPerSdPage + i].get()) icon->draw(p, m, alpha);
+    else {
+        noise_->apply(std::fmod(noise_t_ + starts_[i], (float)noise_->frames));
+        empty_->draw(p, m, alpha);
+    }
     gfx::scissor_off();
 }
 
@@ -278,6 +384,7 @@ void SdScreen::draw() {
     for (const Play& q : press_p_) q.apply();
     bar_->draw_only("background", p);
     grid_->draw(p);
+    for (int i = 0; i < kPerSdPage; i++) if (glow_p_[i].a && !turning_) { glow_p_[i].apply(); glow_->draw(p, mats_[i]); }
     for (const char* n : {"N_Top", "N_T"}) bar_->draw_only(n, p);
     balloons_.draw();
     if (box_state_ != kNoBox) {

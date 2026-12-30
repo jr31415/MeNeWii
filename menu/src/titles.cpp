@@ -44,13 +44,19 @@ bool read_channel(Nand& n, const std::string& dir, int language, Channel& c) {
 
 }  // namespace
 
+bool banner_names(View d, size_t imet, int language, Channel& c) {
+    if (!d.tag(imet, "IMET")) return false;
+    auto line = [&](int l, int k) { return trim(utf16be(d, imet + 28 + l * 84 + k * 42, 42)); };
+    for (int l : {language, 1, 0, 2, 3, 4, 5, 6, 9, 7, 8})
+        if (l >= 0 && l < 10 && !(c.name = line(l, 0)).empty()) { c.line2 = line(l, 1); return true; }
+    return false;
+}
+
 bool parse_banner(View d, int language, Channel& c) {
     size_t o = 0;
     for (size_t at : {0x40, 0x80}) if (d.tag(at, "IMET") && d.n > at + 0x5C4 && d.r32(at + 0x5C0) == 0x55AA382D) o = at;
     if (!o) return false;                             // system title without a picture
-    auto line = [&](int l, int k) { return trim(utf16be(d, o + 28 + l * 84 + k * 42, 42)); };
-    std::vector<int> pick = {language, 1, 0, 2, 3, 4, 5, 6, 9, 7, 8};
-    for (int l : pick) if (l >= 0 && l < 10 && !(c.name = line(l, 0)).empty()) { c.line2 = line(l, 1); break; }
+    banner_names(d, o, language, c);
     size_t base = o + 0x5C0;
     Archive a(d.from(base));
     for (const auto& f : a.files) {

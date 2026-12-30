@@ -1,0 +1,26 @@
+// The channels saved on an SD card, as the Wii Menu lists them (its functions are those of the
+// wii-ipl decompilation, iplNandSDWorker): /private/wii/title/<code>/content.bin holds a channel, the
+// start of it (its names and its icon) encrypted with the console's own key for SD cards, and
+// /private/wii/loc.dat which of the 240 places each one is in. Nothing is written to the card.
+#pragma once
+#include <functional>
+
+#include "titles.h"
+
+namespace mnw {
+
+// Decrypts, in place, a multiple of 16 bytes (AES-128 in CBC mode) with the console's SD card key,
+// which never leaves the console. False: it could not be done.
+using CardDecrypt = std::function<bool(const u8 iv[16], Bytes& data)>;
+
+constexpr int kSdPlaces = 240;                        // twenty pages of twelve
+
+class SdChannels {
+public:
+    // The channels of the card by place; null where a place is empty. Names only: see icon().
+    static std::vector<std::shared_ptr<Channel>> read(Nand& card, Nand& console, const CardDecrypt& decrypt, int language);
+    // Reads a channel's icon off the card into it, to be taken out with load_part. False: damaged.
+    static bool icon(Nand& card, Nand& console, const CardDecrypt& decrypt, Channel& c);
+};
+
+}  // namespace mnw

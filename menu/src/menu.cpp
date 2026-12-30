@@ -21,23 +21,30 @@ std::vector<Slot> load_slots(Shared& s) {
         const Channel& c = all[at[k]];
         v[k].kind = Slot::kChannel;
         v[k].ch = std::make_shared<Channel>(c);
-        try { v[k].icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
-        catch (const Error&) {}                       // the channel stays usable without its picture
-        if (Picture* p = v[k].icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
-            bool intro = ends_with(p->layout.anim_files().back(), "_start");
-            p->clips = {intro ? p->clips.back() : p->clips.front()};
-            p->clips[0].at = intro ? 1 : -22;         // they get going once the screen has appeared
-            if (c.code.compare(0, 3, "HAB") == 0) {
-                p->clips[0].len = 630;
-                static const char kTitle[] = "JEGFSIN";                                         // the name is there once per language
-                int l = s.set.language >= 0 && s.set.language < 7 ? s.set.language : 1;
-                for (Pane& q : p->layout.panes) if (q.name.compare(0, 8, "P_title_") == 0) q.show(q.name.size() > 8 && q.name[8] == kTitle[l]);
-            }
-        }
+        v[k].icon = channel_icon(s, c);
     }
     return v;
 }
 }  // namespace
+
+std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
+    std::shared_ptr<Picture> icon;
+    try { icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
+    catch (const Error&) {}                           // the channel stays usable without its picture
+    if (Picture* p = icon.get()) if (p->scripted && p->clips.size() > 1) {     // what these programs do without data from the internet
+        bool intro = ends_with(p->layout.anim_files().back(), "_start");
+        p->clips = {intro ? p->clips.back() : p->clips.front()};
+        p->clips[0].at = intro ? 1 : -22;         // they get going once the screen has appeared
+        if (c.code.compare(0, 3, "HAB") == 0) {
+            p->clips[0].len = 630;
+            static const char kTitle[] = "JEGFSIN";                                         // the name is there once per language
+            int l = s.set.language >= 0 && s.set.language < 7 ? s.set.language : 1;
+            for (Pane& q : p->layout.panes) if (q.name.compare(0, 8, "P_title_") == 0) q.show(q.name.size() > 8 && q.name[8] == kTitle[l]);
+        }
+    }
+    return icon;
+}
+
 
 Menu::Menu(Shared& s, bool health) : s_(s) { if (health) health_.reset(new HealthScreen(s)); }
 

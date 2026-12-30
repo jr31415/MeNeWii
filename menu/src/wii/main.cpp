@@ -15,6 +15,7 @@
 #include <ctime>
 
 #include "aim.h"
+#include "card.h"
 #include "disc.h"
 #include "gfx_gx.h"
 #include "menu.h"
@@ -284,11 +285,12 @@ struct CardSlot {
     const bool on = __io_wiisd.startup() || true;     // the slot answers even while it is empty
     int wait = 0;
     ~CardSlot() { __io_wiisd.shutdown(); }
-    void poll(bool& card) {
-        if (wait-- > 0) return;
+    void poll(bool& card, mutex_t busy) {
+        if (wait-- > 0 || LWP_MutexTryLock(busy)) return;    // the card is being taken up
         wait = 60;
         __io_wiisd.startup();                         // a card put in since has to be started
         card = __io_wiisd.isInserted();
+        LWP_MutexUnlock(busy);
     }
 };
 
@@ -391,6 +393,9 @@ Chosen run() {
     DiscDrive drive(set.region);
     UsbKeyboard keyboard;
     CardSlot card;
+    WiiCard sd;                                       // after the slot: let go of before the slot is shut
+    sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
+    sh.card_decrypt = wii_card_decrypt;
     // Everything else is loaded while the health and safety notice is up.
     struct Loader { Menu& menu; std::string problem; } loader{menu, ""};
     lwp_t thread;
@@ -405,7 +410,7 @@ Chosen run() {
         keyboard.read(sh);
         read_clock(sh.clock, sh.clock_shift);
         drive.poll(sh.disc);
-        card.poll(sh.card);
+        card.poll(sh.card, sd.lock);
         out.play(sh.sounds);
         menu.step();
         wii_step_remotes();

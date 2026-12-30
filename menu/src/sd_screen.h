@@ -1,6 +1,8 @@
 // The SD Card Menu: twenty pages for the channels on the card, from the console's own
 // sdChanSel and sdButton layouts, with its welcome and the box that says how the card is.
 #pragma once
+#include <atomic>
+
 #include "dialog.h"
 
 namespace mnw {
@@ -25,6 +27,18 @@ private:
     void page_dialog(int to);                         // the welcome's or the help's page
     void tile(int page, int i, const Mtx& m, float alpha);
     static std::string welcome_path();
+    // Work on the card goes on beside the picture: first the names and places, then icons by page.
+    struct Job {
+        std::atomic<bool> done{false};
+        Nand* card = nullptr;                             // the card taken up, and what was found on it
+        std::vector<std::shared_ptr<Channel>> places;     // (the first job)
+        std::vector<std::pair<int, std::shared_ptr<Picture>>> icons;    // by place
+    };
+    void start_job(bool names);
+    void take_job();
+    void forget_card();
+    int tile_under(const Pointer& p);
+    void point_tile(int i);
     bool welcome_due();
     void welcome_done();
 
@@ -43,6 +57,13 @@ private:
     bool in_dialog_ = false, help_ = false, welcomed_ = false, leaving_ = false;
     int dialog_page_ = 0, wait_ = 0;                  // frames until the welcome comes up
     int settle_ = 0;                                  // frames left before the box, after the welcome
+    Nand* card_ = nullptr;                            // the card's files, while there is one that can be read
+    std::shared_ptr<Job> job_;
+    std::vector<std::shared_ptr<Channel>> places_;    // the card's channels by place; empty until read
+    std::vector<std::shared_ptr<Picture>> icons_;
+    bool asked_[20] = {};                             // pages whose icons have been read, or are being
+    int over_tile_ = -1;                              // of the page shown
+    Mtx mats_[12];                                    // where its tiles were drawn
 };
 
 }  // namespace mnw

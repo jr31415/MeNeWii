@@ -18,6 +18,9 @@ struct Channel {
 // The names and the places of the parts, from the start of a channel's file or of a disc's opening.bnr.
 bool parse_banner(View d, int language, Channel& c);
 
+// The names alone, from the "IMET" block at `imet`; false if it is not there or has none.
+bool banner_names(View d, size_t imet, int language, Channel& c);
+
 // Content `index` of an installed title, following contents shared between titles. "" if absent.
 std::string content_path(Nand& n, const std::string& title_dir, u32 index);
 

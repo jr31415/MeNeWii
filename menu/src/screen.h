@@ -1,6 +1,7 @@
 // What the menu's screens share: the console, the menu's files, the picture's proportions and
 // the pointers. Times are frames, as in the console's own animations.
 #pragma once
+#include "sd_channels.h"
 #include "files.h"
 #include "netconfig.h"
 #include "sound.h"
@@ -19,6 +20,10 @@ struct Pointer {                                      // one Wii Remote, or the 
     int lights = 0;
     float light_x[4] = {}, light_y[4] = {};
 };
+
+struct Shared;
+// A channel's icon, set going as the menu's grid has it; null if it cannot be made.
+std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c);
 
 struct Shared {
     Nand& nand;
@@ -58,6 +63,10 @@ struct Shared {
     std::function<void(std::function<void()>)> background = [](std::function<void()> f) { f(); };
     DiscInfo disc{};                                  // what the disc drive holds, kept up to date by the platform
     bool card = false;                                // an SD card is in the slot, kept up to date likewise
+    // The card's files, opened afresh and held open until the next call; null if it cannot be read. And the console's own
+    // decryption for what channels are saved as. Both empty where there is no card slot.
+    std::function<Nand*()> open_card{};
+    CardDecrypt card_decrypt{};
     // From a keyboard on a USB port, also kept up to date by the platform: what was typed since the
     // last frame (characters, 8 Backspace, 13 Enter, 27 Escape), and whether Backspace is still down.
     std::vector<u32> typed{};
