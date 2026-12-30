@@ -77,7 +77,7 @@ MeNeWii applies the mods itself; nothing else is needed on the card. What it doe
 
 Not done: **a mod's own save game** (`<savegame>`) is ignored, so **the mod saves over the game's ordinary save**; code injection (`ocarina`); mods on a USB drive or the network (the XML files and their files have to be on the SD card, which must be FAT32).
 
-Tried in Dolphin with Wii Sports + Wii Sports Resort and made-up mods (part of a file, whole files, a folder, a program and a memory patch). **Never yet on a console**, and backups with mods need d2x, which Dolphin does not have. How it works is in `src/boot/`: `patch_disc.cpp` builds the new file table, `patcher.cpp` finds each program's disc reads, and `resident.cpp` is the part that stays beside the game and answers them.
+Tried in Dolphin with Wii Sports + Wii Sports Resort and made-up mods (part of a file, whole files, a folder, a program and a memory patch). **On a console** the first try ended in the game's disc error; the start of the SD card has been rewritten since (`resident.cpp`) and has not been tried there yet. Before it starts a game, the booter now puts a read to the part that will serve it, and says what failed if it cannot. Backups with mods need d2x, which Dolphin does not have. How it works is in `src/boot/`: `patch_disc.cpp` builds the new file table, `patcher.cpp` finds each program's disc reads, and `resident.cpp` is the part that stays beside the game and answers them.
 
 ## Build
 
