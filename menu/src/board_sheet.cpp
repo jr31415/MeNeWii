@@ -17,6 +17,8 @@ constexpr int kPageFrames = 20;                       // ... over these, setting
 // Pulled with B: still this near to where it was taken hold of, then faster as the square of the
 // distance (measured on the Wii Menu), with a sound every so often.
 constexpr float kStill = 42, kPull = 4800, kPullSound = 128;
+constexpr float kLeap = 120;                          // farther than a hand goes in a frame
+constexpr int kBelieve = 8;                           // frames after which it did go there
 // The layout turns its pair of side arrows a quarter: the "right" one is above, the "left" one below.
 const char* const kArrow[2] = {"N_ArwR", "N_ArwL"};
 const char* const kArrowHit[2] = {"B_ArwR", "B_ArwL"};
@@ -315,12 +317,18 @@ bool BoardSheet::pull(bool input) {
             pull_x_ = p.x;
             pull_y_ = p.y;
             pull_dy_ = 0;
+            leapt_ = 0;
         }
         return puller_ >= 0;
     }
     const Pointer& p = s_.ptr[puller_];
     if (!input || !(p.held & kB)) { puller_ = -1; return false; }
-    if (p.on) pull_dy_ = p.y - pull_y_;
+    // A remote aimed near the edge of what its camera sees can report a place far off for a moment,
+    // and the speed goes with the square of the distance: a leap is only believed if it lasts.
+    if (p.on) {
+        const float dy = p.y - pull_y_;
+        if (std::fabs(dy - pull_dy_) < kLeap || ++leapt_ > kBelieve) pull_dy_ = dy, leapt_ = 0;
+    }
     const float to = std::min(most(), std::max(0.0f, at_ + pull_speed()));
     pulled_ += to - at_;
     if (std::fabs(pulled_) > kPullSound) {
@@ -339,10 +347,16 @@ void BoardSheet::scroll(int dir) {
     from_ = at_;
     to_ = to;
     moving_ = 1;
-    s_.play("WIPL_SE_MESSAGE_SCROLL");
+    // A sound that goes on for as long as it is held: it is stopped when the page is.
+    Sounds* a = s_.sounds;
+    if (!a || !a->playing(roll_)) roll_ = s_.play("WIPL_SE_MESSAGE_SCROLL");
 }
 
 void BoardSheet::step(bool input) {
+    if (roll_ && (!shown_ || closing_ || !moving_)) {
+        if (Sounds* a = s_.sounds) a->stop(roll_, 4);
+        roll_ = 0;
+    }
     if (!shown_) return;
     t_++;
     const bool growing = !zoom_p_.done();

@@ -94,6 +94,8 @@ private:
     float at_ = 0, from_ = 0, to_ = 0;                // how far it is scrolled, layout units
     int moving_ = 0;                                  // frames of the scroll under way
     int puller_ = -1;                                 // the pointer pulling at the page
+    int leapt_ = 0;                                   // frames the pointer has seemed to be far from where it was
+    int roll_ = 0;                                    // the sound of the page going up or down
     float pull_x_ = 0, pull_y_ = 0, pull_dy_ = 0;     // where it took hold and how far down it is, pixels
     float pulled_ = 0;                                // units pulled since the last sound of it
 };

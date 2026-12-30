@@ -45,8 +45,10 @@ int why_down() {
 
 int through() {
     s32 up = -EAGAIN;
+    report("net: test begins");
+    const u64 from = gettime();
     for (int i = 0; i < 100 && up == -EAGAIN; i++) { up = net_init(); if (up == -EAGAIN) usleep(100 * 1000); }
-    report("net: up %d", (int)up);
+    report("net: up %d after %u ms", (int)up, (unsigned)diff_msec(from, gettime()));
     if (up < 0) { const int why = why_down(); report("net: why down %d", why); return why; }
     const hostent* host = net_gethostbyname(kServer);
     if (!host || !host->h_addr_list || !host->h_addr_list[0]) { report("net: the test server's name was not found"); return -52100; }
@@ -195,7 +197,11 @@ void wii_start_net_test() {
 }
 
 int wii_poll_net_test() {
-    if (!result && diff_sec(started, gettime()) >= kGiveUp) return -1;
+    if (!result && diff_sec(started, gettime()) >= kGiveUp) {
+        static u64 said = 0;
+        if (said != started) report("net: the test has not come back in %d seconds", kGiveUp), said = started;
+        return -1;
+    }
     return result;
 }
 
