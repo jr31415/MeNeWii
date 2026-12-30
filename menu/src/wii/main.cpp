@@ -479,13 +479,13 @@ struct Chosen {
 };
 
 // A program as the booter takes it, with the words to start it with.
-std::shared_ptr<Bytes> for_booter(const Bytes& dol, const std::vector<std::string>& words = {}) {
+std::shared_ptr<Bytes> for_booter(const Bytes& dol, const std::vector<std::string>& words = {}, int slot = 0, u64 title = 0) {
     std::string args;
     for (const std::string& w : words) { args += w; args += '\0'; }
     if (!args.empty()) args += '\0';
     if (args.size() > backup::kMostArgs) args.clear();
     std::shared_ptr<Bytes> out = std::make_shared<Bytes>(sizeof(backup::Program) + dol.size() + args.size());
-    const backup::Program head{backup::kProgram, (u32)dol.size(), (u32)args.size(), {}};
+    const backup::Program head{backup::kProgram, (u32)dol.size(), (u32)args.size(), (u32)slot, (u32)(title >> 32), (u32)title, {}};
     std::memcpy(out->data(), &head, sizeof head);
     std::memcpy(out->data() + sizeof head, dol.data(), dol.size());
     std::memcpy(out->data() + sizeof head + dol.size(), args.data(), args.size());
@@ -498,9 +498,22 @@ void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard&
         Volume* v = which.volume ? (usb.ready() ? (Volume*)&usb : nullptr) : (sd.ready() ? &sd : nullptr);
         u8 key[16];
         Bytes dol;
-        if (!v || !wii_common_key(key) || !wad_program(*v, which.path, key, &dol)) { c.problem = "The channel's program could not be read from the file."; return; }
-        c.program = for_booter(dol);
-        report("backup: %s is run, %u bytes", which.key.c_str(), (unsigned)dol.size());
+        if (!v || !wii_common_key(key)) { c.problem = "The channel's file could not be read."; return; }
+        if (wad_program(*v, which.path, key, &dol)) {
+            c.program = for_booter(dol);
+            report("backup: %s is run, %u bytes", which.key.c_str(), (unsigned)dol.size());
+            return;
+        }
+        // It has data of its own: unpacked onto the card, and run under d2x, which serves it from there.
+        const int slot = find_cios(nand);
+        Unpacked u;
+        std::string why = "there is no d2x cIOS";
+        if (!slot || !sd.ready() || !wad_channel(*v, which.path) || !wad_unpack(*v, which.path, key, nand, sd, sd, u, why)) {
+            c.problem = "The channel could not be started: " + why + ".";
+            return;
+        }
+        c.program = for_booter(u.program, {}, slot, u.title);
+        report("backup: %s is run with IOS%d from the card's copy, %u bytes", which.key.c_str(), slot, (unsigned)u.program.size());
         return;
     }
     const int slot = find_cios(nand);

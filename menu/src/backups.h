@@ -39,6 +39,19 @@ Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]);
 // read the program from an installed title, the program itself is taken. `dol` null: only asked whether.
 bool wad_program(Volume& v, const std::string& path, const u8 common_key[16], Bytes* dol);
 
+// A channel with data of its own (Virtual Console, WiiWare) reaches it through the system, by the
+// channel's number. So it is unpacked onto the SD card in the shape of the console's memory, and d2x
+// is told to serve that in the memory's place (booter.cpp). Its saves are made there too.
+constexpr const char* kEmuNand = "/menewii/nand";
+bool wad_channel(Volume& v, const std::string& path);   // whether a WAD is such a channel
+struct Unpacked {
+    std::uint64_t title = 0;
+    Bytes program;                                    // ready to run (.dol)
+};
+// Unpacks what is not on the card already, and hands back the channel's program. `console`: its own
+// memory, only read, for the parts channels share. False, with `why`, if it cannot be done.
+bool wad_unpack(Volume& from, const std::string& path, const u8 common_key[16], Nand& console, Volume& card, CardStore& store, Unpacked& out, std::string& why);
+
 // Where a program may be put: between the low words the system keeps and the program that puts it
 // there, or in the second memory below where it waits to be put.
 constexpr u32 kProgramLow = 0x80003400, kProgramHigh = 0x81330000, kProgramLow2 = 0x90000000, kProgramHigh2 = 0x92000000;
@@ -81,7 +94,7 @@ struct BackupSource : ChannelSource {
 private:
     std::shared_ptr<const Bytes> banner(const Backup& b);
     bool from_cache(const Backup& b, int language, std::uint64_t size, Channel& c);
-    void to_cache(const Backup& b, int language, std::uint64_t size, const Channel& c, const Bytes& data);
+    void to_cache(const Backup& b, int language, std::uint64_t size, u32 runs, const Channel& c, const Bytes& data);
     std::string last_key_;                            // the banner read last is kept: icon, picture and
     std::shared_ptr<const Bytes> last_;               // sound are asked for one after another
 };

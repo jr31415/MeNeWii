@@ -27,6 +27,8 @@ struct Order {
 // it is to be started with, if any: each ended by a nought, and one more nought at the end.
 constexpr u32 kProgram = 0x4D4E5744;                  // "MNWD"
 constexpr u32 kMostArgs = 1024;
-struct Program { u32 magic, size, args, spare[5]; };
+// A channel unpacked on the SD card is run under the cIOS in `slot`, with the card's copy in the place
+// of the console's memory; `slot` 0 for any other program.
+struct Program { u32 magic, size, args, slot, title_high, title_low, spare[2]; };
 
 }  // namespace backup

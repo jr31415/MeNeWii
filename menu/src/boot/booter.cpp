@@ -6,6 +6,8 @@
 // partition, and then the disc's own apploader says what to load where.
 #include <gccore.h>
 #include <ogc/conf.h>
+#include <ogc/es.h>
+#include <ogc/isfs.h>
 #include <ogc/machine/processor.h>
 #include <unistd.h>
 
@@ -22,6 +24,7 @@ alignas(32) u8 tmd_bytes[di::kTmdBytes];
 alignas(32) backup::Order order;                      // the menu's, if the game is a backup
 u8 disc_id[32];                                       // the disc's first bytes, kept
 alignas(32) u8 buf[0x2000];
+const char* starting = "disc";                        // what fail() says could not be started
 alignas(32) char words[backup::kMostArgs];              // a program is started with these
 
 constexpr u32 kApploader = 0x81200000, kApploaderRoom = 0x100000;
@@ -47,7 +50,7 @@ volatile u32& low(u32 at) { return *(volatile u32*)(0x80000000 + at); }
     VIDEO_SetBlack(false);
     VIDEO_Flush();
     VIDEO_WaitVSync();
-    std::printf("\n\n  The disc could not be started:\n  %s.\n", what);
+    std::printf("\n\n  The %s could not be started:\n  %s.\n", starting, what);
     sleep(6);
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
     for (;;) {}
@@ -118,7 +121,10 @@ void set_low_memory(u32 tv) {
 
 // A program in place of a game: its parts are put where it says, under the IOS MeNeWii ran under (with
 // the same access to the hardware), and it is entered. The menu checked that the parts fit.
-[[noreturn]] void run_program(const u8* dol, u32 h_size, u32 args) {
+// What an installed channel expects to find, for one started from its unpacked copy.
+struct Channel { u32 tv, ios, code; };
+
+[[noreturn]] void run_program(const u8* dol, u32 h_size, u32 args, const Channel* channel = nullptr) {
     struct Head { u32 from[18], to[18], len[18], bss, bss_len, entry; };
     Head h;
     std::memcpy(&h, dol, sizeof h);
@@ -149,8 +155,112 @@ void set_low_memory(u32 tv) {
         mark[3] = args;
         DCFlushRange(mark, 16);
     }
+    if (channel) {                                    // after the shutdown, which wipes some of these
+        set_low_memory(channel->tv);
+        low(0) = channel->code;                       // the channel's four letters, where a disc's name goes
+        low(4) = 0;
+        low(0x34) = 0;                                // the program finds where its memory ends itself
+        std::memset((void*)0x817FE000, 0, 0x2000);
+        low(0xF4) = 0x817FE000;
+        low(0x3140) = channel->ios << 16 | 0xFFFF;    // the IOS it expects to be running
+        low(0x3180) = channel->code;
+        low(0x3188) = low(0x3140);
+        DCFlushRange((void*)0x817FE000, 0x2000);
+        DCFlushRange((void*)0x80000000, 0x100);
+        DCFlushRange((void*)0x80003140, 0x60);
+    }
     ((void (*)())h.entry)();
     for (;;) {}
+}
+
+// A Virtual Console or WiiWare channel, unpacked on the SD card (backups.h). d2x serves that folder
+// in the place of the channels' part of the console's memory, so nothing of the channel's is written to
+// the console. Partly: the system's own files are still the console's. (How d2x is asked was read in
+// its source and in USB Loader GX's; see the README.)
+[[noreturn]] void run_channel(const u8* dol, u32 size, u32 slot, u32 high, u32 low_word) {
+    constexpr const char* kFolder = "/menewii/nand";
+    constexpr u32 kSdHc = 1;                          // d2x's mode: from the SD card, the rest the console's
+    starting = "channel";
+    need(IOS_ReloadIOS((int)slot) >= 0, "the custom IOS is not installed");
+    alignas(32) static char name[64];
+    alignas(32) static u32 first[8], mode[8];
+    alignas(32) static char folder[32];
+    alignas(32) static ioctlv vec[2];
+
+    // The card, taken up by the IOS itself.
+    std::strcpy(name, "fat");
+    s32 fd = IOS_Open(name, 0);
+    need(fd >= 0, "the custom IOS cannot serve files (it is not d2x)");
+    first[0] = 0;                                     // the first partition
+    DCFlushRange(first, sizeof first);
+    vec[0] = {first, 4};
+    const bool numbered = IOS_GetRevision() >= 21 && IOS_GetRevision() != 65280;
+    need(IOS_Ioctlv(fd, 0xF0, numbered ? 1 : 0, 0, vec) >= 0, "the custom IOS could not read the SD card");
+    IOS_Close(fd);
+
+    std::strcpy(name, "/dev/fs");
+    fd = IOS_Open(name, 0);
+    need(fd >= 0, "the file system could not be opened");
+    mode[0] = kSdHc;
+    std::memset(folder, 0, sizeof folder);
+    std::strcpy(folder, kFolder);
+    DCFlushRange(mode, sizeof mode);
+    DCFlushRange(folder, sizeof folder);
+    vec[0] = {mode, 4};
+    vec[1] = {folder, sizeof folder};
+    need(IOS_Ioctlv(fd, 100, 2, 0, vec) >= 0, "the custom IOS could not stand the card in for the console's memory");
+    // Asked back: without this the channel would write to the console's own memory.
+    mode[0] = 0;
+    std::memset(folder, 0, sizeof folder);
+    DCFlushRange(mode, sizeof mode);
+    DCFlushRange(folder, sizeof folder);
+    vec[0] = {mode, 4};
+    vec[1] = {folder, sizeof folder};
+    const s32 told = IOS_Ioctlv(fd, 101, 0, 2, vec);
+    DCInvalidateRange(mode, sizeof mode);
+    DCInvalidateRange(folder, sizeof folder);
+    need(told >= 0 && (mode[0] & kSdHc) && !std::strncmp(folder, kFolder, sizeof folder), "the custom IOS did not confirm that the card stands in");
+    IOS_Close(fd);
+
+    // The console is told which channel this is, as if it had started it from its own memory.
+    alignas(32) static u8 certs[0x1000];
+    alignas(32) static u8 ticket[0x2C0];
+    static u32 key_id;
+    need(ISFS_Initialize() >= 0, "the file system could not be read");
+    auto read = [&](const char* path, void* to, u32 room) -> u32 {
+        std::strcpy(name, path);
+        const s32 file = ISFS_Open(name, ISFS_OPEN_READ);
+        if (file < 0) return 0;
+        const s32 n = ISFS_Read(file, to, room);
+        ISFS_Close(file);
+        return n > 0 ? (u32)n : 0;
+    };
+    char tmd_path[64];
+    std::snprintf(tmd_path, sizeof tmd_path, "/title/%08x/%08x/content/title.tmd", (unsigned)high, (unsigned)low_word);
+    const u32 tmd_len = read(tmd_path, tmd_bytes, sizeof tmd_bytes);
+    need(tmd_len >= 0x1E4 && di::word(tmd_bytes + 0x18C) == high && di::word(tmd_bytes + 0x190) == low_word, "its copy on the SD card could not be read");
+    const u32 certs_len = read("/sys/cert.sys", certs, sizeof certs);
+    need(certs_len > 0, "the console's certificates could not be read");
+    ISFS_Deinitialize();
+    // A ticket with nothing in it but what is asked: d2x does not check its signature.
+    std::memset(ticket, 0, sizeof ticket);
+    *(u32*)ticket = 0x00010001;
+    std::strcpy((char*)ticket + 0x140, "Root-CA00000001-XS00000003");
+    *(u32*)(ticket + 0x1DC) = high;
+    *(u32*)(ticket + 0x1E0) = low_word;
+    std::memset(ticket + 0x222, 0xFF, 0x40);          // every content may be read
+    DCFlushRange(ticket, sizeof ticket);
+    need(ES_Identify((const signed_blob*)certs, certs_len, (const signed_blob*)tmd_bytes, tmd_len, (const signed_blob*)ticket, 0x2A4, &key_id) >= 0, "the console would not take it as that channel");
+
+    Channel channel{0, tmd_bytes[0x18B], low_word};
+    const bool pal = CONF_GetRegion() == CONF_REGION_EU;
+    GXRModeObj* m = picture(pal, channel.tv);
+    VIDEO_Init();
+    VIDEO_Configure(m);
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    run_program(dol, size, 0, &channel);
 }
 
 }  // namespace
@@ -165,6 +275,10 @@ int main() {
         DCInvalidateRange((void*)left, sizeof *program + program->size + backup::kMostArgs);
         left->magic = 0;                              // so that it is run once
         DCFlushRange(left, 32);
+        if (program->slot) {
+            CONF_Init();
+            run_channel((const u8*)(program + 1), program->size, program->slot, program->title_high, program->title_low);
+        }
         run_program((const u8*)(program + 1), program->size, program->args);
     }
     if (left->magic == backup::kMagic && left->list.num <= backup::kMostRuns) {

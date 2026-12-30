@@ -1,5 +1,7 @@
 #include "backups.h"
 
+#include "compress.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -479,6 +481,117 @@ bool app_program(Volume& card, const std::string& folder, Bytes* dol) {
     return false;
 }
 
+bool wad_channel(Volume& v, const std::string& path) {
+    Wad w;
+    Bytes count;
+    return wad_layout(v, path, w) && w.title >> 32 == 0x00010001 && v.read(path, w.tmd_at + 0x1DE, 2, count) && View(count).r16(0) >= 2;
+}
+
+namespace {
+// One of a WAD's contents, decrypted, written to the card a piece at a time. Its check sum must agree.
+bool unpack_part(Volume& from, const std::string& path, const WadPart& part, const AesDecrypt& key, CardStore& store, const std::string& to) {
+    constexpr u32 kPiece = 0x10000;
+    if (!store.create(to)) return false;
+    u8 iv[16] = {(u8)(part.index >> 8), (u8)part.index}, sum[20];
+    Sha1 sha;
+    Bytes piece;
+    bool ok = true;
+    for (u64 done = 0; ok && done < part.size; done += kPiece) {
+        const u32 n = (u32)std::min<u64>(kPiece, part.size - done), whole = (n + 15) & ~15u;
+        ok = from.read(path, part.at + done, whole, piece);
+        if (!ok) break;
+        u8 next[16];                                   // the piece's last block, still encrypted
+        std::memcpy(next, piece.data() + whole - 16, 16);
+        key.cbc(iv, piece.data(), whole);
+        std::memcpy(iv, next, 16);
+        sha.add(piece.data(), n);
+        ok = store.write((u32)done, piece.data(), n);
+    }
+    ok = store.close() && ok;
+    if (ok) { sha.finish(sum); ok = !std::memcmp(sum, part.sum, 20); }
+    if (!ok) store.remove(to);                         // half of one would pass for it next time
+    return ok;
+}
+
+bool put_file(CardStore& store, const std::string& path, const Bytes& data) {
+    if (!store.create(path)) return false;
+    const bool ok = store.write(0, data.data(), data.size());
+    return store.close() && ok;
+}
+
+// The console's list of the parts its titles share: a name and a check sum each.
+bool console_has(const Bytes& map, const u8 sum[20]) {
+    for (size_t at = 0; at + 28 <= map.size(); at += 28)
+        if (!std::memcmp(map.data() + at + 8, sum, 20)) return true;
+    return false;
+}
+}  // namespace
+
+bool wad_unpack(Volume& from, const std::string& path, const u8 common_key[16], Nand& console, Volume& card, CardStore& store, Unpacked& out, std::string& why) {
+    try {
+        Wad w;
+        Bytes ticket, tmd, map;
+        std::uint64_t bytes = 0;
+        why = "the file could not be read";
+        if (!wad_layout(from, path, w) || !from.size(path, bytes) || !from.read(path, w.ticket_at, w.ticket_len, ticket) || !from.read(path, w.tmd_at, w.tmd_len, tmd)) return false;
+        const View t(tmd);
+        const AesDecrypt key = title_key_of(View(ticket), common_key);
+        const std::string ids = fmt("/%08x/%08x", (unsigned)(w.title >> 32), (unsigned)w.title);
+        const std::string content = std::string(kEmuNand) + "/title" + ids + "/content/";
+        const u16 boot = t.r16(0x1E0);
+        console.read("/shared1/content.map", map);
+        std::vector<std::pair<WadPart, u32>> parts;       // each with its number
+        u64 at = w.data_at, need = 0;
+        for (u32 i = 0; i < t.r16(0x1DE); i++) {
+            const size_t o = 0x1E4 + i * 36;
+            WadPart part{at, t.r64(o + 8), t.r16(o + 4), {}};
+            t.need(o + 16, 20);
+            std::memcpy(part.sum, t.p + o + 16, 20);
+            at = (at + part.size + 63) & ~63ull;
+            if (part.at + ((part.size + 15) & ~15ull) > bytes) { why = "the file is incomplete"; return false; }
+            if (t.r16(o + 6) & 0x8000) {                  // shared: the console's own copy serves
+                if (!console_has(map, part.sum)) { why = "it needs a part of the system that this console does not have"; return false; }
+                continue;
+            }
+            parts.push_back({part, t.r32(o)});
+            std::uint64_t there = 0;
+            if (!card.size(content + fmt("%08x.app", (unsigned)t.r32(o)), there) || there != part.size) need += part.size;
+        }
+        if (need + (1u << 20) > store.room()) { why = "there is not enough room on the SD card"; return false; }
+        why = "it could not be unpacked onto the SD card";
+        const std::string data = std::string(kEmuNand) + "/title" + ids + "/data/";
+        // Where the saves go. The folder has to be there; a file made and taken away leaves it.
+        if (!put_file(store, data + "new", Bytes(1))) return false;
+        store.remove(data + "new");
+        if (!put_file(store, std::string(kEmuNand) + "/ticket" + ids + ".tik", ticket) || !put_file(store, content + "title.tmd", tmd)) return false;
+        for (const auto& p : parts) {
+            const std::string to = content + fmt("%08x.app", (unsigned)p.second);
+            std::uint64_t there = 0;
+            if (card.size(to, there) && there == p.first.size) continue;
+            if (!unpack_part(from, path, p.first, key, store, to)) return false;
+        }
+        // The program: by custom the content numbered 1; else the largest that is one, leaving the small
+        // loader the console would start, which only an installed title could run, to the last.
+        std::sort(parts.begin(), parts.end(), [boot](const std::pair<WadPart, u32>& a, const std::pair<WadPart, u32>& b) {
+            auto rank = [boot](const WadPart& p) { return p.index == boot ? 2 : p.index == 1 ? 0 : 1; };
+            return rank(a.first) != rank(b.first) ? rank(a.first) < rank(b.first) : a.first.size > b.first.size;
+        });
+        why = "no program that can be started was found in it";
+        for (const auto& p : parts) {
+            if (p.first.index == 0 || p.first.size < 0x100 || p.first.size > kMostProgram) continue;
+            Bytes file, plain;
+            if (!card.read(content + fmt("%08x.app", (unsigned)p.second), 0, (u32)p.first.size, file)) continue;
+            try { if (!decompress(View(file), plain).empty()) file.swap(plain); }
+            catch (const Error&) { continue; }
+            if (file.size() > kMostProgram || !is_program(file.data(), file.size())) continue;
+            out.title = w.title;
+            out.program = std::move(file);
+            return true;
+        }
+        return false;
+    } catch (const std::exception&) { return false; }
+}
+
 bool wad_program(Volume& v, const std::string& path, const u8 common_key[16], Bytes* dol) {
     try {
         Wad w;
@@ -539,7 +652,7 @@ std::string cache_file(const std::string& key, const char* kind) {
     for (char& c : name) if (!std::isalnum((unsigned char)c)) c = '_';
     return "/menewii/cache/" + name + kind;
 }
-constexpr u32 kCacheTag = 0x4D4E5743, kCacheVersion = 2, kCacheHead = 0x48;     // "MNWC"
+constexpr u32 kCacheTag = 0x4D4E5743, kCacheVersion = 3, kCacheHead = 0x48;     // "MNWC"
 void put32(Bytes& b, u32 v) { for (int k = 24; k >= 0; k -= 8) b.push_back((u8)(v >> k)); }
 
 bool read_whole(Volume& card, const std::string& path, u32 most, Bytes& out) {
@@ -557,7 +670,7 @@ struct Kept {
     Channel::Part icon, banner, sound;
     u32 whole;                                        // of the banner file
     u8 sum[20];
-    bool runs;
+    u32 runs;                                         // of a WAD: 0 not, 1 as a program, 2 unpacked for d2x
     std::string name, line2;
     Bytes picture;
 };
@@ -579,7 +692,7 @@ bool read_kept(Volume& card, const std::string& key, Kept& k) {
         k.whole = v.r32(44);
         v.need(48, 20);
         std::memcpy(k.sum, v.p + 48, 20);
-        k.runs = v.r32(68) != 0;
+        k.runs = v.r32(68);
         size_t at = kCacheHead;
         for (std::string* s : {&k.name, &k.line2}) {
             const u32 n = v.r32(at);
@@ -605,12 +718,12 @@ bool BackupSource::from_cache(const Backup& b, int language, std::uint64_t size,
     c.icon = k.icon;
     c.banner = k.banner;
     c.sound = k.sound;
-    if (!b.disc) c.startable = k.runs;
+    if (!b.disc) c.startable = k.runs == 1 || (k.runs == 2 && can_play);
     c.icon_data = std::make_shared<const Bytes>(std::move(k.picture));
     return true;
 }
 
-void BackupSource::to_cache(const Backup& b, int language, std::uint64_t size, const Channel& c, const Bytes& data) {
+void BackupSource::to_cache(const Backup& b, int language, std::uint64_t size, u32 runs, const Channel& c, const Bytes& data) {
     if (!store || !volume || !volume(0) || c.icon.off > data.size() || c.icon.len > data.size() - c.icon.off) return;
     auto write = [this](const std::string& path, const Bytes& bytes) {
         if (!store->create(path)) return false;
@@ -623,7 +736,7 @@ void BackupSource::to_cache(const Backup& b, int language, std::uint64_t size, c
     u8 sum[20];
     sha1(data.data(), data.size(), sum);
     small.insert(small.end(), sum, sum + 20);
-    put32(small, !b.disc && c.startable);
+    put32(small, runs);
     for (const std::string* s : {&c.name, &c.line2}) {
         put32(small, (u32)s->size());
         small.insert(small.end(), s->begin(), s->end());
@@ -660,13 +773,17 @@ bool BackupSource::load(const Backup& b, int language, Channel& c) {
     c.startable = b.disc && can_play;
     if (!from_cache(b, language, size, c)) {
         u8 key[16];
-        if (!b.disc) c.startable = common_key && common_key(key) && wad_program(*v, b.path, key, nullptr);
+        u32 runs = 0;
+        if (!b.disc) {
+            runs = common_key && common_key(key) && wad_program(*v, b.path, key, nullptr) ? 1 : wad_channel(*v, b.path) ? 2 : 0;
+            c.startable = runs == 1 || (runs == 2 && can_play);
+        }
         const std::shared_ptr<const Bytes> data = banner(b);
         if (!data) return false;
         try { if (!parse_banner(View(*data), language, c)) return false; }
         catch (const Error&) { return false; }
         if (c.name.empty()) c.name = b.name;
-        to_cache(b, language, size, c, *data);
+        to_cache(b, language, size, runs, c, *data);
     }
     const Backup copy = b;
     c.load = [this, copy]() -> std::shared_ptr<const Bytes> {
