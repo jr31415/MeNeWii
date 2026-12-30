@@ -108,7 +108,7 @@ void Layout::material(View s, size_t o) {
         t.aop = b[10] & 15; t.abias = bits(b[10], 4, 2); t.ascale = bits(b[10], 6, 2); t.aclamp = b[11] & 1; t.aout = bits(b[11], 1, 2); t.ak = bits(b[11], 3, 5);
         m.stages.push_back(t);
     }
-    if (bits(r, 23, 1)) { g.comp0 = s.r8(p) & 15; g.comp1 = s.r8(p) >> 4; g.aop = s.r8(p + 1); g.ref0 = s.r8(p + 2); g.ref1 = s.r8(p + 3); p += 4; }
+    if (bits(r, 23, 1)) { g.comp0 = s.r8(p) & 7; g.comp1 = (s.r8(p) >> 4) & 7; g.aop = s.r8(p + 1) & 3;      /* the console looks at no other bits, and some layouts have rubbish there */ g.ref0 = s.r8(p + 2); g.ref1 = s.r8(p + 3); p += 4; }
     if (bits(r, 24, 1)) { g.blend = s.r8(p); g.src = s.r8(p + 1); g.dst = s.r8(p + 2); g.lop = s.r8(p + 3); }
     if (m.stages.empty()) {                       // the format's standard set-up: blend between two registers by the texture, times vertex colour
         if (!g.ntex) m.stages.push_back(stage(0xFF, {15, 4, 10, 15}, {7, 2, 5, 7}));
