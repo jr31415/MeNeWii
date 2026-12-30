@@ -124,6 +124,7 @@ struct Settings {
     int region = 1;                                   // 0 J, 1 U, 2 E, 4 K
     bool rumble = true, dim_when_idle = true, mono = false;
     int sensor_bar = -1;                              // as set in the menu: 0 below the screen, 1 above; -1: the console's
+    bool vwii = false;                                // a Wii U's Wii mode, whose menu has no Wii Settings
 };
 
 enum class Leave { kNone, kTitle, kDisc, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };

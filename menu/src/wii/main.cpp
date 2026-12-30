@@ -523,6 +523,9 @@ Chosen run() {
     report("=== MeNeWii built " __DATE__ " " __TIME__ " ===");
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     open_nand();
+    // A Wii U says so in a register of its chip, which full hardware access lets be read.
+    set.vwii = *(volatile u32*)0xCD800064 == 0xFFFFFFFF && *(volatile u32*)0xCD8005A0 >> 16 == 0xCAFE;
+    if (set.vwii) report("this is a Wii U's Wii mode");
     IsfsNand nand;
     set.dim_when_idle = Sysconf(nand).number("IPL.SSV", 1) != 0;
     set.rumble = Sysconf(nand).number("BT.MOT", 1) != 0;

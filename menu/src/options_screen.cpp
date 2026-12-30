@@ -76,6 +76,14 @@ void OptionsScreen::open() {
     for (const Anim* a : {bar_off_, alpha_in_, wii_in_})
         if (a) a->apply((float)(a->frames - 1));
     entrance();
+    if (!s_.set.vwii) return;
+    // A Wii U's menu has nothing but Data Management behind the button: it comes as though already
+    // chosen, its title at the top and its two buttons on their way.
+    for (const Anim* a : {sel_in_, btn_[0][0].press, btn_[0][1].give_way})
+        if (a) a->apply((float)(a->frames - 1));
+    level_ = 1;
+    for (Button& b : btn_[level_]) start(b.p, b.in);
+    state_ = kComing;
 }
 
 // The bars slide in, then the first two buttons come, each holding its place once there.
@@ -84,7 +92,7 @@ void OptionsScreen::entrance() {
         if (a && t_ <= from + a->frames) a->apply((float)std::max(0, std::min(t_ - from, a->frames - 1)));
     };
     show(bar_in_, kBarIn);
-    show(sel_in_, kButtonsIn);
+    if (!s_.set.vwii) show(sel_in_, kButtonsIn);
 }
 
 bool OptionsScreen::under(int b, const Pointer& p) {
@@ -224,7 +232,7 @@ OptionsScreen::Choice OptionsScreen::step() {
         break;
     }
     case kLeaving:
-        if (!level_) {
+        if (level_ == (s_.set.vwii ? 1 : 0)) {
             if (t_ - since_ == kAfterBack) return kBack;
         } else if (!bar_p_.on) {
             go_back();
