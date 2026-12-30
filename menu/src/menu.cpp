@@ -167,11 +167,31 @@ void Menu::watch_idle() {
         if (moved) { rest_x_[i] = p.x; rest_y_[i] = p.y; rest_roll_[i] = p.roll; }
         touched = touched || moved || p.held || p.down || p.up;
     }
-    idle_ms_ = touched ? 0 : idle_ms_ + s_.frame_ms;
+    idle_ms_ = touched ? 0 : idle_ms_ + Shared::kStepMs;
     const bool dim = s_.set.dim_when_idle && idle_ms_ >= kDimAfterMs;
     if (dim == dimmed_) return;
     dimmed_ = dim;
     if (s_.set_dimmed) s_.set_dimmed(dim);
+}
+
+// The Wii Menu keeps the same pace on a 50 Hz television: there its animations move on by 6/5 of a
+// frame of theirs in each frame shown (read off recordings at both rates). Here a step is a 60th of a
+// second, so every fifth frame takes two, and what is drawn after a step is drawn that much further
+// on than the step left it.
+int Menu::frame() {
+    due_ += s_.frame_ms / Shared::kStepMs;
+    int steps = 0;
+    for (; due_ > 0.999f && leave == Leave::kNone; due_ -= 1, steps++) {
+        if (steps) {                                  // what was pressed has been acted on
+            for (Pointer& p : s_.ptr) p.down = p.up = 0;
+            s_.typed.clear();
+            s_.fresh = false;
+        }
+        step();
+    }
+    s_.fresh = true;
+    between_frames = std::max(0.0f, std::min(due_, 1.0f));
+    return steps;
 }
 
 void Menu::step() {
@@ -199,7 +219,7 @@ void Menu::step() {
         leave = Leave::kHomebrew;                     // without it there is still a way out
     }
     // What WiiConnect24 has collected goes to the board, looked for about once a minute as by the menu.
-    if (screen_ == kGrid && !switching_ && !fade_.busy() && (mail_ms_ += s_.frame_ms) >= 60000) {
+    if (screen_ == kGrid && !switching_ && !fade_.busy() && (mail_ms_ += Shared::kStepMs) >= 60000) {
         mail_ms_ = 0;
         try {
             BoardStore store;
@@ -215,7 +235,7 @@ void Menu::step() {
     }
     // For mail that has just come in the envelope pulses with a jingle every three seconds, until the
     // board is opened.
-    if (screen_ == kGrid && arrived_ && !switching_ && !fade_.busy() && (arrival_ms_ += s_.frame_ms) >= 3000) {
+    if (screen_ == kGrid && arrived_ && !switching_ && !fade_.busy() && (arrival_ms_ += Shared::kStepMs) >= 3000) {
         arrival_ms_ = again_ ? 1767 : 0;
         again_ = false;
         main->pulse(true);

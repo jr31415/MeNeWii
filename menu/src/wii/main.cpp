@@ -482,8 +482,7 @@ Chosen run() {
         card.poll(sh.card, sd.lock);
         memcards.poll(sh.memcard);
         out.play(sh.sounds);
-        menu.step();
-        wii_step_remotes();
+        for (int k = menu.frame(); k > 0; k--) wii_step_remotes();
         gfx::frame_begin();
         menu.draw();
         gfx::frame_end();

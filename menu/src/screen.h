@@ -56,7 +56,7 @@ struct Shared {
             const bool on = set.rumble && b.ms >= 0 && b.ms < 58.3f;
             if (on != b.on && motor) motor(i, on);
             b.on = on;
-            if (b.ms >= 0 && (b.ms += frame_ms) >= b.rest) b.ms = -1;
+            if (b.ms >= 0 && (b.ms += kStepMs) >= b.rest) b.ms = -1;
         }
     }
     // Runs work beside the picture, if the machine can; otherwise at once.
@@ -127,7 +127,9 @@ struct Shared {
     // Lets the remotes go and waits for them to be connected afresh, or stops waiting.
     std::function<void(bool on)> search_remotes{};
     bool component_cable = false;                     // the TV can be given a progressive picture
-    float frame_ms = 1000.0f / 60;                    // how long a frame is: 20 at 50 Hz
+    float frame_ms = 1000.0f / 60;                    // how long a frame of the TV is: 20 at 50 Hz
+    static constexpr float kStepMs = 1000.0f / 60;    // and a step of the menu, on any TV
+    bool fresh = true;                                // false in a frame's second step: the pointers have not moved
     std::int64_t clock_shift = 0;                     // seconds the settings have moved the clock by; the platform adds it
     u32 down() const { u32 b = 0; for (const Pointer& p : ptr) b |= p.down; return b; }
     // Button b was pressed by a pointer for which the test holds.
@@ -179,8 +181,12 @@ struct Fade {
     void out(int n) { len = n; at = n; dir = -1; }
     void step() { at += dir; if (at <= 0) { at = 0; if (dir < 0) dir = 0; } if (at >= len) { at = len; if (dir > 0) dir = 0; } }
     bool busy() const { return dir != 0; }
+    float shown() const { return std::max(0.0f, std::min((float)len, at + dir * between_frames)); }         // as drawn
     // The console rounds down the opacity of whatever is coming: the picture, or the black.
-    void draw(u32 rgb = 0) const { if (at < len) gfx::fill(0, 0, gfx::kW, gfx::kH, rgb | (u32)(dir < 0 ? 255 * (len - at) / len : 255 - 255 * at / len)); }
+    void draw(u32 rgb = 0) const {
+        const float a = shown();
+        if (a < len) gfx::fill(0, 0, gfx::kW, gfx::kH, rgb | (u32)(dir < 0 ? (int)(255 * (len - a) / len) : 255 - (int)(255 * a / len)));
+    }
 };
 
 }  // namespace mnw

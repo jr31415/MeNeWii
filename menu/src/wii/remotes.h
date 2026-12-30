@@ -12,7 +12,7 @@ void wii_speak(int pad, std::shared_ptr<const Bytes> pcm, int volume);
 void wii_speakers_off();
 // Lets every remote go and looks for remotes holding 1 and 2, or stops looking.
 void wii_search_remotes(bool on);
-void wii_step_remotes();                              // once a frame
+void wii_step_remotes();                              // once for each step of the menu
 void wii_remotes_quiet();                             // motors and speakers off, before the menu is left
 
 }  // namespace mnw

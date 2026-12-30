@@ -1,6 +1,7 @@
 // Runs the console's own screen files: BRLYT layouts (trees of panes) and BRLAN animations.
 // Everything the menu shows comes from such files, read from the console it runs on.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <map>
@@ -139,6 +140,10 @@ private:
     std::map<std::string, std::unique_ptr<Anim>> anims_;
 };
 
+// How far past the last step the picture being drawn is, in steps: 0 on a 60 Hz television, where
+// each frame takes one step. See Menu::frame().
+inline float between_frames = 0;
+
 // Plays part of an animation, forwards or backwards, once or round and round.
 struct Play {
     const Anim* a = nullptr;
@@ -150,7 +155,13 @@ struct Play {
     void back(const Anim* anim) { if (anim) start(anim, (float)(anim->frames - 1), 0); }
     void stop() { on = false; }
     bool done() const { return !on; }
-    void apply() const { if (a) a->apply(at); }       // the last frame stays in effect after the end
+    void apply() const { if (a) a->apply(shown()); }  // the last frame stays in effect after the end
+    // Where it is in the picture being drawn: on the way from its frame to the next one.
+    float shown() const {
+        if (!on) return at;
+        if (loop) { const float v = at + between_frames; return v < to ? v : from + (v - to); }
+        return to > from ? std::min(at + between_frames, to) : std::max(at - between_frames, to);
+    }
     void next() {
         if (!on) return;
         if (loop) { if (++at >= to) at = from; }      // the end of a loop is its beginning

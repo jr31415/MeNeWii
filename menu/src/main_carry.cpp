@@ -90,7 +90,7 @@ void MainScreen::carry_step() {
         carry_.x = x; carry_.y = y;
         // The faster it goes, the louder its noise, and past a certain speed the higher.
         if (speed > 30) carry_.pitch = speed / 30;
-        if (Sounds* s = s_.sounds) s->volume(carry_.drag, std::min(1.0f, 2 * speed / half));
+        if (Sounds* s = s_.sounds; s && s_.fresh) s->volume(carry_.drag, std::min(1.0f, 2 * speed / half));
         carry_aim(carry_.drag, carry_.pitch);
     } else if (Sounds* s = s_.sounds) s->volume(carry_.drag, 0);
 

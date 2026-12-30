@@ -1004,7 +1004,7 @@ void SettingsScreen::input() {
 
 bool SettingsScreen::step(bool input_on) {
     if (!browser_) return true;
-    browser_->step(s_.frame_ms);
+    browser_->step(Shared::kStepMs);
     turned();
     // The keyboard and the pop-up take over from the page, from the frame after they are asked for.
     const bool typing = keyboard_.active(), asking = dialog_.active(), guarded = pin_window_.active();

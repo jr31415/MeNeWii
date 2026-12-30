@@ -9,6 +9,7 @@ A replacement for the Wii Menu, to be started by Priiloader in its place. Everyt
 | Works | Missing |
 |---|---|
 | Health and safety notice (checked in 4:3 only) | Updating the system from a disc |
+| 50 Hz: everything keeps the pace it has at 60 Hz, its animations moving on by 6/5 of a frame at a time, as the Wii Menu's do (the two compared in Dolphin at both rates; not tried on a PAL console) | |
 | Four pages of channels and their icons | Forecast and News pictures that their own scripts draw |
 | Opening a channel, going back, starting it | |
 | Moving a channel about the grid: hold B, then press A; let go over an empty place. Resting on an arrow turns the pages. The record of the places comes out byte for byte as the Wii Menu writes it, and the movements, timings and sounds were matched against it, in Dolphin (not yet tried on a real console; 16:9 has not been compared with the real one) | |

@@ -18,7 +18,8 @@ public:
     // handed back, with the Wii Menu's loading screen in its place.
     explicit Menu(Shared& s, bool health = true);
     void load();                                      // the channels and screens; may run beside step() and draw()
-    void step();                                      // one frame: acts on the inputs and moves everything on
+    void step();                                      // a 60th of a second: acts on the inputs and moves everything on
+    int frame();                                      // one frame of the TV: the steps its length calls for, and how many
     void draw();                                      // the picture, pointers and all
     Leave leave = Leave::kNone;                       // set when the menu is done
     u64 title = 0;                                    // the channel to start, when leaving for one
@@ -74,6 +75,7 @@ private:
     Fade fade_;
     int black_ = 0, before_ = 0;                      // frames since the notice went away; since the music began
     int music_ = 0;
+    float due_ = 0;                                   // steps, and parts of one, not yet taken
     float idle_ms_ = 0;                               // since anyone last touched anything
     bool dimmed_ = false;
     float rest_x_[kPads] = {}, rest_y_[kPads] = {}, rest_roll_[kPads] = {};   // where a pointer last moved from
