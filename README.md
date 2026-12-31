@@ -12,6 +12,7 @@ You need:
 - **A NAND backup**, made with BootMii. Do this first.
 - **An SD card** (FAT32). It stays in the console: MeNeWii keeps its own settings on it.
 - **[Priiloader](https://github.com/DacoTaco/priiloader/releases)**, if the Wii is to start into MeNeWii.
+- **[Nintendont](https://github.com/FIX94/Nintendont)**, required to play GameCube games from the SD card or a USB drive (see below).
 
 Nothing has to be dumped from your Wii: MeNeWii reads the Wii Menu already on it, so leave that installed.
 
@@ -41,6 +42,16 @@ In Priiloader's menu:
 - **Once:** Wii Settings > MeNeWii Settings > second page > **Return to stock menu**.
 - **Once, if MeNeWii will not start:** hold RESET while turning the Wii on, and choose **System Menu**.
 - **For good:** in Priiloader's Settings set **Autoboot** and **Return to** to `System Menu`, and save.
+
+### GameCube games
+
+**Nintendont must be installed to play GameCube games** from the SD card or a USB drive. It is not included.
+
+1. Download [Nintendont](https://github.com/FIX94/Nintendont) and put it in `apps/nintendont/` on the SD card (or the USB drive), so that there is an `apps/nintendont/boot.dol`.
+2. Put the games (`.iso`, `.gcm` or `.ciso`) in `games/` on a FAT32 card or drive.
+3. In Wii Settings > MeNeWii Settings > GameCube Games, add them to the menu.
+
+A GameCube disc in the drive starts without Nintendont.
 
 ## What is in this repository
 
