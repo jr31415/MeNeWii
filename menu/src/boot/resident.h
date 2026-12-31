@@ -41,6 +41,7 @@ struct alignas(32) Resident {
     u8* out;
     u32 word, len, pos, end;                          // pos, end: in the virtual space
     u32 state, chunk, skip, bounced, failed, retried;
+    u32 restarts;                                     // how often the card had to be started over
     u32 wrong_at;                                     // the step that last failed (resident.cpp), for the booter to say
     int wrong_result, result;                         // what the IOS answered then, and answered last
     u32 step, last, since, widening;                  // of starting the card: the next step, the one to stop at

@@ -74,6 +74,7 @@ void DiscDrive::watch() {
         }
         for (int i = 0; i < 5 && !quit_; i++) usleep(50000);
     }
+    if (stop_) drive.stop_motor();                    // or the disc spins on while the console is off
     drive.close();
 }
 

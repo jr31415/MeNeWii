@@ -12,6 +12,7 @@ public:
     explicit DiscDrive(int region);                   // the console's, as in Settings
     ~DiscDrive();
     bool poll(DiscInfo& out);                         // true, and out filled in, when something has changed
+    void stop_when_done() { stop_ = true; }           // the console is being switched off
 
 private:
     void watch();
@@ -24,7 +25,7 @@ private:
     mutex_t lock_ = LWP_MUTEX_NULL;
     DiscInfo info_;
     u32 version_ = 0, seen_ = 0;
-    volatile bool quit_ = false;
+    volatile bool quit_ = false, stop_ = false;
 };
 
 }  // namespace mnw

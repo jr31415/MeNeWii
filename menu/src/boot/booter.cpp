@@ -40,8 +40,8 @@ void report(const char*, ...) {}
 
 volatile u32& low(u32 at) { return *(volatile u32*)(0x80000000 + at); }
 
-// Says what went wrong for a few seconds, then goes back to the menu.
-[[noreturn]] void fail(const char* what) {
+// A screen of words.
+void say(const char* format, const char* a, const char* b) {
     VIDEO_Init();
     GXRModeObj* m = VIDEO_GetPreferredMode(nullptr);
     void* screen = MEM_K0_TO_K1(SYS_AllocateFramebuffer(m));
@@ -51,7 +51,12 @@ volatile u32& low(u32 at) { return *(volatile u32*)(0x80000000 + at); }
     VIDEO_SetBlack(false);
     VIDEO_Flush();
     VIDEO_WaitVSync();
-    std::printf("\n\n  The %s could not be started:\n  %s.\n", starting, what);
+    std::printf(format, a, b);
+}
+
+// Says what went wrong for a few seconds, then goes back to the menu.
+[[noreturn]] void fail(const char* what) {
+    say("\n\n  The %s could not be started:\n  %s.\n", starting, what);
     sleep(6);
     SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
     for (;;) {}
@@ -377,6 +382,17 @@ int main() {
         const char* why = "";
         starting = "game with its mods";
         need(patch::finish(why), why);
+        u32 restarts = 0;
+        const u32 speed = patch::card_speed(restarts);
+        if (speed && (speed < 1000 || restarts)) {    // a game that reads this slowly stutters: said, and on with it
+            char numbers[80];
+            std::snprintf(numbers, sizeof numbers, "%u KB a second (started over %u times)", (unsigned)speed, (unsigned)restarts);
+            say("\n\n  The SD card is reading slowly: %s.\n%s\n", numbers, "");
+            sleep(6);
+            VIDEO_SetBlack(true);
+            VIDEO_Flush();
+            VIDEO_WaitVSync();
+        }
     }
 
     drive.close();                                    // the partition stays open: the game reads from it

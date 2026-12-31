@@ -16,5 +16,8 @@ bool read(void* to, u32 len, u32 word);
 // Once the program is in memory: the order's changes to it, and the part that stays, which is then
 // tried. False, with `why`, if it cannot read what the game will ask it for.
 bool finish(const char*& why);
+// How fast, in KB a second, the part that stays read the card when tried, and how often it had to start
+// the card over. 0 if the mods' files are too small to tell by.
+u32 card_speed(u32& restarts);
 
 }  // namespace patch

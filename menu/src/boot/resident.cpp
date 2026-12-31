@@ -10,7 +10,8 @@
 // The SD card: for a game whose image is on the card, through /dev/sdio/sdhc, the device d2x reads
 // that image from itself, so the two cannot upset each other. The booter opens it, as d2x opens it for
 // no one once a partition is open, and it is never closed: closing it would stop the card for d2x too.
-// Otherwise through the console's slot, as its sdio driver is spoken to by d2x's own code (cios-lib/sdio.c, by Waninkoko and the d2x developers) and by libogc, whose way
+// Otherwise through the console's slot, which is opened once and left open, as libogc does: opening it
+// for each read made reading very slow on a console. as its sdio driver is spoken to by d2x's own code (cios-lib/sdio.c, by Waninkoko and the d2x developers) and by libogc, whose way
 // of starting a card is followed here step for step: the IOS many games run under cannot start an SDHC
 // card by itself, and then it has to be done through the slot's own registers.
 #include "resident.h"
@@ -30,7 +31,7 @@ namespace {
 // Named apart from the segments' kinds (patch.h), which would otherwise be hidden by them.
 enum State : u32 {
     kIdle, kPassing, kStarting, kFromDisc, kOpening, kReset, kStatus, kRestart, kReopening, kStep, kRead,
-    kDeselect, kClose
+    kDeselect, kClose, kRest
 };
 constexpr u32 kSectorsAtOnce = 64;
 constexpr u32 kPatience = 2 * 60750000;               // two seconds of the time base, to start a card in
@@ -97,7 +98,8 @@ void apply(Resident* r, u32 word, u32 len, u8* out, bool real) {
         u32* p = (u32*)out + (s.at - word);
         if (real) drop(p, 4);                         // as the drive wrote it, not as the cache had it
         if (*p != s.word) continue;
-        r->known = 0;                                 // a new program: the IOS may have been restarted for it
+        r->known = r->ready = 0;                      // a new program: the IOS may have been restarted for it,
+        if (!r->cios) r->sd = -1;                     // and our open file gone with the old one
         *p = 0x48000001u | ((r->code - (u32)p) & 0x03FFFFFC);      // bl hook
         flush(p, 4);
         asm volatile("icbi 0,%0; sync; isync" ::"r"(p) : "memory");
@@ -230,6 +232,20 @@ void read_sectors(Resident* r, u32 sector, u32 n, u8* to) {
     ioctlv(r, kRead, 0x07, 2, 1);
 }
 
+// The card as it stands, opened: chosen if it was started before, or else started.
+void take_up(Resident* r) {
+    r->widening = 0;
+    r->since = now();
+    if (r->known) {                                   // only to be chosen
+        r->step = kChoose;
+        r->last = kChoose + 1;
+        run(r);
+    } else {
+        r->sdhc = 0;
+        ioctl(r, kReset, r->sd, 0x04, nullptr, 0, r->reply, 4);
+    }
+}
+
 void close_sd(Resident* r) {
     if (r->ready) {
         r->ready = 0;
@@ -244,6 +260,7 @@ void close_sd(Resident* r) {
 void recover(Resident* r) {
     r->wrong_at = r->state == kStep ? 100 + r->step : r->state;
     r->wrong_result = r->result;
+    r->restarts++;
     if (r->retried) r->failed = 1;
     r->retried = 1;
     r->known = 0;
@@ -348,6 +365,7 @@ void advance(Resident* r) {
                 continue;
             }
             if (r->sd < 0) { open_sd(r, kOpening); return; }
+            if (!r->cios && !r->ready) { take_up(r); return; }
             r->bounced = odd || n < 512 || ((u32)to & 31);
             u32 count = r->bounced ? (odd + n + 511) / 512 : n / 512;
             if (count > left) count = left;
@@ -360,8 +378,10 @@ void advance(Resident* r) {
         } else zero(to, n);
         r->pos += n;
     }
-    if (r->sd >= 0 && !r->cios) close_sd(r);
-    else complete(r);
+    if (r->ready) {                                   // let go of, so the program can use the card itself
+        r->ready = 0;
+        command(r, kRest, 7, 3, 2, 0);
+    } else complete(r);
 }
 
 void arrived(Resident* r) {                           // a piece that was read is put in its place
@@ -393,22 +413,14 @@ int on_reply(int result, void* context) {
         if (result < 0) recover(r);
         else {
             r->sd = result;
-            r->widening = 0;
-            r->since = now();
-            if (r->known) {                      // started for an earlier read: only to be chosen
-                r->step = kChoose;
-                r->last = kChoose + 1;
-                run(r);
-            } else {
-                r->sdhc = 0;
-                ioctl(r, kReset, r->sd, 0x04, nullptr, 0, r->reply, 4);
-            }
+            take_up(r);
         }
     } else if (state == kClose) {
         r->sd = -1;
         if (r->failed) complete(r);
         else advance(r);
     } else if (state == kDeselect) close_fd(r, kClose);
+    else if (state == kRest) complete(r);             // no card answers being let go of
     else if (state == kRestart) open_sd(r, kReopening);
     else if (state == kReset) {
         // A refusal is not the end of it (libogc goes on too): an IOS from before SDHC refuses such a card.
@@ -466,7 +478,6 @@ extern "C" __attribute__((section(".text.hook"))) int hook(int fd, int cmd, void
     r->pos = (word - kVirtualWord) * 4;
     r->end = r->pos + len;
     r->di = fd;
-    r->sd = -1;
     r->failed = r->retried = 0;
     // The answer must not come before this returns: the drive is asked something that takes no time.
     r->state = kStarting;

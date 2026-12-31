@@ -2,6 +2,7 @@
 
 #include <gccore.h>
 #include <ogc/lwp_heap.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/machine/processor.h>
 #include <sdcard/wiisd_io.h>
 #include <unistd.h>
@@ -145,6 +146,7 @@ int answer(int result, void*) { answered = result ? result : -1; return 0; }
 
 constexpr u32 kMost = 0x2000;
 struct Trial { u32 word, len; u8* want; };            // what to ask for, and what should come back
+u32 speed_, restarts_;
 Trial trials[2];
 int trials_count;
 
@@ -166,20 +168,46 @@ bool prepare_trials(const char*& why) {
     return true;
 }
 
-bool try_read(const Trial& t, const char*& why) {
+// Puts a read to the part that stays, and waits. 0: no answer came.
+int put(u32 word, u32 len, u8* to) {
     alignas(32) static u32 block[8];
-    alignas(32) static u8 got[kMost];
-    static char said[96];
     std::memset(block, 0, sizeof block);
     block[0] = 0x71u << 24;
-    block[1] = t.len;
-    block[2] = t.word;
+    block[1] = len;
+    block[2] = word;
     DCFlushRange(block, sizeof block);
+    answered = 0;
+    ((Hook)resident->code)(drive_->fd, 0x71, block, sizeof block, to, (int)len, answer, nullptr);
+    for (int ms = 0; ms < 8000 && !answered; ms += 1) usleep(1000);
+    return answered;
+}
+
+// How fast the part that stays reads the card: the largest of the mods' files, 32 KB at a time, as far
+// as 2 MB of it. 0 if there is not enough to tell.
+void time_card() {
+    alignas(32) static u8 got[0x8000];
+    const Segment* most = nullptr;
+    for (u32 i = 0; i < resident->segments_count; i++) {
+        const Segment& s = resident->segments[i];
+        if (s.kind == kSd && (!most || s.len > most->len)) most = &s;
+    }
+    speed_ = 0;
+    if (!most || most->len < 8 * sizeof got) return;
+    const u32 restarts = resident->restarts, pieces = std::min<u32>(most->len / sizeof got, 64);
+    const u64 from = gettime();
+    for (u32 i = 0; i < pieces; i++)
+        if (put(kVirtualWord + (most->at + i * sizeof got) / 4, sizeof got, got) != 1) return;
+    const u32 ms = std::max<u32>(1, diff_msec(from, gettime()));
+    speed_ = pieces * 32 * 1000 / ms;
+    restarts_ = resident->restarts - restarts;
+}
+
+bool try_read(const Trial& t, const char*& why) {
+    alignas(32) static u8 got[kMost];
+    static char said[96];
     std::memset(got, 0xA5, t.len);
     DCFlushRange(got, t.len);
-    answered = 0;
-    ((Hook)resident->code)(drive_->fd, 0x71, block, sizeof block, got, (int)t.len, answer, nullptr);
-    for (int ms = 0; ms < 8000 && !answered; ms += 2) usleep(2000);
+    put(t.word, t.len, got);
     const char* wrong = !answered ? "did not answer" : answered != 1 ? "could not read" : std::memcmp(got, t.want, t.len) ? "read something else" : nullptr;
     if (!wrong) return true;
     std::snprintf(said, sizeof said, "the part that stays with it %s (step %u, answer %d)", wrong,
@@ -197,15 +225,22 @@ bool try_resident(const char*& why) {
     r.site = 0;
     bool good = true;
     for (int i = 0; i < trials_count && good; i++) good = try_read(trials[i], why);
+    if (good) time_card();
     std::memcpy(r.sites, sites, sizeof sites);
     r.sites_count = count;
     r.site = 0;
-    r.known = 0;                                      // the game's first read starts the card, as was just tried
+    if (!d2x_ && r.sd >= 0) { IOS_Close(r.sd); r.sd = -1; }
+    r.known = r.ready = 0;                            // the game's first read starts the card, as was just tried
     DCFlushRange(resident, sizeof *resident);
     return good;
 }
 
 }  // namespace
+
+u32 card_speed(u32& restarts) {
+    restarts = restarts_;
+    return speed_;
+}
 
 bool take_card() {
     alignas(32) static char path[32] = "/dev/sdio/sdhc";

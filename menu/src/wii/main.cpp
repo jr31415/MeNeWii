@@ -721,6 +721,12 @@ Chosen run() {
     }
     write_log();
     write_log = nullptr;
+    if (power_pressed) {
+        drive.stop_when_done();
+        // Nothing is being written any more. What will not let go must not keep the console on.
+        static lwp_t watchdog;
+        LWP_CreateThread(&watchdog, [](void*) -> void* { sleep(8); SYS_ResetSystem(SYS_POWEROFF, 0, 0); return nullptr; }, nullptr, nullptr, 16 * 1024, 100);
+    }
     if (!loader.problem.empty()) throw Error(loader.problem);
     return chosen;
 }
@@ -774,7 +780,10 @@ int main(int, char**) {
         std::printf("\n  MeNeWii cannot start.\n\n  %s\n\n  Press HOME to go back.\n", problem.c_str());
         for (;;) { WPAD_ScanPads(); if (WPAD_ButtonsDown(0) & WPAD_BUTTON_HOME || power_pressed || reset_pressed) break; VIDEO_WaitVSync(); }
     }
-    if (power_pressed) SYS_ResetSystem(SYS_POWEROFF, 0, 0);     // to standby, or on with WiiConnect24, as set
+    if (power_pressed) {
+        if (*(volatile u32*)0xCD800064 == 0xFFFFFFFF) *(volatile u32*)0xCD8000C0 &= ~0x20u;     // the disc slot's light
+        SYS_ResetSystem(SYS_POWEROFF, 0, 0);          // to standby, or on with WiiConnect24, as set
+    }
     if (reset_pressed) SYS_ResetSystem(SYS_RESTART, 0, 0);      // the console starts over
     return 0;
 }
