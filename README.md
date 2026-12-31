@@ -2,6 +2,13 @@
 
 A Wii Menu replacement that looks and behaves like the original, with extra features, such as folders, adding backups directly to the menu, and more.
 
+<p>
+  <img src="screenshots/01-menu.png" width="49%" alt="The menu, with game backups and folders">
+  <img src="screenshots/02-folder.png" width="49%" alt="An open folder">
+  <img src="screenshots/13-mods.png" width="49%" alt="Choosing a Riivolution mod from the Disc Channel">
+  <img src="screenshots/09-copying.png" width="49%" alt="Copying a disc">
+</p>
+
 > **Warning.** MeNeWii writes to the Wii's internal memory, as the Wii Menu does (settings, the Message Board, friends and mail). A fault could damage that data, or stop the console starting properly. Make a NAND backup with BootMii first, and keep Priiloader installed: holding Reset while switching on opens it. There is no warranty; you use it at your own risk.
 
 ## Install
