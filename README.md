@@ -16,10 +16,11 @@ A Wii Menu replacement that looks and behaves like the original, with extra feat
 You need:
 
 - **A Wii with the [Homebrew Channel](https://wii.hacks.guide/)** (1.1.0 or newer), made against Wii Menu 4.3; older versions are untried. vWii compatibility untested.
-- **A NAND backup**, made with BootMii. Do this first.
+- **A NAND backup**, made with BootMii ([guide](https://wii.hacks.guide/nand-backup)). Do this first.
 - **An SD card** (FAT32). It stays in the console: MeNeWii keeps its own settings on it.
 - **[Priiloader](https://github.com/DacoTaco/priiloader/releases)**, if the Wii is to start into MeNeWii.
 - **[Nintendont](https://github.com/FIX94/Nintendont)**, required to play GameCube games from the SD card or a USB drive (see below).
+- **[d2x cIOS](https://wii.hacks.guide/cios)**, required to play game backups and Virtual Console and WiiWare `.wad` files.
 
 Nothing has to be dumped from your Wii: MeNeWii reads the Wii Menu already on it, so leave that installed.
 
@@ -90,7 +91,7 @@ MeNeWii does not install games or channels, and moving or removing a channel onl
 
 - A decompilation or recompilation of the Wii Menu. None of the menu's code is in it, though studying the real one is how it learned to behave the same (see [Credits](#credits)).
 - A theme or patch for the Wii Menu. The real menu is left installed and unchanged, and is still needed.
-- A custom IOS. None is included: disc backups and Virtual Console and WiiWare `.wad` files need [d2x](https://github.com/wiidev/d2x-cios), which you install yourself.
+- A custom IOS. None is included: disc backups and Virtual Console and WiiWare `.wad` files need [d2x](https://wii.hacks.guide/cios), which you install yourself.
 - Able to do everything the Wii Menu does. Use the real one (see [Getting the normal Wii Menu back](#getting-the-normal-wii-menu-back)) to copy, move or erase save data, to copy or move channels, to set up the internet, or to update or format the Wii.
 - Made or endorsed by Nintendo.
 
