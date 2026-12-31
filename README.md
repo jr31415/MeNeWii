@@ -93,6 +93,7 @@ MeNeWii does not install games or channels, and moving or removing a channel onl
 - A theme or patch for the Wii Menu. The real menu is left installed and unchanged, and is still needed.
 - A custom IOS. None is included: disc backups and Virtual Console and WiiWare `.wad` files need [d2x](https://wii.hacks.guide/cios), which you install yourself.
 - Able to do everything the Wii Menu does. Use the real one (see [Getting the normal Wii Menu back](#getting-the-normal-wii-menu-back)) to copy, move or erase save data, to copy or move channels, to set up the internet, or to update or format the Wii.
+- A way to get games. None are included or linked to, and backups are only for games you own.
 - Made or endorsed by Nintendo.
 
 ## Not tested, not guaranteed to work
@@ -119,7 +120,7 @@ Any of these may work, partly work or not work at all:
 
 ## License
 
-The code in this repository is public domain ([the Unlicense](LICENSE)): use it, change it, learn from it and share it, with or without credit. The built app also contains libraries with their own licenses, one of them GPL, so a build is shared under the GPL: see [THIRD_PARTY.md](THIRD_PARTY.md). Nothing here gives any right to Nintendo's names or files.
+The code in this repository is public domain ([the Unlicense](LICENSE)): use it, change it, learn from it and share it, with or without credit. The built app also contains libraries with their own licenses, one of them GPL, so a build is shared under the GPL: see [THIRD_PARTY.md](THIRD_PARTY.md). Nothing here gives any right to Nintendo's names or files. Wii is a trademark of Nintendo.
 
 ## Credits
 
