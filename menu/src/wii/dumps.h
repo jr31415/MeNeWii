@@ -15,8 +15,10 @@ namespace mnw {
 // The drive's sectors as they are on the disc, read past IOS, which takes full hardware access.
 struct RawDisc : DiscReader {
     virtual bool used() const = 0;                    // the drive is no longer as IOS left it: restart() it
-    // tries: at each piece; seconds: what each may take.
-    static std::unique_ptr<RawDisc> make(int tries, int seconds);
+    // tries: at each piece; seconds: what each may take. as_it_is: IOS has just reset the drive and
+    // read the disc's ID, so it is read as it stands, and reset only if that will not do. Each reset
+    // is heard: the disc stops and spins up again.
+    static std::unique_ptr<RawDisc> make(int tries, int seconds, bool as_it_is = false);
 };
 
 class WiiDumps : public Dumps {

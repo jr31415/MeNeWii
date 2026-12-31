@@ -32,19 +32,22 @@ struct Buffer {                                       // as the drive and the ca
 // The disc drive's own registers, which full hardware access lets be used. IOS's unencrypted read
 // gives only a few stretches of a disc; the drive's read command gives all of it as it is kept. The
 // sequence is the one CleanRip (emu_kidid, GPL) uses: the drive reset by its pins, the disc's ID
-// read, then reads. Its interrupts are left off meanwhile, so that IOS's driver takes no notice.
+// read, then reads (a drive IOS has just readied needs no reset: see RawDisc::make). Its interrupts
+// are left off meanwhile, so that IOS's driver takes no notice.
 class Sectors : public RawDisc {
 public:
-    Sectors(int tries, int seconds) : tries_(tries), seconds_(seconds) {}
+    Sectors(int tries, int seconds, bool as_it_is) : ready_(as_it_is), as_it_is_(as_it_is), tries_(tries), seconds_(seconds) {}
 
     bool read(std::uint64_t off, u32 len, u8* to) override {
         if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) return failed("A", off);
         if (!buffer_.p) return failed("M", off);
+        const u32 masks = reg()[0] & 0x2A;            // which of its interrupts IOS has on
         for (u32 done = 0; done < len;) {
             const u32 n = std::min(len - done, kChunk);
             bool got = false;
             for (int tries = 0; tries < tries_ && !got; tries++) {
-                if (tries == 2 || tries == 4) ready_ = false;         // as if put in anew
+                // As if put in anew; sooner where the drive has only been tried as it stood.
+                if (tries == 2 || tries == 4 || (tries == 1 && as_it_is_ && !used_)) ready_ = false;
                 if (!ready_) ready_ = prepare();
                 got = ready_ && raw(0xA8000000u, (u32)((off + done) >> 2), n);
                 if (!got) usleep(100000);
@@ -53,6 +56,8 @@ public:
             std::memcpy(to + done, buffer_.p, n);
             done += n;
         }
+        // Never reset: IOS goes on with the drive where it was, so its interrupts go back on.
+        if (!used_) reg()[0] = masks | 0x54;
         return true;
     }
     std::string trouble() const override { return trouble_; }
@@ -130,7 +135,8 @@ private:
 
     Buffer buffer_;
     std::string last_, trouble_;
-    bool ready_ = false, used_ = false;
+    bool ready_, used_ = false;
+    const bool as_it_is_;
     const int tries_, seconds_;
 };
 
@@ -183,7 +189,9 @@ private:
 
 }  // namespace
 
-std::unique_ptr<RawDisc> RawDisc::make(int tries, int seconds) { return std::unique_ptr<RawDisc>(new Sectors(tries, seconds)); }
+std::unique_ptr<RawDisc> RawDisc::make(int tries, int seconds, bool as_it_is) {
+    return std::unique_ptr<RawDisc>(new Sectors(tries, seconds, as_it_is));
+}
 
 std::shared_ptr<DiscCopy> WiiDumps::start(int volume) {
     stop();

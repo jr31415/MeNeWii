@@ -137,14 +137,24 @@ DiscInfo DiscDrive::read_disc() {
 std::shared_ptr<const Bytes> DiscDrive::read_banner_raw() {
     u8 key[16];
     if (!raw_ || *(volatile u32*)0xCD800064 != 0xFFFFFFFF || !wii_common_key(key)) return nullptr;
-    const std::unique_ptr<RawDisc> disc = RawDisc::make(3, 10);
+    std::unique_ptr<RawDisc> disc;
     std::shared_ptr<const Bytes> banner;
-    try { banner = std::make_shared<const Bytes>(drive_banner(*disc, key)); }
-    catch (const std::exception& e) {
-        report("disc: the banner would not read past IOS (%s %s); IOS reads it instead", e.what(), disc->trouble().c_str());
+    std::string wrong;
+    // First with the drive as IOS has just left it, which is not heard; failing that, reset, as a copy is.
+    for (bool as_it_is : {true, false}) {
+        disc = RawDisc::make(3, 10, as_it_is);
+        try { banner = std::make_shared<const Bytes>(drive_banner(*disc, key)); }
+        catch (const std::exception& e) { wrong = e.what(); }
+        if (banner || disc->used()) break;            // read, or already tried with a reset
+    }
+    if (!banner) {
+        report("disc: the banner would not read past IOS (%s %s); IOS reads it instead", wrong.c_str(), disc->trouble().c_str());
         raw_ = false;                                 // not tried again: the drive is left to IOS
     }
-    if (disc->used() && !restart()) report("disc: IOS did not take the drive up again");
+    if (disc->used()) {
+        report("disc: the drive had to be reset for the banner");
+        if (!restart()) report("disc: IOS did not take the drive up again");
+    }
     return banner;
 }
 
