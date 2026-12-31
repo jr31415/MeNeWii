@@ -4,6 +4,28 @@
 
 namespace mnw {
 
+TileShape::TileShape(Shared& s) : s_(s) {
+    const Arc a = s.files.layout("chanSel");
+    outside_ = load_picture(*a, s.proj.wide ? "IplTopMask16x9.tpl" : "IplTopMask4x3.tpl");
+    edge_ = load_picture(*a, s.proj.wide ? "IplTopMaskEdge16x9.tpl" : "IplTopMaskEgde4x3.tpl");     // so spelled in the file
+}
+void TileShape::clip(const Mtx& at) const {
+    const Projection& p = s_.proj;
+    const float w = 128 * at.m[0][0] * p.kx, h = 96 * at.m[1][1] * p.ky;
+    if (outside_) gfx::clip_begin(*outside_, p.cx + at.m[0][3] * p.kx - w / 2, p.cy - at.m[1][3] * p.ky - h / 2, w, h);
+}
+void TileShape::rim(const Mtx& at, float alpha) const {
+    if (!edge_) return;
+    const Projection& p = s_.proj;
+    const float w = 64 * at.m[0][0] * p.kx, h = 48 * at.m[1][1] * p.ky;
+    const float cx = p.cx + at.m[0][3] * p.kx, cy = p.cy - at.m[1][3] * p.ky;
+    for (int k = 0; k < 4; k++) {                     // a quarter of the tile, turned to each corner
+        const bool right = k & 1, low = k & 2;
+        const float uv[4] = {right ? 1.0f : 0.0f, low ? 1.0f : 0.0f, right ? 0.0f : 1.0f, low ? 0.0f : 1.0f};
+        gfx::image(*edge_, right ? cx : cx - w, low ? cy : cy - h, w, h, rgba(170, 170, 170, (int)(255 * clamp01(alpha))), uv);
+    }
+}
+
 Balloons::Balloons(Shared& s) : s_(s), lyt_(s.files.layout("chanSel"), "my_IplTopBalloon_a", s.files.fonts), inout_(lyt_.anim("my_IplTopBalloon_a_BalloonInOut")) {}
 
 void Balloons::point(const std::string& text, const Place& at) {

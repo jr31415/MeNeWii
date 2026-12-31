@@ -31,6 +31,14 @@ public:
     void remove(const std::string& key);
     void moved(const std::string& key, int volume, const std::string& path);      // the same one, elsewhere
 
+    // Folders of channels: each has a place on the menu under folder_key(), and places of its own.
+    struct Folder { int id = 0; std::string name; std::vector<std::string> places; };
+    const std::vector<Folder>& folders() const { return folders_; }
+    Folder* folder(int id);
+    int add_folder(const std::string& name);          // the new one's number
+    void remove_folder(int id);
+    static std::string folder_key(int id) { return "folder:" + std::to_string(id); }
+
     void load(Shared& s);                             // reads the record, once there is a card to read it from
     bool loaded() const { return loaded_; }
     // True, once, when there is a card with no record on it yet: the grid as it first comes out is then
@@ -57,6 +65,7 @@ private:
     std::vector<std::string> places_;                 // empty: nothing has been arranged
     std::set<std::string> erased_;
     std::vector<Added> added_;
+    std::vector<Folder> folders_;
     bool welcomed_ = false, loaded_ = false, fresh_ = false;
 };
 

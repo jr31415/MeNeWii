@@ -75,6 +75,11 @@ Tex load_tpl(View v) {
 }
 }  // namespace
 
+Tex load_picture(const Archive& a, const std::string& name) {
+    const View* v = a.find("arc/timg/" + lower(name));
+    return v ? load_tpl(*v) : nullptr;
+}
+
 // --- reading a layout -------------------------------------------------------------------
 void Layout::material(View s, size_t o) {
     Mat m;

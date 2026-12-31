@@ -40,6 +40,12 @@ void image(const Texture& t, float x, float y, float w, float h, u32 tint = 0xFF
 void scissor(int x, int y, int w, int h);
 void scissor_off();
 
+// Until clip_end, drawing shows only inside a shape, as the menu's tiles are cut: `outside` is a picture
+// whose opacity says what is not of it, for the top left quarter of the rectangle (x, y, w, h); it is
+// turned over for the other three. Its sides are powers of two. One shape at a time.
+void clip_begin(const Texture& outside, float x, float y, float w, float h);
+void clip_end();
+
 void target_begin(int w, int h, u32 clear);           // draw into the corner of the frame buffer...
 void target_end(Texture& to);                         // ...and keep the result as a texture
 Tex tex_target(int w, int h);

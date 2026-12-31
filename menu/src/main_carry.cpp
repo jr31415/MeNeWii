@@ -9,6 +9,7 @@ namespace mnw {
 
 namespace {
 constexpr int kTurnAfter = 15;                        // frames on an arrow until the page turns
+constexpr int kOut = -2;                              // set down on the "Wii" button of an open folder
 // Frames from letting go until the menu takes the pointers again.
 constexpr int kSetFrames = 46, kBackFrames = 33;
 constexpr int kFlashFades = 33;                       // ... until the white over a channel set down starts to go
@@ -44,7 +45,7 @@ bool MainScreen::pick_up() {
             carry_.state = Carry::kHeld;
             carry_.pad = i;
             carry_.from = slot;
-            for (int k = 0; k < kSlots; k++) carry_.dim[k] = k != slot && slots_[k].kind != Slot::kEmpty;
+            for (int k = 0; k < kSlots; k++) carry_.dim[k] = k != slot && slots_[k].kind != Slot::kEmpty && (slots_[slot].folder || !slots_[k].folder);
             carry_.x = (p.x - s_.proj.cx) / s_.proj.kx;
             carry_.y = (s_.proj.cy - p.y) / s_.proj.ky;
             balloons_.clear();
@@ -64,8 +65,9 @@ bool MainScreen::pick_up() {
     return false;
 }
 
-// A place takes the channel, or lights up for it, if it is empty or the one it came from.
-bool MainScreen::takes(int slot) const { return slot == carry_.from || slots_[slot].kind == Slot::kEmpty; }
+// A place takes the channel, or lights up for it, if it is empty, the one it came from, or a folder
+// (which takes all but folders).
+bool MainScreen::takes(int slot) const { return slot == carry_.from || slots_[slot].kind == Slot::kEmpty || (slots_[slot].folder && !slots_[carry_.from].folder); }
 
 void MainScreen::glow(int t, bool on) {
     over_[t] = on;
@@ -98,11 +100,14 @@ void MainScreen::carry_step() {
     bool now[kTargets] = {};
     int target = -1;
     if (p.on) {
-        for (int i = 0; i < kPerPage; i++) if (!turning_ && takes(page * kPerPage + i) && grid_.hit(fmt("N_Ch_c%02d", i + 1), p.x, p.y, s_.proj)) {
+        for (int i = 0; i < kPerPage; i++) if (!turning_ && takes(page * kPerPage + i) && on_place(i, p)) {
             now[i] = true;
             if (target < 0) target = page * kPerPage + i;
         }
         for (int t : under(p)) if (t == kArwL || t == kArwR) now[t] = true;
+        for (int t : under(p)) if (folder_ && t == kSet) now[t] = true;       // out of the folder
+        // Out of a folder: let go off its window, or on its "Back".
+        if (folder_ && (now[kSet] || (!window_->on_window(p) && !now[kArwL] && !now[kArwR]))) target = kOut;
     }
     for (int i = 0; i < kPerPage; i++) if (now[i] != over_[i]) {
         glow(i, now[i]);
@@ -115,6 +120,10 @@ void MainScreen::carry_step() {
         Btn& b = t == kArwL ? arw_l_ : arw_r_;
         if (now[t]) b.p.start(b.a, b.on0, b.on1); else b.p.start(b.a, b.off0, b.off1);
         carry_.arrow[t - kArwL] = now[t] ? 0 : -1;
+    }
+    if (now[kSet] != over_[kSet]) {
+        focus(kSet, now[kSet]);
+        if (now[kSet]) s_.shake(carry_.pad, true);
     }
 
     if ((p.held & ~p.classic & (kA | kB)) != (kA | kB)) carry_.let_go = true;
@@ -133,7 +142,10 @@ void MainScreen::carry_step() {
 
 void MainScreen::set_down(int target) {
     if (Sounds* s = s_.sounds) s->stop(carry_.drag);
-    const bool set = target >= 0;
+    if (target == kOut && !take_out(carry_.from)) target = -1;
+    if (target >= 0 && target != carry_.from && slots_[target].folder && !put_in_folder(carry_.from, target)) target = -1;
+    if (over_[kSet]) focus(kSet, false);
+    const bool set = target >= 0 || target == kOut;
     carry_.state = set ? Carry::kSet : Carry::kBack;
     carry_.age = 0;
     carry_.to = target;
@@ -142,7 +154,7 @@ void MainScreen::set_down(int target) {
     if (set) {
         mask_p_.once(mask_out_);
         flash_p_.once(flash_in_);
-        if (target != carry_.from) move_channel(carry_.from, target);
+        if (target >= 0 && target != carry_.from && !slots_[target].folder) move_channel(carry_.from, target);
     }
     carry_aim(s_.play(set ? "WIPL_SE_CH_SET" : "WIPL_SE_CH_NOT_MOVE"));
 }
@@ -151,12 +163,53 @@ void MainScreen::set_down(int target) {
 void MainScreen::move_channel(int from, int to) {
     std::swap(slots_[from], slots_[to]);
     std::swap(slots_[from].noise, slots_[to].noise);  // the picture of an empty place belongs to the place
-    std::vector<std::string> now(kSlots);
-    for (int k = 0; k < kSlots; k++) {
-        if (slots_[k].kind == Slot::kDisc) now[k] = kDiscKey;
-        else if (slots_[k].kind == Slot::kChannel) now[k] = slots_[k].ch->key;
+    save_places();
+}
+
+bool MainScreen::put_in_folder(int from, int to) {
+    std::vector<Slot>& inside = *slots_[to].inside;
+    for (int k = 0; k < kFolderPlaces && k < (int)inside.size(); k++) {
+        if (inside[k].kind != Slot::kEmpty) continue;
+        std::swap(inside[k], slots_[from]);
+        std::swap(inside[k].noise, slots_[from].noise);
+        save_places();
+        return true;
     }
-    s_.library.arranged(s_.nand, now);
+    return false;
+}
+
+bool MainScreen::take_out(int from) {
+    if (!outer_) return false;
+    for (int k = 0; k < (int)outer_->size(); k++) {     // on the page behind the window, if there is room
+        Slot& to = (*outer_)[(outer_page_ * kPerPage + k) % outer_->size()];
+        if (to.kind != Slot::kEmpty) continue;
+        std::swap(to, slots_[from]);
+        std::swap(to.noise, slots_[from].noise);
+        save_places();
+        return true;
+    }
+    return false;                                     // no room on the menu
+}
+
+// The record of where everything is: the menu's places, and each folder's.
+void MainScreen::save_places() {
+    auto keys = [](const std::vector<Slot>& of) {
+        std::vector<std::string> now(of.size());
+        for (size_t k = 0; k < of.size(); k++) {
+            if (of[k].kind == Slot::kDisc) now[k] = kDiscKey;
+            else if (of[k].kind == Slot::kChannel) now[k] = of[k].ch->key;
+        }
+        return now;
+    };
+    std::vector<Slot>& menu = outer_ ? *outer_ : slots_;
+    // While a folder is open its places are the ones on screen: the menu's copy is brought up to date.
+    if (outer_)
+        for (Slot& t : menu)
+            if (t.folder == folder_) *t.inside = slots_;
+    for (const Slot& t : menu)
+        if (t.folder)
+            if (Library::Folder* f = s_.library.folder(t.folder)) f->places = keys(*t.inside);
+    s_.library.arranged(s_.nand, keys(menu));
     s_.library.save_soon(s_);
 }
 

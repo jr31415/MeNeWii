@@ -71,7 +71,14 @@ GameSettings::GameSettings(Shared& s)
     for (const char* p : {"N_ArwBtnL", "N_ArwBtnR"}) arrows_.at(p).show(false);
 }
 
+void GameSettings::open_folder(const std::string& name) {
+    open({}, false, false);
+    folder_ = name;
+    show(kList);
+}
+
 void GameSettings::open(const riiv::Disc& disc, bool mods, bool copy) {
+    folder_.clear();
     disc_ = disc;
     mods_offered_ = mods;
     copy_offered_ = copy && s_.dumps;
@@ -98,8 +105,16 @@ void GameSettings::show(Page page) {
     if (page == kList) {
         // Two to a row. More settings take the places after these.
         float x = -116;
+        if (!folder_.empty()) {
+            add(kRenameButton, -116, 85, 236, word(Tr::kRename), 0.72f);
+            add(kDeleteButton, 116, 85, 236, word(Tr::kDeleteFolder), 0.72f);
+        }
         if (mods_offered_) add(kPatchesButton, x, 85, 236, word(Tr::kLaunchPatchesButton), 0.72f), x = 116;
         if (copy_offered_) add(kCopyButton, x, 85, 236, word(Tr::kCopyDiscButton), 0.72f);
+    } else if (page == kDeleting) {
+        add(kYesButton, -kBackX, kBackY, 236, word(Tr::kYes));
+        add(kNoButton, kBackX, kBackY, 236, word(Tr::kNo));
+        return;
     } else if (page == kTarget) {
         add(kSdButton, -116, 60, 236, word(Tr::kSdCard));
         add(kUsbButton, 116, 60, 236, word(Tr::kUsbDrive));
@@ -283,6 +298,10 @@ void GameSettings::add_copy() {
 void GameSettings::chosen(int id) {
     if (id == kPatchesButton) show(kPatches);
     else if (id == kCopyButton) show(kTarget);
+    else if (id == kDeleteButton) show(kDeleting);
+    else if (id == kRenameButton) { phase_ = kGoing; t_ = 0; leaving_ = kRename; }
+    else if (id == kYesButton && page_ == kDeleting) { phase_ = kGoing; t_ = 0; leaving_ = kDelete; }
+    else if (id == kNoButton && page_ == kDeleting) show(kList);
     else if (id == kSdButton || id == kUsbButton) {
         to_ = id == kUsbButton;
         job_ = s_.dumps->start(to_);
@@ -436,13 +455,14 @@ void GameSettings::draw() {
     if (phase_ == kAway) return;
     pose();
     lyt_.draw_only("N_Base", s_.proj, Mtx::translate(0, kMiddle + rise_), ink_ * kOpacity);
-    std::string title = word(page_ == kList ? Tr::kPanelTitle : page_ == kPatches ? Tr::kLaunchPatches : page_ == kTarget ? Tr::kCopyDisc : Tr::kCopyDiscButton);
+    std::string title = !folder_.empty() ? folder_ : word(page_ == kList ? Tr::kPanelTitle : page_ == kPatches ? Tr::kLaunchPatches : page_ == kTarget ? Tr::kCopyDisc : Tr::kCopyDiscButton);
     std::replace(title.begin(), title.end(), '\n', ' ');
     write(title, kLeft, kTitleY, 1, 0);
     rule(kTopLine);
     rule(kBottomLine);
     if (page_ == kTarget && !trouble_.empty()) write(trouble_, 0, 0, 0.66f, 1);
     if (page_ == kCopy && job_) draw_copy();
+    if (page_ == kDeleting) write(word(Tr::kConfirmDelete), 0, 46, 0.66f, 1);
     if (page_ == kPatches) {
         if (pages_.empty())
             write(word(mods_.unread ? Tr::kModsUnreadable : Tr::kNoPatches), 0, 46, 0.8f, 1);

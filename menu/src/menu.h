@@ -3,6 +3,8 @@
 #include "back_screen.h"
 #include "board_screen.h"
 #include "channel_screen.h"
+#include "dialog.h"
+#include "keyboard.h"
 #include "health.h"
 #include "home_menu.h"
 #include "main_screen.h"
@@ -27,7 +29,7 @@ public:
     u64 title = 0;                                    // the channel to start, when leaving for one
     Library::Added backup{"", 0, ""};                 // ... or the disc backup
     std::unique_ptr<Sounds> sounds;
-    std::vector<Slot> slots;
+    std::vector<Slot> slots;                          // the places on screen: the menu's, or an open folder's
     std::unique_ptr<MainScreen> main;
     std::unique_ptr<ChannelScreen> channel;
 private:
@@ -51,6 +53,20 @@ private:
     void draw_screen();                               // all but what lies over everything
     void grid_step(bool input);
     void note_start(const Slot& what);                // writes the play record
+    void make_folder(int place);
+    // Puts a folder's places on screen, in its window; cycling: reached with "+" or "-".
+    void open_folder(int number, bool cycling = false);
+    void next_along(int dir);                         // from a folder reached that way to what is beside it
+    bool folder_window_step(bool input);              // the folder's settings and naming; true while they are up
+    void unfold();                                    // the menu's own places on screen again, at once
+    void rename_folder(const std::string& name);      // the open one
+    void delete_folder(int place);                    // what was in it goes back among the others
+
+    std::vector<Slot> root_;                          // while a folder is open: the menu's places
+    std::unique_ptr<GameSettings> options_of_folder_; // behind a folder's cogwheel
+    std::unique_ptr<Keyboard> naming_;
+    std::unique_ptr<Dialog> ask_;                     // "Create a folder here?"
+    int asked_ = 0;                                   // ... about that place
 
     Shared& s_;
     std::shared_ptr<ReadDisc> read_;

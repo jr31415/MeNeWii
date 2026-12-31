@@ -354,7 +354,33 @@ Bytes app_icon(const Art& art) {
     return b.file("icon");
 }
 
+// A folder, seen from the front: its tab, and the sheet in front of what it holds, glossy as the
+// menu's buttons are: lighter towards the top, with a shine across the upper part and a shadow under it.
+void folder_shape(Board& b, float x, float y, float w, float h) {
+    const u32 edge = 0x86CBEAFF, edge_low = 0x4E9CC6FF, body = 0xE4F5FDFF, body_low = 0xA6D6F0FF;
+    const int tab_w = (int)(w * 0.4f), tab_h = (int)(h * 0.2f), round = (int)(h * 0.12f);
+    b.picture(rounded((int)w + 8, (int)h + 8, round, 5), x, y - 3, w + 8, h + 8, 0x00000050, 0x00000050);
+    b.picture(rounded(tab_w, tab_h * 2, round), x - w / 2 + tab_w / 2.0f, y + h / 2, (float)tab_w, tab_h * 2.0f, 0xA8DDF3FF, edge);
+    b.picture(rounded((int)w, (int)h, round), x, y, w, h, edge, edge_low);
+    b.picture(rounded((int)w - 4, (int)h - 4, round - 2), x, y, w - 4, h - 4, body, body_low);
+    const int shine = (int)(h * 0.44f);
+    b.picture(rounded((int)w - 8, shine, round - 2), x, y + (h - shine) / 2 - 4, w - 8, (float)shine, 0xFFFFFFF0, 0xFFFFFF38);
+}
+
+Bytes folder_icon() {
+    Board b;
+    paper(b);
+    folder_shape(b, 0, -6, 116, 76);
+    return b.file("icon");
+}
+
 }  // namespace
+
+void make_folder_art(Channel& c) {
+    Bytes data = folder_icon();
+    c.icon = {0, (u32)data.size()};
+    c.data = std::make_shared<const Bytes>(std::move(data));
+}
 
 void make_channel_art(const Art& art, Channel& c) {
     Bytes data = art.gamecube ? gamecube_art(art, false) : app_icon(art);

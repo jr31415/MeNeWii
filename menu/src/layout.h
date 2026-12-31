@@ -25,6 +25,9 @@ private:
 };
 using Arc = std::shared_ptr<Archive>;
 
+// A picture of an archive's ("IplTopMask4x3.tpl"), for drawing without a layout; null if there is none.
+Tex load_picture(const Archive& a, const std::string& name);
+
 using FontSource = std::function<std::shared_ptr<SysFont>(const std::string& name)>;
 
 struct Mtx {                                          // 3D transform, rows x, y, z

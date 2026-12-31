@@ -15,19 +15,20 @@ public:
     explicit GameSettings(Shared& s);                 // throws Error if the console's files lack something
     // mods: the game is a Wii one, which mods can be for. copy: it is the disc in the drive.
     void open(const riiv::Disc& disc, bool mods, bool copy);
+    void open_folder(const std::string& name);        // a folder's: its name, and removing it
     bool copying() const { return job_ && !job_->over(); }    // then nothing else should be started
     void drop() { phase_ = kAway; if (job_) job_->cancel(); }    // gone at once
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
-    enum Event { kNone, kClosed, kLaunch };
+    enum Event { kNone, kClosed, kLaunch, kRename, kDelete };
     Event step();                                     // one frame
     float shown() const;                              // how far it has come, 0 to 1: the screen behind blurs with it
     void draw();
 
 private:
-    enum Page { kList, kPatches, kTarget, kCopy };
+    enum Page { kList, kPatches, kTarget, kCopy, kDeleting };
     enum Copy { kBusy, kAskReplace, kAskAdd, kTold };     // what the copy's page shows
     enum Phase { kAway, kComing, kUp, kPressed, kGoing };
-    enum Id { kBack, kPatchesButton, kLaunchButton, kCopyButton, kSdButton, kUsbButton, kCancelButton, kYesButton, kNoButton, kOption };    // kOption + its index in the section
+    enum Id { kBack, kPatchesButton, kLaunchButton, kCopyButton, kSdButton, kUsbButton, kCancelButton, kYesButton, kNoButton, kRenameButton, kDeleteButton, kOption };    // kOption + its index in the section
     struct Button {
         int id;
         float x, y, width;                            // its middle in layout units; its width before the file's own scale
@@ -88,6 +89,7 @@ private:
     int at_ = 0;                                      // the page on show
     std::string trouble_;
     bool mods_offered_ = true, copy_offered_ = false;
+    std::string folder_;                              // a folder's name; "": the window is a game's
     std::shared_ptr<DiscCopy> job_;
     Copy copy_ = kBusy;
     Tr told_ = Tr::kDiscUnreadable;                   // of kTold

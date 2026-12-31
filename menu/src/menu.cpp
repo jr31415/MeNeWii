@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "channel_art.h"
+#include "tr.h"
 #include "mail.h"
 #include "playlog.h"
 
@@ -17,6 +18,21 @@ bool from_card(const std::string& key) {
         if (!key.compare(0, std::strlen(kind), kind)) return true;
     return false;
 }
+// A folder as the menu shows it: a channel of its own making, with its places behind it.
+Slot folder_slot(Shared& s, const Library::Folder& f, std::shared_ptr<std::vector<Slot>> inside) {
+    Channel c;
+    c.key = Library::folder_key(f.id);
+    c.name = f.name;
+    make_folder_art(c);
+    Slot t;
+    t.kind = Slot::kChannel;
+    t.ch = std::make_shared<Channel>(c);
+    t.icon = channel_icon(s, c);
+    t.folder = f.id;
+    t.inside = std::move(inside);
+    return t;
+}
+
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
     s.library.load(s);
@@ -30,7 +46,23 @@ std::vector<Slot> load_slots(Shared& s) {
         source->memory_cards = s.gc_cards;
         s.library.sources.push_back(std::move(source));
     }
-    const std::vector<Channel> all = s.library.channels(s);
+    std::vector<Channel> all = s.library.channels(s);
+    // What is in a folder is taken out from among the others, and the folder stands there for it.
+    std::map<std::string, Slot> folders;
+    for (const Library::Folder& f : s.library.folders()) {
+        auto inside = std::make_shared<std::vector<Slot>>(kSlots);
+        for (size_t k = 0; k < f.places.size() && k < (size_t)kFolderPlaces; k++) {
+            auto c = std::find_if(all.begin(), all.end(), [&](const Channel& c) { return !f.places[k].empty() && c.key == f.places[k]; });
+            if (c == all.end()) continue;
+            Slot& t = (*inside)[k];
+            t.kind = Slot::kChannel;
+            t.ch = std::make_shared<Channel>(*c);
+            t.icon = channel_icon(s, *c);
+            all.erase(c);
+        }
+        folders.emplace(Library::folder_key(f.id), folder_slot(s, f, std::move(inside)));
+    }
+    for (const auto& f : folders) all.push_back(*f.second.ch);
     const std::vector<int> at = arrange(s.library.places(s.nand, kSlots), all, kSlots);
     for (int k = 0; k < kSlots; k++) {
         if (at[k] == kDiscDrive) {
@@ -38,6 +70,8 @@ std::vector<Slot> load_slots(Shared& s) {
         }
         if (at[k] < 0) continue;
         const Channel& c = all[at[k]];
+        const auto folder = folders.find(c.key);
+        if (folder != folders.end()) { v[k] = folder->second; continue; }
         v[k].kind = Slot::kChannel;
         v[k].ch = std::make_shared<Channel>(c);
         v[k].icon = channel_icon(s, c);
@@ -137,8 +171,134 @@ void Menu::load() {
     loaded_ = true;
 }
 
+void Menu::make_folder(int place) {
+    Library::Folder made;
+    const int number = (int)s_.library.folders().size() + 1;
+    made.name = tr(Tr::kFolder, s_.set.language);
+    if (number > 1) made.name += fmt(" %d", number);
+    made.id = s_.library.add_folder(made.name);
+    const float noise = slots[place].noise;
+    slots[place] = folder_slot(s_, made, std::make_shared<std::vector<Slot>>(kSlots));
+    slots[place].noise = noise;
+    std::vector<std::string> now(kSlots);
+    for (int k = 0; k < kSlots; k++) {
+        if (slots[k].kind == Slot::kDisc) now[k] = kDiscKey;
+        else if (slots[k].kind == Slot::kChannel) now[k] = slots[k].ch->key;
+    }
+    s_.library.arranged(s_.nand, now);
+    s_.library.save_soon(s_);
+}
+
+void Menu::open_folder(int number, bool cycling) {
+    for (Slot& t : slots) {
+        if (t.folder != number) continue;
+        const std::shared_ptr<std::vector<Slot>> inside = t.inside;
+        const std::string name = t.ch->name;
+        root_ = std::move(slots);
+        slots = *inside;
+        main->set_folder(number, name, &root_, cycling);
+        s_.play("WIPL_SE_INFO_WINDOW");
+        return;
+    }
+}
+
+// Where the folder stands among the others, and on from there.
+void Menu::next_along(int dir) {
+    const int number = main->folder();
+    unfold();
+    int from = 0;
+    for (int k = 0; k < kSlots; k++) if (slots[k].folder == number) from = k;
+    const int at = main->neighbour(from, dir);
+    main->choose(at);
+    if (slots[at].folder) { open_folder(slots[at].folder, true); return; }
+    if (Sounds* a = s_.sounds) a->stop(music_, 5);
+    channel->open(slots[at], at, true);
+}
+
+bool Menu::folder_window_step(bool input) {
+    if (options_of_folder_ && options_of_folder_->active()) {
+        main->step(false);
+        const GameSettings::Event e = options_of_folder_->step();
+        const int number = main->folder();
+        if (e == GameSettings::kDelete) {
+            unfold();
+            for (int k = 0; k < kSlots; k++) if (slots[k].folder == number) { delete_folder(k); break; }
+        } else if (e == GameSettings::kRename) {
+            const Library::Folder* f = s_.library.folder(number);
+            try {
+                if (!naming_) naming_.reset(new Keyboard(s_));
+                if (f && naming_->load()) {
+                    Keyboard::Field field;
+                    field.text = f->name;
+                    field.max = 20;
+                    naming_->open(field);
+                }
+            } catch (const Error&) {}                 // the console's files lack the keyboard
+        }
+        return true;
+    }
+    if (naming_ && naming_->active()) {
+        main->step(false);
+        if (naming_->step(input) && naming_->confirmed() && !naming_->text().empty()) rename_folder(naming_->text());
+        return true;
+    }
+    return false;
+}
+
+void Menu::unfold() {
+    if (!main || !main->folder()) return;
+    main->put_back();
+    for (Slot& t : root_)
+        if (t.folder == main->folder()) *t.inside = slots;
+    slots = std::move(root_);
+    root_.clear();
+    main->set_folder(0, "", nullptr);
+    disc_ = DiscInfo::kEmpty;                         // what is in the drive is read again: its place was away
+    disc_id_.clear();
+    read_.reset();
+}
+
+// The open folder's.
+void Menu::rename_folder(const std::string& name) {
+    Library::Folder* f = s_.library.folder(main->folder());
+    if (!f) return;
+    f->name = name;
+    for (Slot& t : root_) {
+        if (t.folder != f->id) continue;
+        const float noise = t.noise;
+        t = folder_slot(s_, *f, t.inside);
+        t.noise = noise;
+    }
+    main->rename_folder(name);
+    s_.library.save_soon(s_);
+}
+
+void Menu::delete_folder(int place) {
+    const Slot folder = slots[place];
+    slots[place] = Slot();
+    slots[place].noise = folder.noise;
+    int to = 0;
+    for (const Slot& t : *folder.inside) {
+        if (t.kind == Slot::kEmpty) continue;
+        while (to < kSlots && slots[to].kind != Slot::kEmpty) to++;
+        if (to == kSlots) break;                      // no room: the next start finds them one
+        const float noise = slots[to].noise;
+        slots[to] = t;
+        slots[to].noise = noise;
+    }
+    s_.library.remove_folder(folder.folder);
+    std::vector<std::string> now(kSlots);
+    for (int k = 0; k < kSlots; k++) {
+        if (slots[k].kind == Slot::kDisc) now[k] = kDiscKey;
+        else if (slots[k].kind == Slot::kChannel) now[k] = slots[k].ch->key;
+    }
+    s_.library.arranged(s_.nand, now);
+    s_.library.save_soon(s_);
+}
+
 // The places filled again, the empty ones' pictures going on as they were.
 void Menu::refill() {
+    unfold();
     std::vector<Slot> fresh = load_slots(s_);
     for (int k = 0; k < kSlots; k++) {
         fresh[k].noise = slots[k].noise;
@@ -168,6 +328,7 @@ void Menu::reword() {
 // Some of the screens' parts are made for one shape of TV: those screens are built anew, on the
 // same page of channels.
 void Menu::reshape() {
+    unfold();
     wide_ = s_.proj.wide;
     const int page = main->page, chosen = main->chosen;
     const bool card = main->sd_inserted;
@@ -395,6 +556,10 @@ void Menu::home_step() {
 // screen, then with its opening sounds.
 void Menu::restart() {
     restarting_ = false;
+    unfold();
+    ask_.reset();
+    options_of_folder_.reset();
+    naming_.reset();
     home_->shut();
     sounds->clear();
     const bool card = main->sd_inserted;
@@ -447,6 +612,12 @@ void Menu::note_start(const Slot& what) {
 
 void Menu::grid_step(bool input) {
     if (switching_) { main->step(false, false, true); return; }       // as it was, while it fades
+    if (ask_ && ask_->active()) {                     // the window asks whether to make a folder
+        main->step(false);
+        if (ask_->step(input) && ask_->chosen() == 1) make_folder(asked_);
+        return;
+    }
+    if (folder_window_step(input)) return;
     const bool away = channel->active(), shown = channel->shown();
     const MainScreen::Choice choice = main->step(input && !away, shown, shown && channel->changing());
     if (away) {
@@ -473,12 +644,34 @@ void Menu::grid_step(bool input) {
         if ((choice == MainScreen::kEarlier || choice == MainScreen::kLater) && channel->shown()) {   // not one being left
             const int at = main->neighbour(main->chosen, choice == MainScreen::kEarlier ? -1 : 1);
             main->choose(at);
-            channel->change(slots[at], at);
+            if (slots[at].folder) {                   // a folder is its window, here on black
+                channel.reset(new ChannelScreen(s_, *main, music_));
+                if (Sounds* a = s_.sounds) a->clear(), music_ = a->play("WIPL_BGM_MENU");
+                open_folder(slots[at].folder, true);
+            } else channel->change(slots[at], at);
         }
     } else if (choice == MainScreen::kOpen) {
         const Slot& s = slots[main->chosen];
-        channel->open(s, main->chosen);
-    } else if (choice == MainScreen::kOptions) go(kOptions, 6);
+        if (s.folder) open_folder(s.folder);
+        else {
+            main->stop_cycling();
+            channel->open(s, main->chosen);
+        }
+    } else if (choice == MainScreen::kNewFolder) {
+        asked_ = main->chosen;
+        try {
+            if (!ask_) ask_.reset(new Dialog(s_));
+            if (ask_->load()) ask_->open(tr(Tr::kNewFolder, s_.set.language), std::string(tr(Tr::kNo, s_.set.language)), std::string(tr(Tr::kYes, s_.set.language)));
+        } catch (const Error&) {}                     // the console's files lack the window
+    } else if (choice == MainScreen::kLeaveFolder) unfold();
+    else if (choice == MainScreen::kEarlier || choice == MainScreen::kLater) next_along(choice == MainScreen::kEarlier ? -1 : 1);
+    else if (choice == MainScreen::kFolderOptions) {
+        try {
+            if (!options_of_folder_) options_of_folder_.reset(new GameSettings(s_));
+            if (const Library::Folder* f = s_.library.folder(main->folder())) options_of_folder_->open_folder(f->name);
+        } catch (const Error&) {}
+    }
+    else if (choice == MainScreen::kOptions) go(kOptions, 6);
     else if (choice == MainScreen::kSdMenu) go(kSd, 10);
     else if (choice == MainScreen::kBoard && board_->open(*main)) screen_ = kBoard, arrived_ = false;
 }
@@ -499,7 +692,16 @@ void Menu::draw_screen() {
     // The pages come out of the dark as the square of what everything else does.
     else if (screen_ == kSettings) settings_->draw(fade_.dir > 0 ? (float)fade_.at / fade_.len : 1);
     else if (channel->active()) channel->draw();
-    else { main->draw(); main->draw_balloons(); }
+    else {
+        main->draw();
+        main->draw_balloons();
+        if (ask_ && ask_->active()) ask_->draw();
+        if (options_of_folder_ && options_of_folder_->active()) {
+            gfx::fill(0, 0, gfx::kW, gfx::kH, rgba(0, 0, 0, (int)(110 * options_of_folder_->shown())));
+            options_of_folder_->draw();
+        }
+        if (naming_ && naming_->active()) naming_->draw();
+    }
     for (int i = 0; i < kPads; i++) {
         const bool board = screen_ == kBoard && !home_->active();
         cursors_->grab[i] = (board && board_->holds(i)) || (screen_ == kGrid && !home_->active() && main->holds(i));

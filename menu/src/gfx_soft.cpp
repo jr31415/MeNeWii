@@ -19,6 +19,8 @@ constexpr int W = kW, H = kH;
 std::vector<u32> fb(W * H, 0xFF);
 int sx0 = 0, sy0 = 0, sx1 = W, sy1 = H;               // scissor
 int tw, th;                                           // off-screen target size, 0 = none
+const Texture* clip = nullptr;                        // what drawing is confined by, and where
+float clip_x, clip_y, clip_w, clip_h;
 
 struct P { float x, y, a[4 + kMaxCoords * 2]; };      // position, colour 0..255, texture coordinates
 
@@ -54,6 +56,9 @@ void blend(u32& d, int r, int g, int b, int a) {
     d = rgba(mix(r, dr), mix(g, dg), mix(b, db));
 }
 
+// How much of what is drawn on a pixel is inside the clip's shape, of 255.
+int inside(int x, int y);
+
 template <class F> void tri(const P& A, const P& B0, const P& C0, int n, F&& shade) {
     auto q = [](float v) { return (long long)std::llrint(v * 3072.0); };      // the console samples pixels at 7/12, not at the centre
     const P *b = &B0, *c = &C0;
@@ -74,8 +79,20 @@ template <class F> void tri(const P& A, const P& B0, const P& C0, int n, F&& sha
             if (!in) continue;
             float f0 = w[0] * inv, f1 = w[1] * inv, f2 = w[2] * inv, at[4 + kMaxCoords * 2];
             for (int i = 0; i < n; i++) at[i] = A.a[i] * f0 + b->a[i] * f1 + c->a[i] * f2;
-            shade(fb[y * W + x], at);
+            u32& d = fb[y * W + x];
+            const u32 was = d;
+            shade(d, at);
+            if (clip && d != was) {
+                const int keep = inside(x, y), dr = was >> 24, dg = was >> 16 & 255, db = was >> 8 & 255;
+                auto mix = [&](int now, int old) { return (now * keep + old * (255 - keep) + 127) / 255; };
+                d = rgba(mix(d >> 24, dr), mix(d >> 16 & 255, dg), mix(d >> 8 & 255, db));
+            }
         }
+}
+
+int inside(int x, int y) {
+    const float u = (x + 7.0f / 12 - clip_x) * 2 / clip_w, v = (y + 7.0f / 12 - clip_y) * 2 / clip_h;
+    return 255 - sample(*clip, u, v, 2, 2).v[3];
 }
 
 }  // namespace
@@ -96,6 +113,12 @@ void scissor(int x, int y, int w, int h) {
     sx0 = clampi(x, 0, mw); sy0 = clampi(y, 0, mh); sx1 = clampi(x + w, sx0, mw); sy1 = clampi(y + h, sy0, mh);
 }
 void scissor_off() { sx0 = sy0 = 0; sx1 = tw ? tw : W; sy1 = th ? th : H; }
+
+void clip_begin(const Texture& outside, float x, float y, float w, float h) {
+    clip = &outside;
+    clip_x = x; clip_y = y; clip_w = w; clip_h = h;
+}
+void clip_end() { clip = nullptr; }
 
 void target_begin(int w, int h, u32 clear) {
     if (w > W || h > H) throw Error("render target larger than the frame buffer");

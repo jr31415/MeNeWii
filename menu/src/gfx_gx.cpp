@@ -34,6 +34,28 @@ int tw = 0, th = 0;                                   // off-screen target size,
 Material last;                                        // what the GPU is set up for
 enum { kNothing, kPlain, kPlainTex, kLayout } state = kNothing;
 int coords = -1;
+const Texture* clip = nullptr;                        // what drawing is confined by, and ...
+float clip_at[4];                                     // ... where: x, y, w, h
+
+// One more stage after the `stages` that draw: the opacity is taken away where the clip's picture says.
+// Its place in that picture is made from where each corner is on the screen.
+void confine(int nc, int stages) {
+    if (!clip) return;
+    const float sx = 2 / clip_at[2], sy = 2 / clip_at[3];
+    ::Mtx at = {{sx, 0, 0, -clip_at[0] * sx}, {0, sy, 0, -clip_at[1] * sy}, {0, 0, 1, 0}};
+    GX_LoadTexMtxImm(at, GX_TEXMTX0, GX_MTX2x4);
+    // The coordinates before it come with the corners; one of them may have been the clip's a moment ago.
+    for (int i = 0; i < nc; i++) GX_SetTexCoordGen(GX_TEXCOORD0 + i, GX_TG_MTX2x4, GX_TG_TEX0 + i, GX_IDENTITY);
+    GX_SetTexCoordGen(GX_TEXCOORD0 + nc, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
+    GX_SetNumTexGens(nc + 1);
+    GX_SetTevOrder(stages, GX_TEXCOORD0 + nc, GX_TEXMAP7, GX_COLORNULL);
+    GX_SetTevSwapMode(stages, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevColorIn(stages, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_CPREV);
+    GX_SetTevAlphaIn(stages, GX_CA_APREV, GX_CA_ZERO, GX_CA_TEXA, GX_CA_ZERO);
+    GX_SetTevColorOp(stages, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_SetTevAlphaOp(stages, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GX_SetNumTevStages((u8)(stages + 1));
+}
 
 void vertices(int nc) {                               // position, colour, texture coordinates
     if (nc == coords) return;
@@ -74,6 +96,7 @@ void plain(const Texture* t) {
         GX_SetTevOrder(GX_TEVSTAGE0, t ? GX_TEXCOORD0 : GX_TEXCOORDNULL, t ? GX_TEXMAP0 : GX_TEXMAP_NULL, GX_COLOR0A0);
         GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
         GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+        confine(t ? 1 : 0, 1);
     }
     if (t) bind(0, *t, GX_CLAMP, GX_CLAMP);
 }
@@ -227,6 +250,19 @@ void scissor(int x, int y, int w, int h) {
 }
 void scissor_off() { GX_SetScissor(0, 0, tw ? tw : kW, th ? th : kH); }
 
+void clip_begin(const Texture& outside, float x, float y, float w, float h) {
+    clip = &outside;
+    clip_at[0] = x; clip_at[1] = y; clip_at[2] = w; clip_at[3] = h;
+    bind(7, outside, GX_MIRROR, GX_MIRROR);
+    state = kNothing; coords = -1;                    // all is set up again, with the clip's stage
+}
+void clip_end() {
+    if (!clip) return;
+    clip = nullptr;
+    for (int i = 0; i <= kMaxCoords; i++) GX_SetTexCoordGen(GX_TEXCOORD0 + i, GX_TG_MTX2x4, GX_TG_TEX0 + i, GX_IDENTITY);
+    state = kNothing; coords = -1;
+}
+
 void image(const Texture& t, float x, float y, float w, float h, u32 tint, const float* uv) {
     float below[4];                                   // with rows above the picture, v counts from under them
     if (t.top) {
@@ -342,6 +378,7 @@ void layout_quad(const Material& m, const LV v[4]) {
         }
         GX_SetAlphaCompare(m.comp0, m.ref0, m.aop, m.comp1, m.ref1);
         GX_SetBlendMode(m.blend, m.src, m.dst, m.lop);
+        confine(nc, m.nstage);
     }
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     for (int i = 0; i < 4; i++) {

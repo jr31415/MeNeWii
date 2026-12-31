@@ -85,6 +85,12 @@ The drive is read through its own registers, which needs the full hardware acces
 
 MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The messages of the program that starts a disc, which has only a text console to write to, are in English.
 
+### Folders
+
+Pointing at an empty place on the grid and pressing A asks whether to make a folder there. A channel is put in one by holding A and B on it and letting go on the folder, and taken out by letting go outside the open folder's window or on its Back. A folder holds four pages of channels; it cannot hold another folder or the Disc Channel. Its tile shows the first four.
+
+An open folder is a window over the menu (`src/folder_window.cpp`). The window, its two buttons, the shade behind it and the way it comes and goes are the console's own pop-up window's, the places are cut to the shape of the menu's tiles, and pointing, pressing, sounds and rumble are those of the menu. Settings has Rename (the console's keyboard) and Delete folder, which puts its channels back on the grid. When a channel's screen is open, + and − reach a folder as they do any channel: its window shows, and its arrows lead on. Folders are kept in `menewii/menu.txt` on the SD card; nothing is written to the console.
+
 ## Game settings and patches
 
 With a disc in the drive, or on a disc backup's channel, the channel's screen has a settings button in its corner. It opens a panel over the blurred screen with the settings there are (MeNeWii's own, made of the console's dialog window, buttons and page arrows; the cogwheel is drawn by MeNeWii). For now there is one:

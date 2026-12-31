@@ -30,6 +30,9 @@ struct Art {
     Bytes order;                                      // ... which of them shows at each tick
 };
 
+// A folder's tile: its shape alone, over which the menu draws the icons of what is in it.
+void make_folder_art(Channel& c);
+
 // Makes the icon and banner and leaves them in `c` (data, icon, banner).
 void make_channel_art(const Art& art, Channel& c);
 

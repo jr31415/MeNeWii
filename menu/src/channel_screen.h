@@ -17,7 +17,8 @@ public:
     static constexpr int kSwitchSoundAge = 10;        // frames after a change until the channel is heard
     ChannelScreen(Shared& s, MainScreen& main, int& music);          // music: the menu's, stopped and started again here
     ~ChannelScreen();
-    void open(const Slot& what, int slot);            // what: a channel or the disc drive
+    // what: a channel or the disc drive. instant: at once, as when "+" or "-" leads out of a folder.
+    void open(const Slot& what, int slot, bool instant = false);
     enum Event { kNone, kClosed, kStart, kStartDisc, kStartRiivolution };
     Event step();                                     // one frame, after main.step()
     bool shown() const { return state_ == kShown; }
@@ -95,6 +96,7 @@ private:
     int wait_ = 0;                                    // frames since an arrow was chosen
     int slot_ = 0;                                    // where the channel lives
     int voice_ = 0;                                   // the channel's sound
+    bool instant_ = false;                            // opened where it is, with no camera
     u64 title_ = 0;                                   // of the channel on show
     Slot to_;                                         // what an arrow leads to
     Slot drive_;                                      // what the drive holds now, if the screen has yet to show it

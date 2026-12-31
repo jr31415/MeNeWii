@@ -13,6 +13,7 @@ enum class Tr {
     kPanelTitle, kLaunchPatchesButton, kLaunchPatches, kPage, kModsUnreadable, kNoPatches, kLaunch, kBack, kChoicesNotSaved,
     kCopyDiscButton, kCopyDisc, kSdCard, kUsbDrive, kCopying, kKeepDisc, kCancel, kCopied, kDiscUnreadable, kNoRoom, kNotWritten,
     kNoSdCard, kNoUsbDrive, kReplaceCopy, kMinutesLeft,
+    kFolder, kNewFolder, kRename, kDeleteFolder, kConfirmDelete, kEmptyFolder,
     kCount
 };
 

@@ -32,6 +32,11 @@ std::string Library::text() const {
     for (const Added& a : added_) t += "add " + a.key + fmt(" %d ", a.volume) + a.path + "\n";
     for (size_t i = 0; i < places_.size(); i++)
         if (!places_[i].empty()) t += fmt("place %d ", (int)i) + places_[i] + "\n";
+    for (const Folder& f : folders_) {
+        t += fmt("folder %d ", f.id) + f.name + "\n";
+        for (size_t i = 0; i < f.places.size(); i++)
+            if (!f.places[i].empty()) t += fmt("in %d %d ", f.id, (int)i) + f.places[i] + "\n";
+    }
     return t + "end\n";
 }
 
@@ -41,6 +46,7 @@ bool Library::parse(const Bytes& file) {
     places_.clear();
     erased_.clear();
     added_.clear();
+    folders_.clear();
     welcomed_ = skip_health = skip_return = false;
     for (size_t at = first.size(), end; (end = t.find('\n', at)) != std::string::npos; at = end + 1) {
         const std::string line = t.substr(at, end - at);
@@ -58,9 +64,39 @@ bool Library::parse(const Bytes& file) {
             if (i < 0 || i >= 256 || *after != ' ') continue;
             if ((size_t)i >= places_.size()) places_.resize(i + 1);
             places_[i] = after + 1;
+        } else if (!line.compare(0, 7, "folder ")) {
+            char* after = nullptr;
+            const long id = std::strtol(line.c_str() + 7, &after, 10);
+            if (id > 0 && id < 10000 && *after == ' ' && !folder((int)id)) folders_.push_back({(int)id, after + 1, {}});
+        } else if (!line.compare(0, 3, "in ")) {
+            char *after = nullptr, *past = nullptr;
+            const long id = std::strtol(line.c_str() + 3, &after, 10), i = std::strtol(after, &past, 10);
+            Folder* f = folder((int)id);
+            if (!f || past == after || i < 0 || i >= 256 || *past != ' ') continue;
+            if ((size_t)i >= f->places.size()) f->places.resize(i + 1);
+            f->places[i] = past + 1;
         }
     }
     return true;
+}
+
+Library::Folder* Library::folder(int id) {
+    for (Folder& f : folders_)
+        if (f.id == id) return &f;
+    return nullptr;
+}
+
+int Library::add_folder(const std::string& name) {
+    int id = 1;
+    for (const Folder& f : folders_) id = std::max(id, f.id + 1);
+    folders_.push_back({id, name, {}});
+    return id;
+}
+
+void Library::remove_folder(int id) {
+    folders_.erase(std::remove_if(folders_.begin(), folders_.end(), [&](const Folder& f) { return f.id == id; }), folders_.end());
+    // Its place goes too: a later folder may get its number.
+    for (std::string& key : places_) if (key == folder_key(id)) key.clear();
 }
 
 bool Library::is_added(const std::string& key) const {

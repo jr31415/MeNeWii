@@ -161,6 +161,17 @@ struct Shared {
     template <class F> bool any(F&& over) const { for (const Pointer& p : ptr) if (p.on && over(p)) return true; return false; }
 };
 
+// The shape of the menu's tiles, from the pictures its sheet is cut with, for tiles drawn elsewhere.
+class TileShape {
+public:
+    explicit TileShape(Shared& s);                    // where the pictures are missing, tiles stay square
+    void clip(const Mtx& at) const;                   // confines drawing to a tile at `at`; gfx::clip_end after
+    void rim(const Mtx& at, float alpha) const;       // ... and the thin edge around it
+private:
+    Shared& s_;
+    Tex outside_, edge_;
+};
+
 // The little name tags: they appear a moment after the pointer comes to rest on something.
 class Balloons {
 public:

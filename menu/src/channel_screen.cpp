@@ -132,7 +132,8 @@ void ChannelScreen::show(std::shared_ptr<Parts> parts, const Slot& what) {
     (parts_->greyed() ? grey_ : usable_)->apply(10);
 }
 
-void ChannelScreen::open(const Slot& what, int slot) {
+void ChannelScreen::open(const Slot& what, int slot, bool instant) {
+    instant_ = instant;
     slot_ = slot;
     state_ = kOpening;
     t_ = 0; from_ = age_ = -1; voice_ = 0;
@@ -146,7 +147,7 @@ void ChannelScreen::open(const Slot& what, int slot) {
     next_.reset();
 
     main_.leave();
-    s_.play("WIPL_SE_BT_PUSH");
+    if (!instant) s_.play("WIPL_SE_BT_PUSH");
     if (Sounds* a = s_.sounds) a->stop(music_, 5);
 }
 
@@ -367,7 +368,15 @@ ChannelScreen::Event ChannelScreen::step() {
     if (age_ >= 0) age_++;
     Sounds* a = s_.sounds;
 
-    if (state_ == kOpening) {
+    if (state_ == kOpening && instant_) {
+        if (parts_->done) {
+            state_ = kShown;
+            age_ = 0;
+            instant_ = false;
+            main_.show_arrows(true, true);
+        }
+    }
+    else if (state_ == kOpening) {
         const bool disc = parts_->disc >= 0;
         if (t_ == (!disc ? kSelectAt : parts_->greyed() ? kDiscFrom : kGameSelect)) s_.play("WIPL_SE_CH_SELECT");
         const int away = !disc ? kZoomFrom : parts_->disc == DiscInfo::kGameCube ? kGameCubeFrom : kDiscFrom;
@@ -491,6 +500,7 @@ void ChannelScreen::draw() {
         return;
     }
     if (state_ == kShown || state_ == kAsking || state_ == kStarting || (state_ == kClosing && !t_)) screen();
+    else if (instant_) gfx::fill(0, 0, gfx::kW, gfx::kH, rgba(0, 0, 0));   // until its banner has been read
     else {                                            // the camera is moving, or about to
         const float e = zoom(t_);
         if (e > 0) {                                  // the channel's screen goes into a picture first

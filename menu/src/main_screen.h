@@ -1,6 +1,7 @@
 // The first screen: four pages of channels, the clock, the date and the buttons along the bottom.
 #pragma once
 #include "disc_tile.h"
+#include "folder_window.h"
 
 namespace mnw {
 
@@ -13,16 +14,36 @@ struct Slot {
     std::shared_ptr<Picture> icon;                    // null: still loading, or the channel has none
     float noise = 0;                                  // where the picture of an empty place starts
     DiscInfo::State disc = DiscInfo::kEmpty;          // of the disc's place
+    int folder = 0;                                   // a folder's number (Library::Folder), else 0 ...
+    std::shared_ptr<std::vector<Slot>> inside;        // ... and its places
 };
+
+constexpr int kFolderPlaces = 4 * kPerPage;           // a folder holds four pages
+
+// Small versions of the icons of what a folder holds, `columns` to a row and as many as `most`, from
+// the middle (x, y) of the first one, `dx` and `dy` apart, each `scale` of a tile's size; in the space
+// of `m`. clip: what they were being drawn within, set again afterwards.
+void draw_minis(const Projection& p, const TileShape& shape, const std::vector<Slot>& inside, const Mtx& m, float alpha, int columns, int most,
+                float x, float y, float dx, float dy, float scale, const int* clip = nullptr);
 
 class MainScreen {
 public:
-    enum Choice { kNothing, kOpen, kOptions, kBoard, kSdMenu, kEarlier, kLater };          // the last two: an arrow of an opened channel
+    // kEarlier and kLater: an arrow of an opened channel, or of a folder reached by one. kNewFolder: A
+    // on an empty place (`chosen`). kLeaveFolder: the folder's window has gone. kFolderOptions: its "Settings".
+    enum Choice { kNothing, kOpen, kOptions, kBoard, kSdMenu, kEarlier, kLater, kNewFolder, kLeaveFolder, kFolderOptions };
     MainScreen(Shared& s, std::vector<Slot>& slots);
 
     void start();                                     // from the top: the clock says "Wii Menu" first
     void back();                                      // set up again after another screen; the clock goes on
     void reword();                                    // the console's language has changed
+    // The places are now a folder's (number and name), and `outer` those it stands among; 0: the menu's
+    // own again. A window over the menu shows them. cycling: it was reached with "+" or "-", stands on
+    // black, and its arrows lead on to the channels beside the folder.
+    void set_folder(int number, const std::string& name, std::vector<Slot>* outer, bool cycling = false);
+    void stop_cycling() { cycling_ = false; }         // a channel in it is opened: the arrows are its own again
+    void rename_folder(const std::string& name) { if (window_) window_->rename(name); }
+    int folder() const { return folder_; }
+    int pages() const { return pages_; }
     // One frame. input: the pointers act on this screen. arrows_only: on the arrows alone, for an opened
     // channel; frozen: not even on those, which stay as they are while the channel changes.
     Choice step(bool input, bool arrows_only = false, bool frozen = false);
@@ -54,11 +75,15 @@ public:
     void apply_signal(const Anim* a) const { if (a) a->apply(signal_.at); }
     DiscTile& disc() { return disc_; }                // the Disc Channel's picture
 private:
-    enum Target { kTile0 = 0, kArwL = 20, kArwR, kSet, kBbs, kSd, kTargets };
+    enum Target { kTile0 = 0, kArwL = 20, kArwR, kSet, kBbs, kSd, kFolderSet, kTargets };
     struct Btn { const Anim* a = nullptr; Play p; int on0, on1, off0, off1, press0, press1; };
     std::vector<int> under(const Pointer& p);         // what a pointer is on (at most one thing)
     void set_up();                                    // everything but the clock as at the start
     void tile(int page, int i, const Mtx& m, float alpha);
+    void draw_slot(const std::vector<Slot>& of, int slot, const Mtx& m, float alpha, bool carried);
+    void draw_folder(const Mtx& view, const Mtx& bar, bool arrows);
+    bool on_place(int i, const Pointer& p);           // the i-th place of the page
+    Choice folder_step();                             // what is the window's own: its coming, going and pressing
     void focus(int t, bool on);
     void turn(int dir);
     int arrow_pressed();                              // -1 left, 1 right, 0 neither
@@ -83,14 +108,25 @@ private:
     bool takes(int slot) const;
     void glow(int t, bool on);
     void move_channel(int from, int to);
+    bool put_in_folder(int from, int to);             // false: the folder is full
+    bool take_out(int from);                          // of the open folder, back among the others
+    void save_places();
     void carry_tile(int slot, const Mtx& m, float alpha);
     void carry_draw();
     void carry_aim(int id, float pitch = 1) const;
 
     Shared& s_;
     std::vector<Slot>& slots_;
+    std::vector<Slot>* outer_ = nullptr;              // while a folder is open: the menu's own places
+    std::unique_ptr<FolderWindow> window_;
+    int outer_page_ = 0;                              // the page of them behind the window
+    int closing_ = 0;                                 // the window: 1 "Back" is flashing, 2 it is leaving
+    bool settings_ = false;                           // "Settings" is flashing; then they open
+    bool cycling_ = false, behind_ = false;           // behind_: what lies behind the window is being drawn
+    int folder_ = 0, pages_ = kPages;
     Layout bar_, grid_, noise_, glow_, clock_, btn_, sd_;
     Balloons balloons_;
+    TileShape shape_;
     Carry carry_;
     std::unique_ptr<Layout> shade_, mask_, flash_;
     const Anim *shade_in_, *shade_out_, *mask_in_, *mask_out_, *flash_in_, *flash_out_;
