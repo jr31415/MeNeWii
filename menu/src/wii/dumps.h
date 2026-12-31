@@ -12,6 +12,13 @@
 
 namespace mnw {
 
+// The drive's sectors as they are on the disc, read past IOS, which takes full hardware access.
+struct RawDisc : DiscReader {
+    virtual bool used() const = 0;                    // the drive is no longer as IOS left it: restart() it
+    // tries: at each piece; seconds: what each may take.
+    static std::unique_ptr<RawDisc> make(int tries, int seconds);
+};
+
 class WiiDumps : public Dumps {
 public:
     WiiDumps(DiscDrive& drive, WiiCard& card, WiiUsb& usb) : drive_(drive), card_(card), usb_(usb) {}

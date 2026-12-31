@@ -33,15 +33,17 @@ struct Buffer {                                       // as the drive and the ca
 // gives only a few stretches of a disc; the drive's read command gives all of it as it is kept. The
 // sequence is the one CleanRip (emu_kidid, GPL) uses: the drive reset by its pins, the disc's ID
 // read, then reads. Its interrupts are left off meanwhile, so that IOS's driver takes no notice.
-class Sectors : public DiscReader {
+class Sectors : public RawDisc {
 public:
+    Sectors(int tries, int seconds) : tries_(tries), seconds_(seconds) {}
+
     bool read(std::uint64_t off, u32 len, u8* to) override {
         if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) return failed("A", off);
         if (!buffer_.p) return failed("M", off);
         for (u32 done = 0; done < len;) {
             const u32 n = std::min(len - done, kChunk);
             bool got = false;
-            for (int tries = 0; tries < 5 && !got; tries++) {
+            for (int tries = 0; tries < tries_ && !got; tries++) {
                 if (tries == 2 || tries == 4) ready_ = false;         // as if put in anew
                 if (!ready_) ready_ = prepare();
                 got = ready_ && raw(0xA8000000u, (u32)((off + done) >> 2), n);
@@ -54,7 +56,7 @@ public:
         return true;
     }
     std::string trouble() const override { return trouble_; }
-    bool used() const { return used_; }               // the drive is no longer as IOS left it
+    bool used() const override { return used_; }
 
 private:
     static volatile u32* reg() { return (volatile u32*)0xCD806000; }
@@ -112,7 +114,7 @@ private:
         reg()[5] = (u32)buffer_.p & 0x1FFFFFFF;
         reg()[6] = len;
         reg()[7] = 3;                                 // into memory, and go
-        if (!finished(30)) { last_ = "T"; return false; }
+        if (!finished(seconds_)) { last_ = "T"; return false; }
         DCInvalidateRange(buffer_.p, len);
         if (reg()[0] & 0x4) {
             char what[16];
@@ -129,6 +131,7 @@ private:
     Buffer buffer_;
     std::string last_, trouble_;
     bool ready_ = false, used_ = false;
+    const int tries_, seconds_;
 };
 
 // A card or drive that libfat has taken up.
@@ -180,6 +183,8 @@ private:
 
 }  // namespace
 
+std::unique_ptr<RawDisc> RawDisc::make(int tries, int seconds) { return std::unique_ptr<RawDisc>(new Sectors(tries, seconds)); }
+
 std::shared_ptr<DiscCopy> WiiDumps::start(int volume) {
     stop();
     volume_ = volume;
@@ -195,7 +200,7 @@ std::shared_ptr<DiscCopy> WiiDumps::start(int volume) {
             target_.reset(new FatTarget(kUsbName));
         }
         drive_.hold(true);
-        reader_.reset(new Sectors);
+        reader_ = RawDisc::make(5, 30);
         ends.disc = reader_.get();
         ends.to = target_.get();
         return ends;
@@ -222,7 +227,7 @@ void WiiDumps::run() {
         usb_.forget();                                // what it had read of the drive is out of date
     }
     if (reader_) {
-        if (static_cast<Sectors*>(reader_.get())->used()) drive_.restart();   // IOS takes it up again
+        if (static_cast<RawDisc*>(reader_.get())->used()) drive_.restart();   // IOS takes it up again
         drive_.hold(false);
     }
     reader_.reset();

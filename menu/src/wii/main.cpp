@@ -678,7 +678,7 @@ Chosen run() {
     // As whatever started MeNeWii left the audio hardware, for reports of bad sound.
     report("audio: interface %08x, sound setting %d", (unsigned)*(volatile u32*)0xCD006C00, (int)Sysconf(nand).number("IPL.SND", 1));
     SoundOut out;
-    DiscDrive drive(set.region);
+    DiscDrive drive(set.region, !set.vwii);
     UsbKeyboard keyboard;
     static WiiUsb usb;
     WiiDumps dumps(drive, sd, usb);

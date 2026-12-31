@@ -250,6 +250,21 @@ Bytes disc_banner(Partition& p) {
     throw Error("no banner on the disc");
 }
 
+// The disc in the drive as a file on a volume, for what reads disc images. It gives whole sectors.
+struct DriveVolume : Volume {
+    DiscReader& disc;
+    explicit DriveVolume(DiscReader& d) : disc(d) {}
+    std::vector<Entry> entries(const std::string&) override { return {}; }
+    bool size(const std::string&, u64& bytes) override { bytes = kTwoLayers; return true; }
+    bool read(const std::string&, u64 off, u32 len, Bytes& out) override {
+        const u64 from = off & ~0x7FFull;
+        Bytes sectors((size_t)((off + len - from + 0x7FF) & ~0x7FFull));
+        if (!disc.read(from, (u32)sectors.size(), sectors.data())) return false;
+        out.assign(sectors.begin() + (size_t)(off - from), sectors.begin() + (size_t)(off - from) + len);
+        return true;
+    }
+};
+
 // A WAD's parts, one after another, each from a multiple of 64.
 struct Wad {
     u64 title = 0;
@@ -570,6 +585,13 @@ Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]) {
     if (b.kind == Backup::kWad) return wad_banner(v, b.path, common_key);
     Image image(v, b.path);
     check_whole(v, image, b.path);
+    Partition p(image, common_key);
+    return disc_banner(p);
+}
+
+Bytes drive_banner(DiscReader& disc, const u8 common_key[16]) {
+    DriveVolume v(disc);
+    Image image(v, "drive.iso");                      // a plain one: the disc as it is
     Partition p(image, common_key);
     return disc_banner(p);
 }

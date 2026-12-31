@@ -8,7 +8,11 @@
 #include <cstring>
 #include <new>
 
+#include "backups.h"
 #include "di.h"
+#include "dumps.h"
+#include "report.h"
+#include "volumes.h"
 
 namespace mnw {
 
@@ -27,7 +31,7 @@ struct Aligned {
 };
 }  // namespace
 
-DiscDrive::DiscDrive(int region) : region_(region) {
+DiscDrive::DiscDrive(int region, bool raw) : region_(region), raw_(raw) {
     LWP_MutexInit(&lock_, false);
     LWP_CreateThread(&thread_, [](void* p) -> void* { ((DiscDrive*)p)->watch(); return nullptr; }, this, nullptr, 32 * 1024, 40);
 }
@@ -118,11 +122,30 @@ DiscInfo DiscDrive::read_disc() {
     if (d.region != region_) return d;
     std::memcpy(d.ratings.data(), head + 0x10, d.ratings.size());
     const u64 partition = drive.game_partition(head);
-    if (!partition || !drive.open_partition(partition, tmd_bytes)) return d;
-    d.banner = read_banner();
-    drive.close_partition();
+    if (!partition) return d;
+    // IOS opening the partition takes hardware access away: only where the banner cannot be had without.
+    d.banner = read_banner_raw();
+    if (!d.banner) {
+        if (!drive.open_partition(partition, tmd_bytes)) return d;
+        d.banner = read_banner();
+        drive.close_partition();
+    }
     if (d.banner) d.state = DiscInfo::kWii;
     return d;
+}
+
+std::shared_ptr<const Bytes> DiscDrive::read_banner_raw() {
+    u8 key[16];
+    if (!raw_ || *(volatile u32*)0xCD800064 != 0xFFFFFFFF || !wii_common_key(key)) return nullptr;
+    const std::unique_ptr<RawDisc> disc = RawDisc::make(3, 10);
+    std::shared_ptr<const Bytes> banner;
+    try { banner = std::make_shared<const Bytes>(drive_banner(*disc, key)); }
+    catch (const std::exception& e) {
+        report("disc: the banner would not read past IOS (%s %s); IOS reads it instead", e.what(), disc->trouble().c_str());
+        raw_ = false;                                 // not tried again: the drive is left to IOS
+    }
+    if (disc->used() && !restart()) report("disc: IOS did not take the drive up again");
+    return banner;
 }
 
 // The file opening.bnr in the partition's root. Places and sizes on a Wii disc are in words.

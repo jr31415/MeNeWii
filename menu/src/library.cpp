@@ -42,7 +42,10 @@ std::string Library::text() const {
 }
 
 bool Library::parse(const Bytes& file) {
-    const std::string t(file.begin(), file.end()), first = kFirst, last = "\nend\n";
+    std::string t(file.begin(), file.end());          // may have been edited on a computer
+    t.erase(std::remove(t.begin(), t.end(), '\r'), t.end());
+    if (!t.empty() && t.back() != '\n') t += '\n';
+    const std::string first = kFirst, last = "\nend\n";
     if (t.size() < first.size() + 4 || t.compare(0, first.size(), first) || t.compare(t.size() - last.size(), last.size(), last)) return false;
     places_.clear();
     erased_.clear();

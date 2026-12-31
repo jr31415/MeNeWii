@@ -38,6 +38,10 @@ bool disc_header(Volume& v, const std::string& path, u8 head[8]);
 // the console's. Throws Error if the file is not what it should be.
 Bytes read_banner(Volume& v, const Backup& b, const u8 common_key[16]);
 
+// The banner of the disc in the drive, from its sectors as they are on it: decrypted here, without the
+// console's system opening its partition. Throws Error if they will not read, or are not this key's.
+Bytes drive_banner(DiscReader& disc, const u8 common_key[16]);
+
 // The program of a WAD channel that has all it needs in it (homebrew, or a forwarder to an app on the
 // card), to be run straight from the file. False for one that has its data in other parts, which only
 // an installed title can reach (Virtual Console, WiiWare). Where there is a small loader that would

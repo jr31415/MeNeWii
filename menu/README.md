@@ -79,7 +79,7 @@ Opened, a GameCube game's channel is heard with the Wii Menu's own tune for a Ga
 
 The cogwheel on the Disc Channel also has **Copy disc**, to the SD card or a USB drive. A Wii disc becomes `wbfs/<title> [<id>]/<id>.wbfs`, split under 4 GB; only what lies in the disc's partitions is kept, and nothing is decrypted. A GameCube disc becomes `games/<title> [<id>]/game.iso` (`disc2.iso` for a second disc), 1.4 GB. When it is done MeNeWii offers to add it to the menu.
 
-**Wii discs cannot be copied at present.** To show a Wii disc's banner the menu opens its partition through IOS, which takes away the hardware access that copying reads the drive with. A GameCube disc is not opened so; if a Wii disc was in earlier, turn the console off and on with the GameCube disc in.
+A copy reads the drive directly, which takes full hardware access, and IOS opening a disc's partition takes that away. So a Wii disc's banner is read from the drive too, and decrypted by MeNeWii with the console's key; IOS is used only if that fails. Where it is used (a Wii U, a disc made with the Korean key, or a read that failed, which `menewii/log.txt` then records) the disc cannot be copied, and after a Wii disc read that way a GameCube disc needs the console turned off and on. The direct read has been tried in Dolphin with a made-up encrypted disc, **not yet on a console**.
 
 A copy is written under a `.part` name and given its own only once all of it is there, so one that is cancelled or fails (the button, a disc that will not read, no room, the console switched off) leaves no game behind. HOME does nothing while a copy runs. A USB drive must be FAT32 to be written to.
 

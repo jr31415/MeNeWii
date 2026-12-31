@@ -9,7 +9,9 @@ namespace mnw {
 // While one exists the drive is being watched. There may be only one.
 class DiscDrive {
 public:
-    explicit DiscDrive(int region);                   // the console's, as in Settings
+    // region: the console's, as in Settings. raw: banners may be read past IOS (a Wii's drive, not a
+    // Wii U's), which keeps the hardware access that a copy of the disc needs.
+    DiscDrive(int region, bool raw);
     ~DiscDrive();
     bool poll(DiscInfo& out);                         // true, and out filled in, when something has changed
     void stop_when_done() { stop_ = true; }           // the console is being switched off
@@ -22,9 +24,11 @@ private:
     void watch();
     DiscInfo read_disc();
     std::shared_ptr<const Bytes> read_banner();       // of the open partition
+    std::shared_ptr<const Bytes> read_banner_raw();   // of the disc's, unopened; null: it could not be
     void publish(const DiscInfo& d);
 
     const int region_;
+    bool raw_;
     lwp_t thread_ = LWP_THREAD_NULL;
     mutex_t lock_ = LWP_MUTEX_NULL;
     DiscInfo info_;
