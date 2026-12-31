@@ -20,4 +20,26 @@ GcCopy may_copy_gc_save(GcCards& cards, int from, const GcCards::Entry& file, bo
 GcCopy copy_gc_save(GcCards& cards, int from, const GcCards::Entry& file, bool moving, u32 now);
 bool erase_gc_save(GcCards& cards, int slot, const GcCards::Entry& file);
 
+// A Memory Card's image in a file, as Nintendont keeps the saves it stands in for (/saves/*.raw): the
+// card's own layout. Only read.
+class CardImage : public GcCards {
+public:
+    CardImage(Volume& v, const std::string& path) : v_(v), path_(path) {}
+    State open(int slot) override;
+    void close() override { directory_.clear(); table_.clear(); }
+    bool files(std::vector<Entry>& out, u32& free_blocks) override;
+    bool read(const Entry& file, u32 off, u32 len, Bytes& out) override;
+    bool create(const Entry&, const Bytes&) override { return false; }
+    bool remove(const Entry&) override { return false; }
+
+private:
+    Volume& v_;
+    std::string path_;
+    Bytes directory_, table_;                         // the newer of each's two copies
+    u32 blocks_ = 0;                                  // of the whole card
+};
+
+// The banner and icons of the save a game (its six characters) has on the card in a slot. False: none.
+bool find_gc_save(GcCards& cards, int slot, const u8 game[6], Save& out);
+
 }  // namespace mnw

@@ -500,8 +500,47 @@ std::shared_ptr<Bytes> for_booter(const Bytes& dol, const std::vector<std::strin
     return out;
 }
 
+// A GameCube game, which Nintendont starts, or an app: a program read from its card or drive, and the
+// words it is started with.
+void prepare_program(Chosen& c, const Library::Added& which, WiiCard& sd, WiiUsb& usb, bool card_in_slot) {
+    static const char* const kDevice[] = {"sd:", "usb:"};
+    const auto volume = [&](int i) -> Volume* { return i ? (usb.ready() ? (Volume*)&usb : nullptr) : (sd.ready() ? &sd : nullptr); };
+    Volume* v = volume(which.volume);
+    std::string file = which.path;
+    int from = which.volume;
+    std::vector<std::string> words;
+    if (!which.key.compare(0, 3, "gc:")) {
+        u8 head[8];
+        if (!v || !disc_header(*v, which.path, head)) { c.problem = "The game could not be read."; return; }
+        from = find_nintendont(volume);
+        if (from < 0) { c.problem = "GameCube games need Nintendont, in apps/nintendont on the SD card."; return; }
+        file = kNintendont;
+        Bytes saved;                                  // Nintendont's own, on the card before the drive as it looks
+        for (int i = 0; i < kVolumes && saved.empty(); i++) {
+            std::uint64_t size = 0;
+            Volume* at = volume(i);
+            if (at && at->size("/nincfg.bin", size) && size < 0x1000 && !at->read("/nincfg.bin", 0, (u32)size, saved)) saved.clear();
+        }
+        const Bytes settings = nintendont_settings(saved, which.volume, which.path, head, card_in_slot);
+        words = {kDevice[from] + file, std::string(settings.begin(), settings.end())};
+    } else {
+        words = {kDevice[from] + file};
+        if (v) for (const std::string& w : app_arguments(*v, file.substr(0, file.rfind('/')))) words.push_back(w);
+    }
+    Volume* of = volume(from);
+    std::uint64_t size = 0;
+    Bytes dol;
+    if (!of || !of->size(file, size) || size > kMostProgram || !of->read(file, 0, (u32)size, dol) || !to_program(dol)) {
+        c.problem = "The program could not be read, or is not one that can be run.";
+        return;
+    }
+    c.program = for_booter(dol, words);
+    report("backup: %s is run from %s%s, %u bytes", which.key.c_str(), kDevice[from], file.c_str(), (unsigned)dol.size());
+}
+
 // Where a disc backup lies, for d2x to read it from.
-void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard& sd, WiiUsb& usb) {
+void prepare_backup(Chosen& c, const Library::Added& which, Nand& nand, WiiCard& sd, WiiUsb& usb, bool card_in_slot = false) {
+    if (!which.key.compare(0, 3, "gc:") || !which.key.compare(0, 4, "app:")) { prepare_program(c, which, sd, usb, card_in_slot); return; }
     if (!which.key.compare(0, 4, "wad:")) {           // its program, read from the file
         Volume* v = which.volume ? (usb.ready() ? (Volume*)&usb : nullptr) : (sd.ready() ? &sd : nullptr);
         u8 key[16];
@@ -706,7 +745,7 @@ Chosen run() {
     finish_background();
     wii_finish_look_for_lan();
     Chosen chosen{power_pressed ? Leave::kNone : menu.leave, menu.title, sh.disc, Sysconf(sh.nand).number("IPL.PGS", 0) != 0, nullptr, nullptr, nullptr, ""};
-    if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb);
+    if (chosen.leave == Leave::kBackup) prepare_backup(chosen, menu.backup, nand, sd, usb, sh.memcard[0]);
     if (chosen.leave == Leave::kRiivolution) {        // the disc in the drive or a backup, with mods
         riiv::Disc disc{chosen.disc.id, chosen.disc.number, chosen.disc.version};
         if (!menu.backup.key.empty()) {

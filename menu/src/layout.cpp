@@ -547,7 +547,13 @@ void Layout::window(Pane& q, const Mtx& w, float alpha, float x0, float y0, cons
 // --- channel pictures -------------------------------------------------------------------
 namespace { const char* const kLangGroup[] = {"JPN", "ENG", "GER", "FRA", "SPA", "ITA", "NED", "CHN", "TWN", "KOR"}; }
 
-Picture::Picture(Arc arc, const std::string& name, int language, const FontSource& fonts) : layout(std::move(arc), name, fonts) {
+Picture::Picture(Arc arc, const std::string& name, int language, const FontSource& fonts) : layout(arc, name, fonts) {
+    // A made channel's animated save icon (channel_art.h).
+    if (const View* order = arc->find("arc/anim/frames.bin")) {
+        for (int i = 0; i < 8; i++)
+            if (const View* v = arc->find("arc/timg/f" + std::to_string(i) + ".tpl")) frames_.push_back(load_tpl(*v));
+        order_.assign(order->p, order->p + order->n);
+    }
     // "x"; or "x_Start" followed by "x_Loop"; or parts "x_Rso0", "x_Rso1"..., each driving the group
     // of the same name. Parts run side by side, but one that shares panes with an earlier part is an
     // alternate state (such as the owner's own photo) and is left out.
@@ -607,6 +613,14 @@ void Picture::draw(const Projection& p, const Mtx& at, float alpha) {
     auto play = [](const Anim* a, float t, int len) { a->apply(len <= 0 || t <= 0 ? 0 : a->loop ? std::fmod(t, (float)len) : std::min(t, (float)(len - 1))); };
     for (const Clip& c : clips) play(c.a, time_ + c.at, c.len);
     if (start_) { if (time_ < start_->frames) play(start_, time_, start_->frames); else play(loop_, time_ - start_->frames, loop_->frames); }
+    if (under) {
+        if (under_loop && under_loop->frames > 0) under_loop->apply(std::fmod(std::max(time_, 0.0f), (float)under_loop->frames));
+        under->draw(p, at, alpha);
+    }
+    if (!order_.empty() && layout.pane("SaveIcon")) {
+        const size_t which = order_[(size_t)std::max(time_, 0.0f) % order_.size()];
+        if (which < frames_.size() && frames_[which]) layout.set_texture("SaveIcon", 0, frames_[which]);
+    }
     layout.draw(p, at, alpha);
 }
 

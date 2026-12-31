@@ -45,7 +45,7 @@ The menu keeps its own record of its channels on the SD card, in `menewii/menu.t
 
 **MeNeWii Settings**, the first entry of Wii Settings, puts disc backups and WAD files on the menu as channels. It looks in `wbfs/`, `games/` and `wad/` (folders inside them too) on the SD card and on a USB drive: `.wbfs` (split files included) and `.iso` Wii discs, and `.wad` files of channels. Pressing one adds it, or takes it off again. The files are only read and nothing is installed on the console; what was added is kept in `menewii/menu.txt`. + and - turn the pages of a long list.
 
-So that the menu does not open every image at each start, each added channel's name, picture and banner are copied to `menewii/cache/` on the SD card. A copy is made again if the file's size or the console's language changes, or if the copy itself has gone bad, and is removed with the channel.
+So that the menu does not open every image at each start, each added disc's or WAD's name, picture and banner are copied to `menewii/cache/` on the SD card. A copy is made again if the file's size or the console's language changes, or if the copy itself has gone bad, and is removed with the channel.
 
 **A file that has gone** (deleted, or its drive unplugged) is left off the menu but stays added, so it returns with the drive; the list shows it as `(missing)`, and pressing it takes it off for good. One moved to another of the folders is found again when the list is opened.
 
@@ -64,6 +64,14 @@ Reading the banners needs the console's common key, which is read from the conso
 The only times channels are written to or removed from the console are the SD card's: Move to the card, and Copy or Move from it.
 
 The arrow on the first page of MeNeWii Settings leads to two choices, kept in the same file: whether the health and safety screen comes up when the menu starts, and whether the "back to the Wii Menu" animation is played on returning from a game or from settings. Both are on unless switched to Skip.
+
+### GameCube games and homebrew apps
+
+The same settings list GameCube games (`.iso`, `.gcm` and `.ciso` in `games/`, a second disc kept beside the first as `disc2.*`) and homebrew apps (`apps/*/boot.dol` or `boot.elf`), and they go on the grid the same way. They have no channel of their own, so one is made (`src/channel_art.cpp`): a GameCube game's is the console's own GameCube disc screen and icon with, where the cube was, the animated icon of the game's save (without a save, the banner from the disc); an app's is a plain white one with its `icon.png`, name and author.
+
+The save is looked for in Nintendont's virtual Memory Cards (`saves/<game code>.raw`, then `saves/ninmem.raw` and `ninmemj.raw`), then on real cards in the two slots. These two kinds of channel are made anew each time the menu starts (they are not cached), so a game's icon appears once it has been saved in.
+
+**GameCube games are started by [Nintendont](https://github.com/FIX94/Nintendont)**, which is not included: put it in `apps/nintendont/` on the SD card or the USB drive. MeNeWii passes it the game and the settings in `nincfg.bin`, if Nintendont has saved one. With no card in slot A, a virtual one is used. Nintendont reads FAT32 and exFAT only, so GameCube games on an NTFS or ext drive are not started. **Not yet tried with the real Nintendont**: in Dolphin a stand-in received the right path and settings.
 
 MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The messages of the program that starts a disc, which has only a text console to write to, are in English.
 

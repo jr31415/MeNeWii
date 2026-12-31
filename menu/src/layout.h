@@ -183,12 +183,16 @@ public:
     void run_first_part();
     void draw(const Projection& p, const Mtx& at = Mtx(), float alpha = 1);
     Layout layout;
+    std::shared_ptr<Layout> under;                    // drawn beneath it (the console's GameCube screen, say),
+    const Anim* under_loop = nullptr;                 // moving as this does
     struct Clip { const Anim* a; float at; int len; };                                      // len: frames until it repeats
     std::vector<Clip> clips;
     bool scripted = false;                            // has parts ("Rso") that a program of the channel controls
 private:
     const Anim *start_ = nullptr, *loop_ = nullptr;
     std::vector<const Anim*> parts_;                  // the program's, in their order
+    std::vector<Tex> frames_;                         // of a pane that shows one picture after another,
+    Bytes order_;                                     // ... which at each tick
     float time_ = 0;
 };
 

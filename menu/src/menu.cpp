@@ -3,6 +3,7 @@
 #include "cios.h"
 #include <cmath>
 
+#include "channel_art.h"
 #include "mail.h"
 #include "playlog.h"
 
@@ -10,6 +11,12 @@ namespace mnw {
 
 namespace {
 constexpr float kDimAfterMs = 5 * 60 * 1000;
+// Whether a channel is one added from a card or a drive (backups.h).
+bool from_card(const std::string& key) {
+    for (const char* kind : {"game:", "wad:", "gc:", "app:"})
+        if (!key.compare(0, std::strlen(kind), kind)) return true;
+    return false;
+}
 std::vector<Slot> load_slots(Shared& s) {
     std::vector<Slot> v(kSlots);
     s.library.load(s);
@@ -20,6 +27,7 @@ std::vector<Slot> load_slots(Shared& s) {
         source->library = &s.library;
         source->can_play = find_cios(s.nand) != 0;
         source->store = s.card_store;
+        source->memory_cards = s.gc_cards;
         s.library.sources.push_back(std::move(source));
     }
     const std::vector<Channel> all = s.library.channels(s);
@@ -65,6 +73,7 @@ std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
     try { icon = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s.nand, c, c.icon)), "icon", s.set.language, s.files.fonts); }
     catch (const std::exception&) {}                  // the channel stays usable without its picture
     if (icon) fit_language(*icon, c, s.set.language);
+    if (icon) dress_made(s, *icon, c, false);
     // Which of its parts a scripted icon shows with nothing from the internet is its program's business,
     // which is not run: these are what the console was seen to show.
     const std::string kind = c.code.substr(0, 3);
@@ -418,6 +427,7 @@ void Menu::go(Screen to, int black) {
 void Menu::note_start(const Slot& what) {
     if (!what.ch) return;
     const Channel& c = *what.ch;
+    if (!c.key.compare(0, 3, "gc:") || !c.key.compare(0, 4, "app:")) return;      // not the Wii Menu's to note
     std::string code, maker;
     if (what.kind == Slot::kDisc) {
         if (s_.disc.state != DiscInfo::kWii || s_.disc.id.size() < 6) return;
@@ -445,7 +455,7 @@ void Menu::grid_step(bool input) {
             const Slot& what = slots[channel->slot()];
             leave = Leave::kTitle;
             title = channel->title();
-            if (what.ch && (!what.ch->key.compare(0, 5, "game:") || !what.ch->key.compare(0, 4, "wad:")))
+            if (what.ch && from_card(what.ch->key))
                 for (const Library::Added& a : s_.library.added())
                     if (a.key == what.ch->key) { leave = Leave::kBackup; backup = a; }
             note_start(what);

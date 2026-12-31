@@ -17,7 +17,7 @@ namespace mnw {
 
 namespace {
 // What a row of MeNeWii's pages does, where it is not a file's number.
-constexpr int kHelpChoice = -1, kHealthChoice = -2, kReturnChoice = -3;
+constexpr int kHelpChoice = -1, kHealthChoice = -2, kReturnChoice = -3, kHelpGcChoice = -4, kHelpAppsChoice = -5;
 // Measured on the console. After the press a new page either slides in (the old one going the same
 // way, 502 pixels of a 4:3 screen ahead) or fades over it where it is; a fade starts sooner.
 constexpr int kBeforeSlide = 8, kBeforeCross = 4, kSlide = 24, kCross = 20;
@@ -918,7 +918,8 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
     if (name == "mnw.html") {
         scanned_ = false;                             // looked for afresh each time from here
         page.title = tr(Tr::kSettingsTitle, language);
-        page.rows = {{tr(Tr::kGameBackups, language), "mnw_games0.html", ""}, {tr(Tr::kWadChannels, language), "mnw_wads0.html", ""}};
+        page.rows = {{tr(Tr::kGameBackups, language), "mnw_games0.html", ""}, {tr(Tr::kWadChannels, language), "mnw_wads0.html", ""},
+                     {tr(Tr::kGameCubeGames, language), "mnw_gc0.html", ""}, {tr(Tr::kHomebrew, language), "mnw_apps0.html", ""}};
         page.right = "mnwopt.html";
         page.back = "index01.html";
         return true;
@@ -935,17 +936,21 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
         page.back = "index01.html";
         return true;
     }
-    const bool games = !name.compare(0, 9, "mnw_games");
-    if (!games && name.compare(0, 8, "mnw_wads")) return false;
+    // The lists of what there is: "mnw_games0.html" and so on, one for each kind.
+    static const struct { const char* stem; Backup::Kind kind; Tr title, none; int help; } kLists[] = {
+        {"mnw_games", Backup::kDisc, Tr::kGameBackups, Tr::kNoGames, kHelpChoice}, {"mnw_wads", Backup::kWad, Tr::kWadChannels, Tr::kNoWads, kHelpChoice},
+        {"mnw_gc", Backup::kGameCube, Tr::kGameCubeGames, Tr::kNoGameCube, kHelpGcChoice}, {"mnw_apps", Backup::kApp, Tr::kHomebrew, Tr::kNoApps, kHelpAppsChoice}};
+    const auto list = std::find_if(std::begin(kLists), std::end(kLists), [&](const auto& l) { return !name.compare(0, std::strlen(l.stem), l.stem); });
+    if (list == std::end(kLists)) return false;
     scan_backups();
     std::vector<int> of;
     for (size_t i = 0; i < backups_.size(); i++)
-        if (backups_[i].disc == games) of.push_back((int)i);
+        if (backups_[i].kind == list->kind) of.push_back((int)i);
     constexpr int kRows = 4;
     const int pages = std::max(1, ((int)of.size() + kRows - 1) / kRows);
-    const int n = std::max(0, std::min(pages - 1, std::atoi(name.c_str() + (games ? 9 : 8))));
-    const std::string stem = games ? "mnw_games" : "mnw_wads";
-    page.title = tr(games ? Tr::kGameBackups : Tr::kWadChannels, language);
+    const std::string stem = list->stem;
+    const int n = std::max(0, std::min(pages - 1, std::atoi(name.c_str() + stem.size())));
+    page.title = tr(list->title, language);
     if (pages > 1) page.title += fmt("  %d/%d", n + 1, pages);
     for (int i = n * kRows; i < (int)of.size() && i < (n + 1) * kRows; i++) {
         const Backup& b = backups_[of[i]];
@@ -961,7 +966,7 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
         else if (s_.library.is_added(b.key)) label = "\xe2\x97\x8f " + label;  // a dot: on the menu
         page.rows.push_back({label, "", fmt("wii.menewii = %d", of[i])});
     }
-    if (of.empty()) page.rows.push_back({tr(games ? Tr::kNoGames : Tr::kNoWads, language), "", fmt("wii.menewii = %d", kHelpChoice)});
+    if (of.empty()) page.rows.push_back({tr(list->none, language), "", fmt("wii.menewii = %d", list->help)});
     if (n > 0) page.left = stem + std::to_string(n - 1) + ".html";
     if (n + 1 < pages) page.right = stem + std::to_string(n + 1) + ".html";
     page.back = "mnw.html";
@@ -1001,7 +1006,8 @@ void SettingsScreen::scan_backups() {
         Backup gone = backup_of(a);
         if (there) {
             Channel c;
-            if (!can_read || source.load(gone, language, c)) continue;
+            const bool encrypted = gone.kind == Backup::kDisc || gone.kind == Backup::kWad;
+            if ((encrypted && !can_read) || source.load(gone, language, c)) continue;
             // In the place of what was listed for it, or for the file.
             backups_.erase(std::remove_if(backups_.begin(), backups_.end(), [&](const Backup& b) { return b.key == a.key || (b.damaged && b.volume == a.volume && b.path == a.path); }), backups_.end());
             gone.damaged = true;
@@ -1031,7 +1037,7 @@ void SettingsScreen::backup_pressed(int i) {
         browser_->open(at);
         return;
     }
-    if (i < 0) { tell(tr(Tr::kHelpGames, language)); return; }
+    if (i < 0) { tell(tr(i == kHelpGcChoice ? Tr::kHelpGameCube : i == kHelpAppsChoice ? Tr::kHelpApps : Tr::kHelpGames, language)); return; }
     if (i >= (int)backups_.size()) return;
     const bool there = s_.library.is_added(backups_[i].key);
     if (backups_[i].damaged && !there) { tell(tr(Tr::kFileDamaged, language)); return; }
@@ -1054,14 +1060,15 @@ void SettingsScreen::backup_toggle(int i) {
         source.forget(b.key);
         if (b.path.empty() || b.damaged) scanned_ = false;       // the list is made again
     } else {
-        // Only what can be shown is added.
+        // Only what can be shown is added. Wii discs and WADs are encrypted.
         u8 key[16];
-        if (!s_.common_key || !s_.common_key(key)) { tell(tr(Tr::kNoKey, language)); return; }
+        if ((b.kind == Backup::kDisc || b.kind == Backup::kWad) && (!s_.common_key || !s_.common_key(key))) { tell(tr(Tr::kNoKey, language)); return; }
         Volume* v = s_.open_volume ? s_.open_volume(b.volume) : nullptr;
         Channel c;
         if (!v || !source.load(b, language, c)) { tell(tr(Tr::kUnreadable, language)); return; }
         s_.library.add(b.key, b.volume, b.path);
-        if (!b.disc && !c.startable) told = tr(wad_channel(*v, b.path) ? Tr::kNeedsD2x : Tr::kNotStartable, language);
+        if (b.kind == Backup::kWad && !c.startable) told = tr(wad_channel(*v, b.path) ? Tr::kNeedsD2x : Tr::kNotStartable, language);
+        if (b.kind == Backup::kGameCube && !c.startable) told = tr(Tr::kNeedsNintendont, language);
     }
     s_.channels_changed = true;
     if (!s_.library.save(s_)) tell(tr(Tr::kNotKept, language));

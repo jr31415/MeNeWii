@@ -1,6 +1,7 @@
-// Disc backups (.wbfs and .iso) and channel files (.wad) on an SD card or a USB drive: finding them,
-// reading the banner each carries, and putting the chosen ones on the menu as channels. The files
-// are only read, and nothing is installed on the console.
+// What an SD card or a USB drive holds that can be on the menu: disc backups (.wbfs and .iso), channel
+// files (.wad), GameCube games (.iso and .gcm) and homebrew apps (/apps): finding them, reading the
+// banner each carries or making one (channel_art.h), and putting the chosen ones on the menu as
+// channels. The files are only read, and nothing is installed on the console.
 #pragma once
 #include <functional>
 
@@ -13,10 +14,11 @@ constexpr int kVolumes = 2;                           // the SD card, then a USB
 extern const char* const kVolumeNames[kVolumes];
 
 struct Backup {
-    bool disc = true;                                 // a disc's image; otherwise a WAD
+    enum Kind { kDisc, kWad, kGameCube, kApp };       // a Wii disc's image, a WAD, a GameCube disc's, an app
+    Kind kind = kDisc;
     int volume = 0;
     std::string path;                                 // from the volume's root
-    std::string key;                                  // "game:RMCE01", "wad:0001000148414241"
+    std::string key;                                  // "game:RMCE01", "wad:0001000148414241", "gc:GALE01", "app:name"
     std::string code;                                 // "RMCE", "HABA"
     std::string name;                                 // the disc's or the file's, until the banner is read
     bool damaged = false;                             // named as a backup, and cannot be read as one
@@ -25,8 +27,8 @@ struct Backup {
 // The one the menu's record says was added.
 Backup backup_of(const Library::Added& a);
 
-// Those on a volume: discs in /wbfs and /games, WADs in /wad, and in folders there. Only their first
-// bytes are read, so no key is needed.
+// Those on a volume: discs (Wii's and GameCube's) in /wbfs and /games, WADs in /wad, and in folders
+// there; apps in /apps. Only their first bytes are read, so no key is needed.
 std::vector<Backup> find_backups(Volume& v, int which);
 
 // A disc image's first eight bytes: the game, then which disc and which revision it is.
@@ -79,11 +81,25 @@ constexpr size_t kMostRuns = 20000;                   // what d2x takes
 // False, with `why`, if the file cannot be followed.
 bool map_disc(Volume& v, Disk& disk, const std::string& path, DiscMap& out, std::string& why);
 
+// The words an app is to be started with besides its own path: those its meta.xml lists.
+std::vector<std::string> app_arguments(Volume& v, const std::string& folder);
+
+// Nintendont, which starts GameCube games from a card or drive: the volume whose apps/nintendont has
+// it, the card's before the drive's; -1 if neither has.
+constexpr const char* kNintendont = "/apps/nintendont/boot.dol";
+int find_nintendont(const std::function<Volume*(int)>& volume);
+// The settings it is started with (its NIN_CFG, as its source has it), for the game at `path` of the
+// volume `which`: those of its own nincfg.bin where `saved` has one, else its usual ones.
+// A virtual Memory Card (/saves/*.raw, on the card or drive) holds the game's saves unless the user has
+// chosen otherwise there and a real card is in slot A to take them.
+Bytes nintendont_settings(const Bytes& saved, int which, const std::string& path, const u8 game_id[4], bool card_in_slot);
+
 // The channels the menu's record says have been added.
 struct BackupSource : ChannelSource {
     std::function<Volume*(int)> volume;               // null while it is not there
     std::function<bool(u8 key[16])> common_key;
     const Library* library = nullptr;
+    GcCards* memory_cards = nullptr;                  // for the icons of GameCube games' saves
     bool can_play = false;                            // there is a cIOS to start disc backups with
     std::vector<Channel> channels(Nand& console, int language) override;
     // One of them as a channel, its banner read now and again whenever a part of it is wanted.
@@ -95,6 +111,8 @@ struct BackupSource : ChannelSource {
     std::string kept_name(const std::string& key);    // "" if there is none
 
 private:
+    bool make(const Backup& b, int language, Channel& c);           // a GameCube game's or an app's
+    bool load_made(const Backup& b, int language, Channel& c);      // ... kept small
     std::shared_ptr<const Bytes> banner(const Backup& b);
     bool from_cache(const Backup& b, int language, std::uint64_t size, Channel& c);
     void to_cache(const Backup& b, int language, std::uint64_t size, u32 runs, const Channel& c, const Bytes& data);

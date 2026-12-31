@@ -23,6 +23,8 @@ __pycache__/
 # Disc images and backups for testing: never committed
 *.rvz
 *.iso
+*.gcm
+*.ciso
 *.wbfs
 *.wad
 
