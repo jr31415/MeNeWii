@@ -6,7 +6,7 @@
 namespace mnw {
 
 enum class Tr {
-    kSettingsTitle, kGameBackups, kWadChannels, kGameCubeGames, kHomebrew, kHealthScreen, kReturnAnimation, kShow, kSkip,
+    kSettingsTitle, kGameBackups, kWadChannels, kGameCubeGames, kHomebrew, kHealthScreen, kReturnAnimation, kShow, kSkip, kStockMenu, kAskStockMenu,
     kNoGames, kNoWads, kNoGameCube, kNoApps, kMissing, kDamaged, kHelpGames, kHelpGameCube, kHelpApps,
     kFileDamaged, kTakeOffDamaged, kTakeOffMissing, kTakeOff, kPutOn, kYes, kNo, kNoKey, kUnreadable,
     kNeedsD2x, kNotStartable, kNeedsNintendont, kNotKept,

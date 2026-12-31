@@ -17,7 +17,7 @@ namespace mnw {
 
 namespace {
 // What a row of MeNeWii's pages does, where it is not a file's number.
-constexpr int kHelpChoice = -1, kHealthChoice = -2, kReturnChoice = -3, kHelpGcChoice = -4, kHelpAppsChoice = -5;
+constexpr int kHelpChoice = -1, kHealthChoice = -2, kReturnChoice = -3, kHelpGcChoice = -4, kHelpAppsChoice = -5, kStockChoice = -6;
 // Measured on the console. After the press a new page either slides in (the old one going the same
 // way, 502 pixels of a 4:3 screen ahead) or fades over it where it is; a fade starts sooner.
 constexpr int kBeforeSlide = 8, kBeforeCross = 4, kSlide = 24, kCross = 20;
@@ -142,6 +142,7 @@ bool SettingsScreen::open_browser(const char* own) {
     withdraw_ = kNotAsked;
     country_asked_ = pin_said_ = told_ = wire_ = false;
     backup_asked_ = -1;
+    stock_asked_ = false;
     scanned_ = false;
     test_ = kNoTest;
     draft_.reset();
@@ -932,6 +933,7 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
         page.title = tr(Tr::kSettingsTitle, language);
         row(Tr::kHealthScreen, s_.library.skip_health, kHealthChoice);
         row(Tr::kReturnAnimation, s_.library.skip_return, kReturnChoice);
+        page.rows.push_back({tr(Tr::kStockMenu, language), "", fmt("wii.menewii = %d", kStockChoice)});
         page.left = "mnw.html";
         page.back = "index01.html";
         return true;
@@ -1035,6 +1037,11 @@ void SettingsScreen::backup_pressed(int i) {
         if (!s_.library.save(s_)) tell(tr(Tr::kNotKept, language));
         const std::string at = browser_->path();      // a copy: the page that holds it goes
         browser_->open(at);
+        return;
+    }
+    if (i == kStockChoice) {
+        dialog_.open(tr(Tr::kAskStockMenu, language), std::string(tr(Tr::kYes, language)), std::string(tr(Tr::kNo, language)));
+        stock_asked_ = dialog_.active();
         return;
     }
     if (i < 0) { tell(tr(i == kHelpGcChoice ? Tr::kHelpGameCube : i == kHelpAppsChoice ? Tr::kHelpApps : Tr::kHelpGames, language)); return; }
@@ -1156,6 +1163,9 @@ bool SettingsScreen::step(bool input_on) {
             const int i = backup_asked_;
             backup_asked_ = -1;
             if (dialog_.chosen() == 0) backup_toggle(i);
+        } else if (stock_asked_) {
+            stock_asked_ = false;
+            if (dialog_.chosen() == 0) { title_ = kSystemMenuTitle; leaving_ = true; }
         } else if (pin_said_) {
             pin_said_ = false;
             if (!pin_right_) pin_window_.clear();

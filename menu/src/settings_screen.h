@@ -130,6 +130,7 @@ private:
     std::vector<Backup> backups_;                                // as last looked for
     bool scanned_ = false;
     int backup_asked_ = -1;                                      // the one the pop-up is about
+    bool stock_asked_ = false;                                   // ... is whether to go to the console's own menu
     std::string pin_;                                            // a new PIN, until it has been entered again
     u8 tries_[3] = {};                                           // wrong PINs, secret answers and master keys
     Parental parental_, console_parental_;                       // as the pages have them, and as the console does

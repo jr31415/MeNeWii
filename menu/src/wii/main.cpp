@@ -797,6 +797,15 @@ int main(int, char**) {
         ISFS_Deinitialize();
         if (chosen.leave == Leave::kTitle) {
             WII_Initialize();
+            if (chosen.title == kSystemMenuTitle) {
+                // Priiloader stands where the console's menu is started, and may be set to start this
+                // program. "Pune" left where it looks (older versions, at the second place) has it start
+                // the menu itself, before anything it is set to do. Without Priiloader it means nothing.
+                for (const u32 at : {0x817FEFF0u, 0x8132FFFBu}) {
+                    *(volatile u32*)at = 0x50756E65;
+                    DCFlushRange((void*)at, 4);
+                }
+            }
             const s32 r = WII_LaunchTitle(chosen.title);          // does not come back if it works
             problem = fmt("The channel could not be started (error %d).", (int)r);
         } else if (chosen.leave == Leave::kBackup || chosen.leave == Leave::kRiivolution) {

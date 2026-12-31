@@ -158,6 +158,9 @@ struct Settings {
     bool vwii = false;                                // a Wii U's Wii mode, whose menu has no Wii Settings
 };
 
+// The console's own menu as a title, under which Priiloader stands.
+constexpr std::uint64_t kSystemMenuTitle = 0x0000000100000002ull;
+
 enum class Leave { kNone, kTitle, kDisc, kBackup, kRiivolution, kWiiMenu, kPriiloader, kHomebrew, kRestart, kPowerOff };
 
 }  // namespace mnw

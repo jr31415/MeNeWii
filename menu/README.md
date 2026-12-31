@@ -75,6 +75,10 @@ Opened, a GameCube game's channel is heard with the Wii Menu's own tune for a Ga
 
 **GameCube games are started by [Nintendont](https://github.com/FIX94/Nintendont)**, which is not included: put it in `apps/nintendont/` on the SD card or the USB drive. MeNeWii passes it the game and the settings in `nincfg.bin`, if Nintendont has saved one. With no card in slot A, a virtual one is used. Nintendont reads FAT32 and exFAT only, so GameCube games on an NTFS or ext drive are not started. **Not yet tried with the real Nintendont**: in Dolphin a stand-in received the right path and settings.
 
+### Return to stock menu
+
+On the second page of MeNeWii Settings. After a Yes it starts the Wii's own menu, leaving word for Priiloader to start that and not what it is set to, so it works with Autoboot and "Return to" set to MeNeWii. Nothing is changed: the next start is as before. Tried in Dolphin, which has no Priiloader.
+
 ### Copying a disc
 
 The cogwheel on the Disc Channel also has **Copy disc**, to the SD card or a USB drive. A Wii disc becomes `wbfs/<title> [<id>]/<id>.wbfs`, split under 4 GB; only what lies in the disc's partitions is kept, and nothing is decrypted. A GameCube disc becomes `games/<title> [<id>]/game.iso` (`disc2.iso` for a second disc), 1.4 GB. When it is done MeNeWii offers to add it to the menu.
