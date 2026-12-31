@@ -25,3 +25,6 @@ __pycache__/
 *.iso
 *.wbfs
 *.wad
+
+# Mods and games put here for testing: never committed
+testmods/

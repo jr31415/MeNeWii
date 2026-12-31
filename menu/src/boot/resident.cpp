@@ -4,8 +4,8 @@
 // card, the disc and memory, and answered as the drive would answer it.
 //
 // It runs inside the game, from interrupts: nothing here may wait. Each step asks the IOS for one
-// thing, through the program's own library, and goes on when the answer comes. Built by itself, at
-// kCodeAt, with no library and no data of its own (resident.ld).
+// thing, through the program's own library, and goes on when the answer comes. Built by itself, with
+// no library and no data of its own (resident.ld), and fitted by the booter to where it puts it.
 //
 // The SD card: for a game whose image is on the card, through /dev/sdio/sdhc, the device d2x reads
 // that image from itself, so the two cannot upset each other. The booter opens it, as d2x opens it for
@@ -61,7 +61,12 @@ int on_reply(int result, void* context);
 void advance(Resident* r);
 void run(Resident* r);
 
-inline Resident* self() { return *(Resident**)kPointerAt; }
+// The address something of this code's has where it is now, worked out from where it is running: the
+// code may name no address of its own any other way.
+#define HERE(thing) ({ u32 at_; asm("bcl 20,31,1f\n1: mflr %0\naddis %0,%0,(%1-1b)@ha\naddi %0,%0,(%1-1b)@l" : "=b"(at_) : "s"(thing) : "lr"); at_; })
+inline Callback replied() { return (Callback)HERE(&on_reply); }
+inline const Step* steps() { return (const Step*)HERE(&kSteps[0]); }
+inline Resident* self() { return *(Resident**)(HERE(&hook) + kCodeRoom - 4); }
 
 #define LINES(op, from, n) for (u32 a = (u32)(from) & ~31u; a < (u32)(from) + (n); a += 32) asm volatile(op " 0,%0" ::"r"(a) : "memory")
 inline void flush(const void* p, u32 n) { LINES("dcbf", p, n); asm volatile("sync"); }
@@ -93,7 +98,7 @@ void apply(Resident* r, u32 word, u32 len, u8* out, bool real) {
         if (real) drop(p, 4);                         // as the drive wrote it, not as the cache had it
         if (*p != s.word) continue;
         r->known = 0;                                 // a new program: the IOS may have been restarted for it
-        *p = 0x48000001u | ((kCodeAt - (u32)p) & 0x03FFFFFC);      // bl hook
+        *p = 0x48000001u | ((r->code - (u32)p) & 0x03FFFFFC);      // bl hook
         flush(p, 4);
         asm volatile("icbi 0,%0; sync; isync" ::"r"(p) : "memory");
         for (u32 j = 0; j < r->sites_count; j++)
@@ -130,32 +135,34 @@ void ioctl(Resident* r, u32 state, int fd, int command, void* in, u32 in_len, vo
     r->state = state;
     if (in_len) flush(in, in_len);
     if (out_len) drop(out, out_len);
-    sent(r, ((IoctlAsync)site(r).io)(fd, command, in, (int)in_len, out, (int)out_len, on_reply, r));
+    sent(r, ((IoctlAsync)site(r).io)(fd, command, in, (int)in_len, out, (int)out_len, replied(), r));
 }
 
 void ioctlv(Resident* r, u32 state, int command, int in, int io) {
     r->state = state;
-    sent(r, ((IoctlvAsync)site(r).ioctlv)(r->sd, command, in, io, r->vec, on_reply, r));
+    sent(r, ((IoctlvAsync)site(r).ioctlv)(r->sd, command, in, io, r->vec, replied(), r));
 }
 
 // ---- The SD card.
 
 inline u32 now() { u32 t; asm volatile("mftb %0" : "=r"(t)); return t; }
 
+constexpr char kSlot[] = "/dev/sdio/slot0";
+
 void open_sd(Resident* r, u32 state) {
-    const char* path = "/dev/sdio/slot0";
+    const char* path = (const char*)HERE(&kSlot[0]);
     u32 i = 0;
     do r->path[i] = path[i];
     while (path[i++]);
     flush(r->path, sizeof r->path);
     r->ready = 0;
     r->state = state;
-    sent(r, ((OpenAsync)site(r).open)(r->path, 1, on_reply, r));
+    sent(r, ((OpenAsync)site(r).open)(r->path, 1, replied(), r));
 }
 
 void close_fd(Resident* r, u32 state) {
     r->state = state;
-    sent(r, ((CloseAsync)site(r).close)(r->sd, on_reply, r));
+    sent(r, ((CloseAsync)site(r).close)(r->sd, replied(), r));
 }
 
 // A command to the card with no data.
@@ -188,7 +195,7 @@ void run(Resident* r) {
         advance(r);
         return;
     }
-    const Step& s = kSteps[r->step];
+    const Step& s = steps()[r->step];
     if (s.op == kPut) host_register(r, 1, s.a, s.b, s.v);
     else if (s.op == kClear || s.op == kSet) host_register(r, 2, s.a, s.b, 0);
     else if (s.op == kWide) {                         // read, then written back with one bit more
@@ -257,7 +264,7 @@ void recover(Resident* r) {
 
 // A step was done: was it what it should have been, and what is next.
 void stepped(Resident* r) {
-    const Step& s = kSteps[r->step];
+    const Step& s = steps()[r->step];
     const bool late = now() - r->since > kPatience;
     if (s.op == kClear || s.op == kSet) {
         if ((r->value[0] & s.v) != (s.op == kSet ? s.v : 0)) {
@@ -407,7 +414,7 @@ int on_reply(int result, void* context) {
         // A refusal is not the end of it (libogc goes on too): an IOS from before SDHC refuses such a card.
         r->rca = result < 0 ? 0 : r->reply[0] & 0xFFFF0000;
         ioctl(r, kStatus, r->sd, 0x0B, nullptr, 0, r->reply, 4);
-    } else if ((result < 0 && !(state == kStep && kSteps[r->step].c == kAnyway)) || (state == kRead && r->cios && result))
+    } else if ((result < 0 && !(state == kStep && steps()[r->step].c == kAnyway)) || (state == kRead && r->cios && result))
         recover(r);                                   // d2x answers 1 for a read that failed
     else if (state == kReopening) {                   // afresh, to start the card through the registers
         r->sd = result;
@@ -435,7 +442,7 @@ int on_reply(int result, void* context) {
 }  // namespace
 
 // Stands where a program called IOS_IoctlAsync for a read, with the same words. It must be first in
-// what is built, at kCodeAt.
+// what is built.
 extern "C" __attribute__((section(".text.hook"))) int hook(int fd, int cmd, void* in, int in_len, void* out, int out_len, Callback cb, void* context) {
     Resident* r = self();
     const u32 from = (u32)__builtin_return_address(0) - 4;
@@ -454,7 +461,7 @@ extern "C" __attribute__((section(".text.hook"))) int hook(int fd, int cmd, void
     r->len = len;
     if (word < kVirtualWord) {
         r->state = kPassing;
-        return real(fd, cmd, in, in_len, out, out_len, on_reply, r);
+        return real(fd, cmd, in, in_len, out, out_len, replied(), r);
     }
     r->pos = (word - kVirtualWord) * 4;
     r->end = r->pos + len;
@@ -467,5 +474,5 @@ extern "C" __attribute__((section(".text.hook"))) int hook(int fd, int cmd, void
     r->block[1] = r->block[2] = 0;
     flush(r->block, 32);
     drop(r->reply, 32);
-    return real(fd, 0x88, r->block, 32, r->reply, 32, on_reply, r);
+    return real(fd, 0x88, r->block, 32, r->reply, 32, replied(), r);
 }

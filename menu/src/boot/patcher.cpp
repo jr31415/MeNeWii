@@ -131,9 +131,7 @@ void apply(u32 word, u32 len, u8* out) {
         Site& s = resident->sites[i];
         if (s.at < word || s.at - word >= words) continue;
         u32* p = (u32*)out + (s.at - word);
-        if (*p != s.word) continue;
-        *p = 0x48000001u | ((kCodeAt - (u32)p) & 0x03FFFFFC);
-        s.addr = (u32)p;
+        if (*p == s.word) s.addr = (u32)p;            // turned to the code once that has its place (finish)
     }
 }
 
@@ -180,7 +178,7 @@ bool try_read(const Trial& t, const char*& why) {
     std::memset(got, 0xA5, t.len);
     DCFlushRange(got, t.len);
     answered = 0;
-    ((Hook)kCodeAt)(drive_->fd, 0x71, block, sizeof block, got, (int)t.len, answer, nullptr);
+    ((Hook)resident->code)(drive_->fd, 0x71, block, sizeof block, got, (int)t.len, answer, nullptr);
     for (int ms = 0; ms < 8000 && !answered; ms += 2) usleep(2000);
     const char* wrong = !answered ? "did not answer" : answered != 1 ? "could not read" : std::memcmp(got, t.want, t.len) ? "read something else" : nullptr;
     if (!wrong) return true;
@@ -262,7 +260,7 @@ bool prepare(di::Drive& drive, const u8* order, u32 order_size, bool d2x, const 
     const u32 words = (u32)built.table.size() / 4;
     resident->boot[0] = kVirtualWord + built.table_at / 4;
     resident->boot[1] = words;
-    resident->boot[2] = std::max(words, table_room / 4);
+    resident->boot[2] = std::max(words, table_room / 4) + (kCodeRoom + 32) / 4;   // and the code's room
     resident->sd = d2x ? sd_fd : -1;
 
     // Every program on the disc is looked through for where it reads: the one the apploader loads,
@@ -300,6 +298,12 @@ bool read(void* to, u32 len, u32 word) {
 }
 
 bool finish(const char*& why) {
+    // The code's place: behind the table, which the loader put where 0x80000038 says.
+    const u32 table_at = *(volatile u32*)0x80000038, code = (table_at + resident->boot[1] * 4 + 31) & ~31u;
+    // 0x8000003C: the room the loader left for the table, which is what keeps the game off the code.
+    if (table_at < 0x80004000 || code > 0x81800000 - kCodeRoom || table_at + *(volatile u32*)0x8000003C < code + kCodeRoom)
+        return fail(why, "there is no room in memory for what stays with it");
+    resident->code = code;
     // The changes to the program in memory.
     const u32 files = get32(order_ + 8), memories = get32(order_ + 12);
     u32 at = 16;
@@ -312,8 +316,8 @@ bool finish(const char*& why) {
         if (at > order_size_ || !len || 24ull + len + had > bytes) continue;
         const u8* value = e + 24;
         const u8* original = value + len;
-        // Not over the system's own words and the part that stays, nor this program.
-        auto ours = [](u32 from, u32 n) { return from >= kCodeEnd && from < 0x81330000 && n <= 0x81330000 - from; };
+        // Not over the system's own words, nor the code that stays, nor this program.
+        auto ours = [code](u32 from, u32 n) { return from >= kModLow && from < 0x81330000 && n <= 0x81330000 - from && (from + n <= code || from >= code + kCodeRoom); };
         if (flags & kSearch) {
             if (!had) continue;
             const u32 step = align ? align : 1;
@@ -329,12 +333,20 @@ bool finish(const char*& why) {
     if (!prepare_trials(why)) return false;
     if (!d2x_) __io_wiisd.shutdown();                 // the part that stays starts it for itself
     DCFlushRange(resident, (u32)(*(volatile u32*)0x80003128) - (u32)resident);
-    std::memcpy((void*)kCodeAt, resident_bin, resident_bin_size);
-    *(Resident**)kPointerAt = resident;
-    DCFlushRange((void*)kPointerAt, 4);
-    DCFlushRange((void*)kCodeAt, resident_bin_size);
-    ICInvalidateRange((void*)kCodeAt, resident_bin_size);
-    *(volatile u32*)0x80003128 = (u32)resident;       // the second memory ends below what stays
+    if (resident_bin_size > kCodeRoom - 4) return fail(why, "the part that stays with it could not be set up");
+    std::memcpy((void*)code, resident_bin, resident_bin_size);
+    *(Resident**)(code + kCodeRoom - 4) = resident;
+    DCFlushRange((void*)code, kCodeRoom);
+    ICInvalidateRange((void*)code, kCodeRoom);
+    // The read routines loaded so far are turned to it. Those loaded later, it turns itself.
+    for (u32 i = 0; i < resident->sites_count; i++) {
+        u32* p = (u32*)resident->sites[i].addr;
+        if (!p || *p != resident->sites[i].word) continue;
+        *p = 0x48000001u | ((code - (u32)p) & 0x03FFFFFC);
+        DCFlushRange(p, 4);
+        ICInvalidateRange(p, 4);
+    }
+    *(volatile u32*)0x80003128 = resident->floor;     // the second memory ends below what stays
     DCFlushRange((void*)0x80003128, 4);
     return try_resident(why);
 }

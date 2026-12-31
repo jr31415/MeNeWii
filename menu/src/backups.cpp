@@ -96,7 +96,10 @@ private:
 // The title's own key, out of a ticket.
 AesDecrypt title_key_of(View ticket, const u8 common_key[16]) {
     ticket.need(0, 0x2A4);
-    if (ticket.r8(0x1F1) != 0) throw Error("made with another key than this console's");
+    // Which key: 0 the ordinary one, 1 the Korean, 2 the vWii's. Many WADs have rubbish there, which WAD
+    // managers take for 0; the check sums tell if that was wrong.
+    const u8 which = ticket.r8(0x1F1);
+    if (which == 1 || which == 2) throw Error("made with another key than this console's");
     u8 iv[16] = {}, key[16];
     std::memcpy(iv, ticket.p + 0x1DC, 8);             // the title's number
     std::memcpy(key, ticket.p + 0x1BF, 16);
@@ -573,6 +576,7 @@ bool wad_unpack(Volume& from, const std::string& path, const u8 common_key[16], 
         // Where the saves go. The folder has to be there; a file made and taken away leaves it.
         if (!put_file(store, data + "new", Bytes(1))) return false;
         store.remove(data + "new");
+        ticket[0x1F1] = 0;                                // the rubbish some have there, not kept
         if (!put_file(store, std::string(kEmuNand) + "/ticket" + ids + ".tik", ticket) || !put_file(store, content + "title.tmd", tmd)) return false;
         for (const auto& p : parts) {
             const std::string to = content + fmt("%08x.app", (unsigned)p.second);
