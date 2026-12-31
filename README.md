@@ -16,7 +16,12 @@ You need:
 
 Nothing has to be dumped from your Wii: MeNeWii reads the Wii Menu already on it, so leave that installed.
 
-### 1. Install Priiloader
+### 1. Put MeNeWii on the SD card
+
+1. Download the MeNeWii zip from [Releases](https://github.com/jr31415/MeNeWii/releases) (or [build it](menu/README.md#build)) and unzip it.
+2. Copy its `apps/menewii` folder into the `apps` folder on the SD card. You should end up with `apps/menewii/boot.dol`, with `meta.xml` and `icon.png` beside it.
+
+### 2. Install Priiloader
 
 If you do not have it yet:
 
@@ -24,7 +29,7 @@ If you do not have it yet:
 2. Start the installer from the Homebrew Channel and press **+** (or **A**) to install.
 3. Turn the Wii off. **Hold RESET while turning it on**: Priiloader's menu should appear. This is also how you get back if anything goes wrong, so make sure it works before going on.
 
-### 2. Start the Wii into MeNeWii
+### 3. Start the Wii into MeNeWii
 
 In Priiloader's menu:
 
