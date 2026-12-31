@@ -92,6 +92,8 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     Shared* s = &s_;
     const Channel c = *what.ch;
     p->dead = !c.startable;
+    p->gamecube = !c.key.compare(0, 3, "gc:");
+    const bool app = !c.key.compare(0, 4, "app:");
     if (!c.key.compare(0, 5, "game:") && c.startable) p->game = c.key.substr(5);
     p->id = c.id;
     p->ratings = c.ratings;
@@ -99,7 +101,7 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
     // the console's, the clock's own will have to do.
     const std::uint64_t unix = s_.universal_time ? s_.universal_time() : 0;
     const u32 minutes = unix > 946684800 ? (u32)((unix - 946684800) / 60) : seconds_since_2000(s_.clock) / 60;
-    s_.background([s, c, p, minutes] {
+    s_.background([s, c, p, minutes, app] {
         try { if (c.banner.len) p->banner = std::make_shared<Picture>(std::make_shared<Archive>(load_part(s->nand, c, c.banner)), "banner", s->set.language, s->files.fonts);
               if (p->banner) { fit_language(*p->banner, c, s->set.language); dress_made(*s, *p->banner, c, true); } }
         catch (const std::exception&) {}              // the channel can still be started
@@ -107,10 +109,14 @@ std::shared_ptr<ChannelScreen::Parts> ChannelScreen::read(const Slot& what) {
             const int text = p->banner ? channel_notice(s->nand, c.id, s->set.language, minutes) : -1;
             if (text >= 0) show_notice(*p->banner, c.id, text);
         } catch (const std::exception&) {}            // a file of the channel's that makes no sense
-        try { if (c.sound.len) { const Bytes b = load_part(s->nand, c, c.sound); p->sound = std::make_shared<Wave>(parse_sound(View(b)));
-            // The Wii Menu plays a BNS with one channel at full volume on both sides, not shared between them.
-            if (View(b).tag(0, "BNS ") && p->sound->ch.size() == 1) p->loudness = std::sqrt(2.0f); } }
-        catch (const std::exception&) {}
+        try {
+            const Bytes b = c.sound.len ? load_part(s->nand, c, c.sound) : app ? stub_jingle(s->nand) : Bytes();
+            if (!b.empty()) {
+                p->sound = std::make_shared<Wave>(parse_sound(View(b)));
+                // The Wii Menu plays a BNS with one channel at full volume on both sides, not shared between them.
+                if (View(b).tag(0, "BNS ") && p->sound->ch.size() == 1) p->loudness = std::sqrt(2.0f);
+            }
+        } catch (const std::exception&) {}
         p->done = true;
     });
     return p;
@@ -400,6 +406,7 @@ ChannelScreen::Event ChannelScreen::step() {
     const int heard = parts_->own() ? DiscScreen::tune_age(parts_->state()) : kSoundAge;
     if (state_ != kClosing && age_ == (changed_ && heard < kSwitchSoundAge ? kSwitchSoundAge : heard)) {
         if (parts_->own()) voice_ = s_.play(DiscScreen::tune(parts_->state()));
+        else if (parts_->gamecube) voice_ = s_.play(DiscScreen::tune(DiscInfo::kGameCube));
         else if (a && parts_->sound) voice_ = a->play(parts_->sound, kVoice * parts_->loudness);
     }
 

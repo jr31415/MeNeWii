@@ -44,6 +44,7 @@ private:
         std::array<u8, 16> ratings{};
         std::atomic<bool> done{false};
         std::string game;                             // a disc backup's game, "RMCE01"
+        bool gamecube = false;                        // a GameCube game's channel: heard with the console's tune for one
         bool own() const { return disc >= 0 && disc != DiscInfo::kWii; }            // the menu's own screen and tune
         bool greyed() const { return dead || (own() && disc != DiscInfo::kGameCube); }        // there is nothing to start
         DiscInfo::State state() const { return (DiscInfo::State)disc; }

@@ -71,6 +71,8 @@ The same settings list GameCube games (`.iso`, `.gcm` and `.ciso` in `games/`, a
 
 The save is looked for in Nintendont's virtual Memory Cards (`saves/<game code>.raw`, then `saves/ninmem.raw` and `ninmemj.raw`), then on real cards in the two slots. These two kinds of channel are made anew each time the menu starts (they are not cached), so a game's icon appears once it has been saved in.
 
+Opened, a GameCube game's channel is heard with the Wii Menu's own tune for a GameCube disc, and an app's with the jingle of the stand-in Forecast Channel (or News) that the first menus came with, read from that channel's banner; a console that has neither stand-in gives an app's channel no sound.
+
 **GameCube games are started by [Nintendont](https://github.com/FIX94/Nintendont)**, which is not included: put it in `apps/nintendont/` on the SD card or the USB drive. MeNeWii passes it the game and the settings in `nincfg.bin`, if Nintendont has saved one. With no card in slot A, a virtual one is used. Nintendont reads FAT32 and exFAT only, so GameCube games on an NTFS or ext drive are not started. **Not yet tried with the real Nintendont**: in Dolphin a stand-in received the right path and settings.
 
 ### Copying a disc

@@ -62,6 +62,9 @@ std::vector<int> arrange(const std::vector<std::string>& wanted, const std::vect
 extern const char* const kMenuRecord;              // the Wii Menu's record of its places, which is only read
 
 Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p);                        // unwrapped: an archive, or audio
+// The jingle of the stand-in Forecast or News Channel that the first menus came with, from its banner:
+// what an app's channel is heard with. Empty on a console that has neither.
+Bytes stub_jingle(Nand& n);
 Bytes load_shared_file(Nand& n, const std::string& name);                                 // one the Wii Menu shares with channels; empty if not found
 std::shared_ptr<SysFont> load_console_font(Nand& n, const std::string& name);              // "wbf1.brfna"; null if not found
 

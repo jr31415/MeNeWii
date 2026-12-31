@@ -255,6 +255,16 @@ Bytes load_part(Nand& n, const Channel& c, const Channel::Part& p) {
     return decompress(View(b), out).empty() ? b : out;
 }
 
+Bytes stub_jingle(Nand& n) {
+    for (const char* dir : {"/title/00010002/48414641", "/title/00010002/48414741"}) {
+        try {
+            Channel c;
+            if (read_channel(n, dir, 0, c) && c.sound.len) return load_part(n, c, c.sound);
+        } catch (const Error&) {}
+    }
+    return {};
+}
+
 Bytes load_shared_file(Nand& n, const std::string& name) {
     const std::string dir = "/title/00000001/00000002";
     Bytes tb;
