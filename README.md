@@ -5,7 +5,7 @@ A Wii Menu replacement that looks and behaves like the original, with extra feat
 > **Warning.** MeNeWii writes to the Wii's internal memory, as the Wii Menu does (settings, the Message Board, friends and mail). A fault could damage that data, or stop the console starting properly. Make a NAND backup with BootMii first, and keep Priiloader installed: holding Reset while switching on opens it. There is no warranty; you use it at your own risk.
 
 - [`menu/`](menu/README.md): the menu itself, a homebrew app for Priiloader to start in place of the Wii Menu. In progress.
-- [`extractor/`](extractor/README.md): Wii homebrew app that pulls every asset out of the console's own Wii Menu. **No Nintendo files are, or may be, committed to this repository.**
+- [`extractor/`](extractor/README.md): Wii homebrew app that pulls every asset out of the console's own Wii Menu. A development tool: **you do not need it, or any dumped files, to build or use MeNeWii** (the menu shares some of its source, in `extractor/src/core`). **No Nintendo files are, or may be, committed to this repository.**
 
 ## License
 

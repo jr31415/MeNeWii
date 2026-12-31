@@ -117,11 +117,13 @@ Tried in Dolphin with Wii Sports + Wii Sports Resort and made-up mods (part of a
 
 ## Build
 
-`./build.sh` needs devkitPPC, libogc and ppc-zlib, either in `$DEVKITPRO` or in `../toolchain.nosync/devkitpro`. The result is `dist/apps/menewii`.
+`./build.sh` needs devkitPPC, libogc and ppc-zlib, either in `$DEVKITPRO` or in `../toolchain.nosync/devkitpro`. The result is `dist/apps/menewii`. No files from a Wii are needed to build it.
 
 ## Install
 
-1. Copy `dist/apps` to the root of the SD card.
+There is nothing to dump or set up first: the app reads the Wii Menu from the console it runs on.
+
+1. Copy `dist/apps` to the root of the SD card, keeping `meta.xml` beside `boot.dol`: it is what asks the Homebrew Channel for the access the app needs.
 2. Start **MeNeWii** from the Homebrew Channel (1.1.0 or newer).
 3. To start it when the console is switched on: in Priiloader choose Load/Install File, pick MeNeWii, and set autoboot to Installed File. Holding RESET while switching on opens Priiloader again.
 
