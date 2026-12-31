@@ -1066,19 +1066,6 @@ bool BackupSource::make(const Backup& b, int language, Channel& c) {
         if (!disc_header(*v, b.path, head)) return false;
         art.gamecube = true;
         gc_art(*v, b.path, language, art);            // without its banner it has its name alone
-        // The icon of its save, if it has been played: from a virtual Memory Card as Nintendont keeps
-        // them, on the game's card or drive first, or from a real one.
-        Save save;
-        bool saved = false;
-        const std::string own = "/saves/" + std::string((const char*)head, 4) + ".raw";
-        for (int i = 0; !saved && i < kVolumes; i++)
-            if (Volume* at = volume((b.volume + i) % kVolumes))
-                for (const std::string& file : {own, std::string("/saves/ninmem.raw"), std::string("/saves/ninmemj.raw")}) {
-                    CardImage image(*at, file);
-                    if (!saved) saved = find_gc_save(image, 0, head, save) && save_icon(save, art);
-                }
-        for (int slot = 0; !saved && memory_cards && slot < 2; slot++)
-            saved = find_gc_save(*memory_cards, slot, head, save) && save_icon(save, art);
         if (art.title.empty()) {                      // the file's name, or the folder's for a "game.iso"
             const std::string file = last_of(b.path);
             art.title = file.substr(0, file.rfind('.'));

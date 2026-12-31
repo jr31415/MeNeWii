@@ -1,7 +1,7 @@
 // Channels for what has none of its own: GameCube games and homebrew apps. Their icon and banner are
 // made here, in the console's own formats (a U8 archive of a layout and its textures). A GameCube
-// game's are laid over the console's own screen and icon for a GameCube disc, with the icon of the
-// game's save where the cube is. An app's are a plain white one in the Wii Menu's manner.
+// game's are laid over the console's own screen and icon for a GameCube disc, with the disc's banner
+// where the cube is. An app's are a plain white one in the Wii Menu's manner.
 #pragma once
 #include <string>
 
@@ -11,7 +11,6 @@ namespace mnw {
 
 struct Shared;
 class Picture;
-struct Save;
 
 // A picture as a texture file has it: GX's tiles, in one of its formats.
 struct Texels {
@@ -26,8 +25,6 @@ struct Art {
     std::string title;
     std::string maker;                                // under an app's title
     Texels picture;                                   // an app's icon.png, a disc's banner; may be empty
-    std::vector<Texels> frames;                       // a save's animated icon, which then stands for the game
-    Bytes order;                                      // ... which of them shows at each tick
 };
 
 // A folder's tile: its shape alone, over which the menu draws the icons of what is in it.
@@ -39,9 +36,6 @@ void make_folder_art(Channel& c, int color);
 
 // Makes the icon and banner and leaves them in `c` (data, icon, banner).
 void make_channel_art(const Art& art, Channel& c);
-
-// The frames of a save's icon into `art`, made big enough not to blur. False: it has none.
-bool save_icon(const Save& save, Art& art);
 
 // A GameCube disc banner's picture (96x32, RGB5A3 tiles), its corners rounded off.
 Texels disc_banner_picture(const u8* tiles);

@@ -103,7 +103,6 @@ struct BackupSource : ChannelSource {
     std::function<Volume*(int)> volume;               // null while it is not there
     std::function<bool(u8 key[16])> common_key;
     const Library* library = nullptr;
-    GcCards* memory_cards = nullptr;                  // for the icons of GameCube games' saves
     bool can_play = false;                            // there is a cIOS to start disc backups with
     std::vector<Channel> channels(Nand& console, int language) override;
     // One of them as a channel, its banner read now and again whenever a part of it is wanted.

@@ -194,8 +194,6 @@ public:
 private:
     const Anim *start_ = nullptr, *loop_ = nullptr;
     std::vector<const Anim*> parts_;                  // the program's, in their order
-    std::vector<Tex> frames_;                         // of a pane that shows one picture after another,
-    Bytes order_;                                     // ... which at each tick
     float time_ = 0;
 };
 

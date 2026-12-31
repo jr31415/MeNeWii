@@ -184,7 +184,7 @@ public:
         end();
     }
 
-    Bytes file(const std::string& name, const Art* animated = nullptr) const {
+    Bytes file(const std::string& name) const {
         Bytes lyt;
         lyt.insert(lyt.end(), {'R', 'L', 'Y', 'T', 0xFE, 0xFF, 0x00, 0x0A, 0, 0, 0, 0, 0x00, 0x10, 0, 0});
         u32 sections = 0;
@@ -228,12 +228,8 @@ public:
         lyt[14] = (u8)(sections >> 8); lyt[15] = (u8)sections;
 
         std::vector<File> files;
-        // A save's icon: which frame shows when, and the frames (Picture reads them).
-        if (animated && animated->frames.size() > 1) files.push_back({"anim", "frames.bin", animated->order});
         files.push_back({"blyt", name + ".brlyt", lyt});
         for (size_t i = 0; i < used_.size(); i++) files.push_back({"timg", "t" + std::to_string(i) + ".tpl", texture_file(used_[i])});
-        if (animated && animated->frames.size() > 1)
-            for (size_t i = 0; i < animated->frames.size(); i++) files.push_back({"timg", "f" + std::to_string(i) + ".tpl", texture_file(animated->frames[i])});
         return archive(files);
     }
 
@@ -283,7 +279,6 @@ private:
 
 constexpr u32 kWhite = 0xFFFFFFFF, kInk = 0x404040FF, kFaint = 0x808080FF;
 u32 faded(u32 colour, int alpha) { return (colour & ~0xFFu) | (u32)alpha; }
-constexpr const char* kSaveIcon = "SaveIcon";
 
 // The size the picture is shown at: as large as fits, kept in shape.
 void fitted(const Texels& t, float most_w, float most_h, float& w, float& h) {
@@ -306,16 +301,13 @@ void paper(Board& b) {
 Bytes gamecube_art(const Art& art, bool banner) {
     Board b;
     const float y = banner ? 76 : 14;
-    if (!art.frames.empty()) {
-        const float side = banner ? 128 : 56;
-        b.picture(art.frames[0], 0, y, side, side, kWhite, kWhite, true, 0, kSaveIcon);
-    } else if (!art.picture.data.empty()) {
+    if (!art.picture.data.empty()) {
         float w, h;
         fitted(art.picture, banner ? 288 : 112, banner ? 96 : 40, w, h);
         b.picture(art.picture, 0, y, w, h, kWhite, kWhite);
     } else b.text(0, y, banner ? 500.0f : 108.0f, banner ? 34.0f : 15.0f, art.title, kWhite);
     if (banner) b.text(0, -90, 500, 28, art.title, kWhite);
-    return b.file(banner ? "banner" : "icon", &art);
+    return b.file(banner ? "banner" : "icon");
 }
 
 Bytes app_banner(const Art& art) {
@@ -378,18 +370,19 @@ const std::vector<FolderColor> kFolderColors = {
 };
 
 namespace {
+// Not kept in shape on a 16:9 screen: it widens with its tile, as the thumbnails on it are spread.
 void folder_shape(Board& b, float x, float y, float w, float h, const FolderColor& c) {
     const u32 edge = c.edge, edge_low = c.edge_low, body = c.body, body_low = c.body_low;
     const int tab_w = (int)(w * 0.4f), tab_h = (int)(h * 0.2f), round = (int)(h * 0.12f);
-    b.picture(rounded((int)w + 8, (int)h + 8, round, 5), x, y - 3, w + 8, h + 8, 0x00000050, 0x00000050);
+    b.picture(rounded((int)w + 8, (int)h + 8, round, 5), x, y - 3, w + 8, h + 8, 0x00000050, 0x00000050, false);
     // The lid a little lighter than the edge, toward white.
     u32 tab_lid = 0xFF;
     for (int k = 24; k >= 8; k -= 8) tab_lid |= (u32)std::min(255, (int)(edge >> k & 255) + (255 - (int)(edge >> k & 255)) * 2 / 5) << k;
-    b.picture(rounded(tab_w, tab_h * 2, round), x - w / 2 + tab_w / 2.0f, y + h / 2, (float)tab_w, tab_h * 2.0f, tab_lid, edge);
-    b.picture(rounded((int)w, (int)h, round), x, y, w, h, edge, edge_low);
-    b.picture(rounded((int)w - 4, (int)h - 4, round - 2), x, y, w - 4, h - 4, body, body_low);
+    b.picture(rounded(tab_w, tab_h * 2, round), x - w / 2 + tab_w / 2.0f, y + h / 2, (float)tab_w, tab_h * 2.0f, tab_lid, edge, false);
+    b.picture(rounded((int)w, (int)h, round), x, y, w, h, edge, edge_low, false);
+    b.picture(rounded((int)w - 4, (int)h - 4, round - 2), x, y, w - 4, h - 4, body, body_low, false);
     const int shine = (int)(h * 0.44f);
-    b.picture(rounded((int)w - 8, shine, round - 2), x, y + (h - shine) / 2 - 4, w - 8, (float)shine, 0xFFFFFFF0, 0xFFFFFF38);
+    b.picture(rounded((int)w - 8, shine, round - 2), x, y + (h - shine) / 2 - 4, w - 8, (float)shine, 0xFFFFFFF0, 0xFFFFFF38, false);
 }
 
 Bytes folder_icon(int color) {
@@ -414,32 +407,6 @@ void make_channel_art(const Art& art, Channel& c) {
     c.banner = {(u32)data.size(), (u32)banner.size()};
     data.insert(data.end(), banner.begin(), banner.end());
     c.data = std::make_shared<const Bytes>(std::move(data));
-}
-
-bool save_icon(const Save& save, Art& art) {
-    constexpr int kSide = 32, kTimes = 4, kFrame = kSide * kSide * 2;
-    const int frames = (int)save.icons.size() / kFrame;
-    if (!frames) return false;
-    art.frames.clear();
-    for (int f = 0; f < frames; f++) {                // each pixel made a square, so that it stays one
-        const Bytes small = pixels(save.icons.data() + f * kFrame, kSide, kSide);
-        Bytes big((size_t)kSide * kSide * kTimes * kTimes * 4);
-        for (int y = 0; y < kSide * kTimes; y++)
-            for (int x = 0; x < kSide * kTimes; x++)
-                std::memcpy(&big[((size_t)y * kSide * kTimes + x) * 4], &small[((y / kTimes) * kSide + x / kTimes) * 4], 4);
-        art.frames.push_back(tiled(kSide * kTimes, kSide * kTimes, big));
-    }
-    // One round of it, as Data Management would play it.
-    IconClock clock;
-    clock.start(save.speed, save.flags);
-    art.order.clear();
-    while (art.order.size() < 256) {
-        art.order.push_back((u8)std::min(clock.frame(), frames - 1));
-        const int was = clock.dir;
-        clock.step();
-        if (!was || (clock.to_and_fro ? was < 0 && clock.dir > 0 : !clock.tick)) break;
-    }
-    return true;
 }
 
 Texels disc_banner_picture(const u8* tiles) {

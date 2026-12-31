@@ -43,7 +43,6 @@ std::vector<Slot> load_slots(Shared& s) {
         source->library = &s.library;
         source->can_play = find_cios(s.nand) != 0;
         source->store = s.card_store;
-        source->memory_cards = s.gc_cards;
         s.library.sources.push_back(std::move(source));
     }
     std::vector<Channel> all = s.library.channels(s);

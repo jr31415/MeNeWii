@@ -69,9 +69,9 @@ The arrow on the first page of MeNeWii Settings leads to two choices, kept in th
 
 ### GameCube games and homebrew apps
 
-The same settings list GameCube games (`.iso`, `.gcm` and `.ciso` in `games/`, a second disc kept beside the first as `disc2.*`) and homebrew apps (`apps/*/boot.dol` or `boot.elf`), and they go on the grid the same way. They have no channel of their own, so one is made (`src/channel_art.cpp`): a GameCube game's is the console's own GameCube disc screen and icon with, where the cube was, the animated icon of the game's save (without a save, the banner from the disc); an app's is a plain white one with its `icon.png`, name and author.
+The same settings list GameCube games (`.iso`, `.gcm` and `.ciso` in `games/`, a second disc kept beside the first as `disc2.*`) and homebrew apps (`apps/*/boot.dol` or `boot.elf`), and they go on the grid the same way. They have no channel of their own, so one is made (`src/channel_art.cpp`): a GameCube game's is the console's own GameCube disc screen and icon with, where the cube was, the banner from the disc; an app's is a plain white one with its `icon.png`, name and author.
 
-The save is looked for in Nintendont's virtual Memory Cards (`saves/<game code>.raw`, then `saves/ninmem.raw` and `ninmemj.raw`), then on real cards in the two slots. These two kinds of channel are made anew each time the menu starts (they are not cached), so a game's icon appears once it has been saved in.
+These two kinds of channel are made anew each time the menu starts (they are not cached).
 
 Opened, a GameCube game's channel is heard with the Wii Menu's own tune for a GameCube disc, and an app's with the jingle of the stand-in Forecast Channel (or News) that the first menus came with, read from that channel's banner; a console that has neither stand-in gives an app's channel no sound.
 

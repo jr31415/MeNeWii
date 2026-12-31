@@ -960,9 +960,9 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
         const Backup& b = backups_[of[i]];
         std::string label = b.name;
         const std::vector<u32> letters = utf8_chars(label);
-        if (letters.size() > 30) {
+        if (letters.size() > 26) {                    // or it runs off its button, with its dot
             label.clear();
-            for (int k = 0; k < 28; k++) put_utf8(label, letters[k]);
+            for (int k = 0; k < 24; k++) put_utf8(label, letters[k]);
             label += "...";
         }
         if (b.path.empty()) label = tr(Tr::kMissing, language) + label;
