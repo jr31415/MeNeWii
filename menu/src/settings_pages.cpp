@@ -148,11 +148,11 @@ bool text_of(const File& file, const std::string& path, std::string& out) {
 }
 
 // The list of settings, over three pages.
-bool index_page(const std::string& folder, int n, const File& file, std::string& out) {
+bool index_page(const std::string& folder, int n, const File& file, const std::string& own_title, std::string& out) {
     std::string pages[3];
     for (int i = 0; i < 3; i++)
         if (!text_of(file, folder + "index0" + std::to_string(i + 1) + ".html", pages[i])) return false;
-    std::vector<Entry> all{{"mnw.html", "_commonSetSE(3)", "MeNeWii Settings"}};
+    std::vector<Entry> all{{"mnw.html", "_commonSetSE(3)", escaped(own_title)}};
     for (const std::string& p : pages) entries_of(p, all);
     std::vector<Entry> rows;
     for (size_t i = (size_t)(n - 1) * kRows; i < all.size() && (int)rows.size() < kRows; i++) rows.push_back(all[i]);
@@ -223,7 +223,7 @@ void replace_all(std::string& s, const std::string& what, const std::string& wit
 }
 }  // namespace
 
-bool settings_page(const std::string& path, Bytes& out, const File& file, const std::function<bool(const std::string&, ListPage&)>& ours) {
+bool settings_page(const std::string& path, Bytes& out, const File& file, const std::string& own_title, const std::function<bool(const std::string&, ListPage&)>& ours) {
     const size_t slash = path.rfind('/');
     const std::string folder = path.substr(0, slash + 1), name = path.substr(slash + 1);
     std::string s;
@@ -231,7 +231,7 @@ bool settings_page(const std::string& path, Bytes& out, const File& file, const 
         ListPage page;
         if (!ours(name, page) || !own_page(folder, page, file, s)) return false;
     } else if (name.size() == 12 && !name.compare(0, 6, "index0") && name[6] >= '1' && name[6] <= '3' && ends_with(name, ".html")) {
-        if (!index_page(folder, name[6] - '0', file, s) && !text_of(file, path, s)) return false;
+        if (!index_page(folder, name[6] - '0', file, own_title, s) && !text_of(file, path, s)) return false;
     } else {
         if (!file(path, out)) return false;
         // Two entries are now a page further on, and their Back buttons have to know it.

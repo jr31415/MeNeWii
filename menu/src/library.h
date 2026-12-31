@@ -1,6 +1,6 @@
 // The menu's own record of its channels, kept on the SD card in /menewii/menu.txt: where each one is
-// on the grid, which have been erased from the menu, and whether the SD Card Menu's welcome has been
-// seen. Arranging and erasing change only this: the console's memory, and the Wii Menu's own record
+// on the grid, which have been erased from the menu, whether the SD Card Menu's welcome has been seen,
+// and MeNeWii's own settings. Arranging and erasing change only this: the console's memory, and the Wii Menu's own record
 // there, are only read. Without a card, what is changed lasts until the menu is left.
 #pragma once
 #include <set>
@@ -45,6 +45,7 @@ public:
     bool erased(u64 id) const { return erased_.count(title_key(id)) != 0; }
     void erase(u64 id) { erased_.insert(title_key(id)); }     // off the menu
     void restore(u64 id) { erased_.erase(title_key(id)); }    // back on it
+    bool skip_health = false, skip_return = false;    // MeNeWii's settings: what of the menu's coming up is left out
     bool welcomed() const { return welcomed_; }
     void welcome() { welcomed_ = true; }
     bool save(Shared& s) const;                       // false: there is a card and it could not be written

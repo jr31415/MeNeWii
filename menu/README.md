@@ -63,6 +63,10 @@ Reading the banners needs the console's common key, which is read from the conso
 
 The only times channels are written to or removed from the console are the SD card's: Move to the card, and Copy or Move from it.
 
+The arrow on the first page of MeNeWii Settings leads to two choices, kept in the same file: whether the health and safety screen comes up when the menu starts, and whether the "back to the Wii Menu" animation is played on returning from a game or from settings. Both are on unless switched to Skip.
+
+MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The messages of the program that starts a disc, which has only a text console to write to, are in English.
+
 ## Game settings and patches
 
 With a disc in the drive, or on a disc backup's channel, the channel's screen has a settings button in its corner. It opens a panel over the blurred screen with the settings there are (MeNeWii's own, made of the console's dialog window, buttons and page arrows; the cogwheel is drawn by MeNeWii). For now there is one:

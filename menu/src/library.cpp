@@ -26,6 +26,8 @@ bool write_record(Shared& s, const std::string& text) {
 std::string Library::text() const {
     std::string t = kFirst;
     if (welcomed_) t += "welcomed\n";
+    if (skip_health) t += "skip health\n";
+    if (skip_return) t += "skip return\n";
     for (const std::string& key : erased_) t += "erased " + key + "\n";
     for (const Added& a : added_) t += "add " + a.key + fmt(" %d ", a.volume) + a.path + "\n";
     for (size_t i = 0; i < places_.size(); i++)
@@ -39,10 +41,12 @@ bool Library::parse(const Bytes& file) {
     places_.clear();
     erased_.clear();
     added_.clear();
-    welcomed_ = false;
+    welcomed_ = skip_health = skip_return = false;
     for (size_t at = first.size(), end; (end = t.find('\n', at)) != std::string::npos; at = end + 1) {
         const std::string line = t.substr(at, end - at);
         if (line == "welcomed") welcomed_ = true;
+        else if (line == "skip health") skip_health = true;
+        else if (line == "skip return") skip_return = true;
         else if (!line.compare(0, 7, "erased ")) erased_.insert(line.substr(7));
         else if (!line.compare(0, 4, "add ")) {
             const size_t space = line.find(' ', 4);

@@ -97,12 +97,15 @@ std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c) {
 
 Menu::Menu(Shared& s, bool health) : s_(s) {
     if (!health) return;
+    s.library.load(s);                                // for what it says to leave out
     // Asked before load() puts the record of what was played on the board.
-    if (just_returned(s)) show_loading();
-    if (!back_) health_.reset(new HealthScreen(s));
+    const bool returned = just_returned(s);
+    if (returned) show_loading();
+    if (!back_ && !s.library.skip_health && !(returned && s.library.skip_return)) health_.reset(new HealthScreen(s));
 }
 
 void Menu::show_loading() {
+    if (s_.library.skip_return) return;
     try { back_.reset(new BackScreen(s_)); } catch (const std::exception&) {}    // without it the menu begins as it did
 }
 

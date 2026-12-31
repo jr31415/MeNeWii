@@ -1,5 +1,7 @@
 #include "game_settings.h"
 
+#include "tr.h"
+
 namespace mnw {
 
 namespace {
@@ -19,6 +21,7 @@ constexpr float kTop = 214, kBottom = -142, kMiddle = (kTop + kBottom) / 2, kHig
 constexpr float kLeft = -218;                         // where its words begin
 constexpr float kTitleY = 166, kTopLine = 141, kBottomLine = -52;
 constexpr float kRowStep = 66, kToggle = 148;        // at most this far apart; a toggle's width, unscaled
+constexpr float kWords = 440;                         // the room for a line of words
 constexpr float kLaunchX = 168, kLaunchY = -16;       // at the bottom right, over the rule
 constexpr float kBackX = 118, kBackY = -89;           // under it, where the file's right-hand button is
 constexpr float kArrowX = 281, kArrowY = 34;         // beside the window, clear of it
@@ -90,7 +93,7 @@ void GameSettings::show(Page page) {
     for (Arrow& a : arrow_) a = Arrow();
     if (page == kList) {
         // Two to a row. More settings take the places after this one.
-        add(kPatchesButton, -116, 85, 236, "Launch with\npatches", 0.72f);
+        add(kPatchesButton, -116, 85, 236, word(Tr::kLaunchPatchesButton), 0.72f);
     } else {
         if (!read_) {                                 // once: what is picked stays picked while the window is up
             read_ = true;
@@ -109,11 +112,11 @@ void GameSettings::show(Page page) {
                 buttons_.back().scale = small_;
             }
             // At the bottom right, over the rule; where the columns reach down there, beside "Back".
-            if (crowded_) add(kLaunchButton, -kBackX, kBackY, 236, "Launch");
-            else add(kLaunchButton, kLaunchX, kLaunchY, 150, "Launch");
+            if (crowded_) add(kLaunchButton, -kBackX, kBackY, 236, word(Tr::kLaunch));
+            else add(kLaunchButton, kLaunchX, kLaunchY, 150, word(Tr::kLaunch));
         }
     }
-    add(kBack, kBackX, kBackY, 236, "Back");
+    add(kBack, kBackX, kBackY, 236, word(Tr::kBack));
 }
 
 void GameSettings::gather() {
@@ -170,8 +173,8 @@ void GameSettings::fit() {
 }
 
 std::string GameSettings::choice(const riiv::Option& o) const {
-    if (!o.chosen) return "No";
-    return o.choices.size() == 1 ? "Yes" : shortened(o.choices[o.chosen - 1], 10);
+    if (!o.chosen) return word(Tr::kNo);
+    return o.choices.size() == 1 ? word(Tr::kYes) : shortened(o.choices[o.chosen - 1], 10);
 }
 
 void GameSettings::pose() {
@@ -240,7 +243,7 @@ void GameSettings::chosen(int id) {
         else { phase_ = kGoing; t_ = 0; leaving_ = kClosed; }
     } else if (id == kLaunchButton) {
         // The launch reads the choices from the card.
-        if (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_)) { trouble_ = "The choices could not be saved to the SD card."; return; }
+        if (!s_.card_store || !riiv::save(*s_.card_store, disc_, mods_)) { trouble_ = word(Tr::kChoicesNotSaved); return; }
         phase_ = kGoing;
         t_ = 0;
         leaving_ = kLaunch;
@@ -321,8 +324,17 @@ void GameSettings::write(const std::string& text, float x, float y, float size, 
     q.fh = words_[1] * size;
     q.align = (u8)(3 + column);
     q.srt[Pane::X] = q.srt[Pane::Y] = 0;
+    fit_text("T_Dialog", kWords);
     const float from_edge = (column - 1) * q.srt[Pane::W] / 2;
     lyt_.draw_only("T_Dialog", s_.proj, Mtx::translate((x - from_edge) * s_.proj.adjust(), y + rise_), ink_);
+}
+
+std::string GameSettings::word(Tr what) const { return tr(what, s_.set.language); }
+
+void GameSettings::fit_text(const std::string& pane, float room) {
+    Pane& q = lyt_.at(pane);
+    const float wide = lyt_.text_width(pane);
+    if (wide > room) { q.fw *= room / wide; q.fh *= room / wide; }
 }
 
 void GameSettings::rule(float y) const {
@@ -335,16 +347,16 @@ void GameSettings::draw() {
     if (phase_ == kAway) return;
     pose();
     lyt_.draw_only("N_Base", s_.proj, Mtx::translate(0, kMiddle + rise_), ink_ * kOpacity);
-    write(page_ == kList ? "Settings" : "Launch with patches", kLeft, kTitleY, 1, 0);
+    write(word(page_ == kList ? Tr::kPanelTitle : Tr::kLaunchPatches), kLeft, kTitleY, 1, 0);
     rule(kTopLine);
     rule(kBottomLine);
     if (page_ == kPatches) {
         if (pages_.empty())
-            write(mods_.unread ? "The mods' XML files could not be read." : "There are no patches for this game\non the SD card.", 0, 46, 0.8f, 1);
+            write(word(mods_.unread ? Tr::kModsUnreadable : Tr::kNoPatches), 0, 46, 0.8f, 1);
         else {
             if (trouble_.empty()) {
                 write(shortened(pages_[at_].name, 40), kLeft, 122, 0.66f, 0);
-                write(fmt("Page %d/%d", at_ + 1, (int)pages_.size()), 218, 122, 0.66f, 2);
+                write(tr(Tr::kPage, s_.set.language, at_ + 1, (int)pages_.size()), 218, 122, 0.66f, 2);
             } else write(trouble_, 0, 122, 0.5f, 1);
             // Each name from its column's edge to its toggle, cut short where it does not fit.
             const float size = 0.78f * std::max(small_, columns_ == 1 ? 0.75f : 0.66f);
@@ -363,6 +375,7 @@ void GameSettings::draw() {
         label.fw = label_[0] * b.lettering;
         label.fh = label_[1] * b.lettering;
         label.line_space = 2;                         // a label of two lines keeps them apart
+        fit_text("T_BtnB", b.width - 20);             // smaller where a language needs more letters
         lyt_.draw_only("N_BtnB0", s_.proj, at, ink_);
     }
     for (int side = 0; paged() && side < 2 && phase_ != kComing && phase_ != kGoing; side++) {

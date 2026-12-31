@@ -629,22 +629,22 @@ Chosen run() {
     sh.component_cable = VIDEO_HaveComponentCable();
     if (VIDEO_GetCurrentTvMode() == VI_PAL) sh.frame_ms = 20;
     read_clock(sh.clock, 0);
-    Menu menu(sh);
+    CardSlot card;
+    WiiCard sd;                                       // after the slot: let go of before the slot is shut
+    card.poll(sh.card, sd);                           // known before anything else runs, so that it is not taken for new
+    sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
+    sh.card_store = &sd;
+    Menu menu(sh);                                    // it reads its settings from the card
     // As whatever started MeNeWii left the audio hardware, for reports of bad sound.
     report("audio: interface %08x, sound setting %d", (unsigned)*(volatile u32*)0xCD006C00, (int)Sysconf(nand).number("IPL.SND", 1));
     SoundOut out;
     DiscDrive drive(set.region);
     UsbKeyboard keyboard;
-    CardSlot card;
-    WiiCard sd;                                       // after the slot: let go of before the slot is shut
-    card.poll(sh.card, sd);                           // known before anything else runs, so that it is not taken for new
-    sh.open_card = [&sd]() -> Nand* { return sd.mount() ? &sd : nullptr; };
     sh.card_decrypt = wii_card_decrypt;
     sh.card_encrypt = wii_card_encrypt;
     sh.sign = wii_sign;
     sh.device_cert = wii_device_cert;
     sh.device_id = wii_device_id;
-    sh.card_store = &sd;
     static WiiUsb usb;
     sh.open_volume = [&sd](int which) -> Volume* {
         if (which == 0) return sd.ready() ? &sd : nullptr;

@@ -10,11 +10,14 @@
 #include "cios.h"
 #include "compress.h"
 #include "settings_pages.h"
+#include "tr.h"
 #include "titles.h"
 
 namespace mnw {
 
 namespace {
+// What a row of MeNeWii's pages does, where it is not a file's number.
+constexpr int kHelpChoice = -1, kHealthChoice = -2, kReturnChoice = -3;
 // Measured on the console. After the press a new page either slides in (the old one going the same
 // way, 502 pixels of a 4:3 screen ahead) or fades over it where it is; a fade starts sooner.
 constexpr int kBeforeSlide = 8, kBeforeCross = 4, kSlide = 24, kCross = 20;
@@ -180,7 +183,7 @@ bool SettingsScreen::open_browser(const char* own) {
         };
         browser_.reset(new web::Browser(
             [this, file](const std::string& path, Bytes& out) {
-                return settings_page(path, out, file, [this](const std::string& name, ListPage& p) { return list_page(name, p); });
+                return settings_page(path, out, file, tr(Tr::kSettingsTitle, s_.set.language), [this](const std::string& name, ListPage& p) { return list_page(name, p); });
             },
             {gothic_.get(), pgothic_.get()}, *this));
         browser_->open(own ? page.substr(0, page.rfind('/') + 1) + own : page);
@@ -909,12 +912,26 @@ void SettingsScreen::sound(int n) {
     if (n == 2 && s_.ptr[pointer_].on) s_.shake(pointer_);
 }
 
-// MeNeWii's own pages: what is on the card and on a drive, and what of it is on the menu.
+// MeNeWii's own pages: its settings, what is on the card and on a drive, and what of it is on the menu.
 bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
+    const int language = s_.set.language;
     if (name == "mnw.html") {
         scanned_ = false;                             // looked for afresh each time from here
-        page.title = "MeNeWii Settings";
-        page.rows = {{"Game Backups", "mnw_games0.html", ""}, {"WAD Channels", "mnw_wads0.html", ""}};
+        page.title = tr(Tr::kSettingsTitle, language);
+        page.rows = {{tr(Tr::kGameBackups, language), "mnw_games0.html", ""}, {tr(Tr::kWadChannels, language), "mnw_wads0.html", ""}};
+        page.right = "mnwopt.html";
+        page.back = "index01.html";
+        return true;
+    }
+    if (name == "mnwopt.html") {
+        s_.library.load(s_);
+        auto row = [&](Tr what, bool skipped, int choice) {
+            page.rows.push_back({std::string(tr(what, language)) + ": " + tr(skipped ? Tr::kSkip : Tr::kShow, language), "", fmt("wii.menewii = %d", choice)});
+        };
+        page.title = tr(Tr::kSettingsTitle, language);
+        row(Tr::kHealthScreen, s_.library.skip_health, kHealthChoice);
+        row(Tr::kReturnAnimation, s_.library.skip_return, kReturnChoice);
+        page.left = "mnw.html";
         page.back = "index01.html";
         return true;
     }
@@ -928,7 +945,7 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
     const int pages = std::max(1, ((int)of.size() + kRows - 1) / kRows);
     const int n = std::max(0, std::min(pages - 1, std::atoi(name.c_str() + (games ? 9 : 8))));
     const std::string stem = games ? "mnw_games" : "mnw_wads";
-    page.title = games ? "Game Backups" : "WAD Channels";
+    page.title = tr(games ? Tr::kGameBackups : Tr::kWadChannels, language);
     if (pages > 1) page.title += fmt("  %d/%d", n + 1, pages);
     for (int i = n * kRows; i < (int)of.size() && i < (n + 1) * kRows; i++) {
         const Backup& b = backups_[of[i]];
@@ -939,12 +956,12 @@ bool SettingsScreen::list_page(const std::string& name, ListPage& page) {
             for (int k = 0; k < 28; k++) put_utf8(label, letters[k]);
             label += "...";
         }
-        if (b.path.empty()) label = "(missing) " + label;
-        else if (b.damaged) label = "(damaged) " + label;
+        if (b.path.empty()) label = tr(Tr::kMissing, language) + label;
+        else if (b.damaged) label = tr(Tr::kDamaged, language) + label;
         else if (s_.library.is_added(b.key)) label = "\xe2\x97\x8f " + label;  // a dot: on the menu
         page.rows.push_back({label, "", fmt("wii.menewii = %d", of[i])});
     }
-    if (of.empty()) page.rows.push_back({games ? "No games found" : "No WAD files found", "", "wii.menewii = -1"});
+    if (of.empty()) page.rows.push_back({tr(games ? Tr::kNoGames : Tr::kNoWads, language), "", fmt("wii.menewii = %d", kHelpChoice)});
     if (n > 0) page.left = stem + std::to_string(n - 1) + ".html";
     if (n + 1 < pages) page.right = stem + std::to_string(n + 1) + ".html";
     page.back = "mnw.html";
@@ -1004,12 +1021,22 @@ void SettingsScreen::tell(const std::string& message) {
 
 void SettingsScreen::backup_pressed(int i) {
     s_.play("WIPL_SE_BT_PUSH");
-    if (i < 0) { tell("Put .wbfs or .iso files in /wbfs or\n/games, and .wad files in /wad, on an\nSD card or a USB drive."); return; }
+    const int language = s_.set.language;
+    if (i == kHealthChoice || i == kReturnChoice) {
+        s_.library.load(s_);
+        bool& skip = i == kHealthChoice ? s_.library.skip_health : s_.library.skip_return;
+        skip = !skip;
+        if (!s_.library.save(s_)) tell(tr(Tr::kNotKept, language));
+        const std::string at = browser_->path();      // a copy: the page that holds it goes
+        browser_->open(at);
+        return;
+    }
+    if (i < 0) { tell(tr(Tr::kHelpGames, language)); return; }
     if (i >= (int)backups_.size()) return;
     const bool there = s_.library.is_added(backups_[i].key);
-    if (backups_[i].damaged && !there) { tell("That file is damaged or incomplete."); return; }
-    dialog_.open(backups_[i].damaged ? "The file is damaged or incomplete.\nTake it off the Wii Menu?" : backups_[i].path.empty() ? "The file is not there. Take it off\nthe Wii Menu?" : there ? "Take this off the Wii Menu?\n(The file is not deleted.)" : "Put this on the Wii Menu?",
-                 std::string("Yes"), std::string("No"));
+    if (backups_[i].damaged && !there) { tell(tr(Tr::kFileDamaged, language)); return; }
+    const Tr ask = backups_[i].damaged ? Tr::kTakeOffDamaged : backups_[i].path.empty() ? Tr::kTakeOffMissing : there ? Tr::kTakeOff : Tr::kPutOn;
+    dialog_.open(tr(ask, language), std::string(tr(Tr::kYes, language)), std::string(tr(Tr::kNo, language)));
     if (dialog_.active()) backup_asked_ = i;
 }
 
@@ -1020,6 +1047,7 @@ void SettingsScreen::backup_toggle(int i) {
     source.common_key = s_.common_key;
     source.store = s_.card_store;
     source.can_play = find_cios(s_.nand) != 0;
+    const int language = s_.set.language;
     const char* told = nullptr;
     if (s_.library.is_added(b.key)) {
         s_.library.remove(b.key);
@@ -1028,15 +1056,15 @@ void SettingsScreen::backup_toggle(int i) {
     } else {
         // Only what can be shown is added.
         u8 key[16];
-        if (!s_.common_key || !s_.common_key(key)) { tell("This console's key could not be\nread, so the file cannot be opened."); return; }
+        if (!s_.common_key || !s_.common_key(key)) { tell(tr(Tr::kNoKey, language)); return; }
         Volume* v = s_.open_volume ? s_.open_volume(b.volume) : nullptr;
         Channel c;
-        if (!v || !source.load(b, s_.set.language, c)) { tell("This file could not be read. It\nmay be damaged or incomplete."); return; }
+        if (!v || !source.load(b, language, c)) { tell(tr(Tr::kUnreadable, language)); return; }
         s_.library.add(b.key, b.volume, b.path);
-        if (!b.disc && !c.startable) told = wad_channel(*v, b.path) ? "Added. Starting it needs the d2x\ncIOS, which MeNeWii does not\ninstall." : "Added. It is not a kind of WAD\nthat can be started.";
+        if (!b.disc && !c.startable) told = tr(wad_channel(*v, b.path) ? Tr::kNeedsD2x : Tr::kNotStartable, language);
     }
     s_.channels_changed = true;
-    if (!s_.library.save(s_)) tell("The change could not be kept:\nthere is no SD card to write to.");
+    if (!s_.library.save(s_)) tell(tr(Tr::kNotKept, language));
     const std::string at = browser_->path();          // a copy: the page that holds it goes
     browser_->open(at);                               // the list as it is now
     if (told) tell(told);

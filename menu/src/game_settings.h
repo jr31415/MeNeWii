@@ -5,6 +5,7 @@
 #pragma once
 #include "riivolution.h"
 #include "screen.h"
+#include "tr.h"
 
 namespace mnw {
 
@@ -49,6 +50,8 @@ private:
     void pose();                                      // the window as the file has it this frame, coming or going
     void write(const std::string& text, float x, float y, float size, int column);    // size: of the file's; column: 0 left, 1 middle, 2 right
     void rule(float y) const;                         // a line across the window
+    std::string word(Tr what) const;                  // in the console's language
+    void fit_text(const std::string& pane, float room);    // makes its letters smaller if a line is wider
 
     Shared& s_;
     Layout lyt_, arrows_;

@@ -18,8 +18,9 @@ struct ListPage {
 };
 
 // The page of this name: the console's, changed, or one of MeNeWii's, which `ours` describes.
-// `file` reads one of the console's. False: there is no such page.
-bool settings_page(const std::string& path, Bytes& out, const std::function<bool(const std::string&, Bytes&)>& file,
+// `file` reads one of the console's; `own_title` is what MeNeWii's entry in the list says. False: there is
+// no such page.
+bool settings_page(const std::string& path, Bytes& out, const std::function<bool(const std::string&, Bytes&)>& file, const std::string& own_title,
                    const std::function<bool(const std::string& name, ListPage& page)>& ours);
 
 }  // namespace mnw
