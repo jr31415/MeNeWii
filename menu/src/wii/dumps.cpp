@@ -31,52 +31,104 @@ struct Buffer {                                       // as the drive and the ca
 
 // The disc drive's own registers, which full hardware access lets be used. IOS's unencrypted read
 // gives only a few stretches of a disc; the drive's read command gives all of it as it is kept. The
-// sequence is the one CleanRip (emu_kidid, GPL) uses.
+// sequence is the one CleanRip (emu_kidid, GPL) uses: the drive reset by its pins, the disc's ID
+// read, then reads. Its interrupts are left off meanwhile, so that IOS's driver takes no notice.
 class Sectors : public DiscReader {
 public:
-    explicit Sectors(DiscDrive& drive) : drive_(drive) {}
     bool read(std::uint64_t off, u32 len, u8* to) override {
-        if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF || !buffer_.p) return false;
+        if (*(volatile u32*)0xCD800064 != 0xFFFFFFFF) return failed("A", off);
+        if (!buffer_.p) return failed("M", off);
         for (u32 done = 0; done < len;) {
             const u32 n = std::min(len - done, kChunk);
             bool got = false;
             for (int tries = 0; tries < 5 && !got; tries++) {
-                if (tries == 2 || tries == 4) drive_.restart();       // as if put in anew
-                got = raw(off + done, n);
+                if (tries == 2 || tries == 4) ready_ = false;         // as if put in anew
+                if (!ready_) ready_ = prepare();
+                got = ready_ && raw(0xA8000000u, (u32)((off + done) >> 2), n);
                 if (!got) usleep(100000);
             }
-            if (!got) {
-                report("copy: the disc would not read at %u KB", (unsigned)((off + done) >> 10));
-                return false;
-            }
+            if (!got) return failed(last_, off + done);
             std::memcpy(to + done, buffer_.p, n);
             done += n;
         }
         return true;
     }
+    std::string trouble() const override { return trouble_; }
+    bool used() const { return used_; }               // the drive is no longer as IOS left it
 
 private:
-    bool raw(std::uint64_t off, u32 len) {
-        volatile u32* const reg = (volatile u32*)0xCD806000;
-        DCInvalidateRange(buffer_.p, len);
-        reg[0] = 0x2E;                                // what it last reported is cleared
-        reg[1] = 0;
-        reg[2] = 0xA8000000u;                         // read: from a place in words, so many bytes
-        reg[3] = (u32)(off >> 2);
-        reg[4] = len;
-        reg[5] = (u32)buffer_.p & 0x1FFFFFFF;
-        reg[6] = len;
-        reg[7] = 3;                                   // into memory, and go
+    static volatile u32* reg() { return (volatile u32*)0xCD806000; }
+
+    bool failed(const std::string& how, std::uint64_t at) {
+        trouble_ = how;
+        report("copy: the disc would not read at %u KB (%s; access %08X, status %08X, control %08X, left %08X)", (unsigned)(at >> 10), how.c_str(),
+               (unsigned)*(volatile u32*)0xCD800064, (unsigned)reg()[0], (unsigned)reg()[7], (unsigned)reg()[6]);
+        return false;
+    }
+
+    static bool finished(int seconds) {
         const u64 from = gettime();
-        while (reg[7] & 1) {
-            if (diff_sec(from, gettime()) > 30) return false;
+        while (reg()[7] & 1) {
+            if (diff_sec(from, gettime()) > (u32)seconds) return false;
             usleep(200);
         }
-        DCInvalidateRange(buffer_.p, len);
-        return !(reg[0] & 0x4);
+        return true;
     }
-    DiscDrive& drive_;
+
+    // What the drive says went wrong with its last command.
+    static u32 drive_error() {
+        reg()[0] = 0x54;
+        reg()[2] = 0xE0000000u;
+        reg()[8] = 0;
+        reg()[7] = 1;                                 // an answer in the register, not in memory
+        return finished(5) ? reg()[8] : 0xFFFFFFFFu;
+    }
+
+    bool prepare() {
+        volatile u32* const spin = (volatile u32*)0xCD8000E0;
+        volatile u32* const resets = (volatile u32*)0xCD800194;
+        used_ = true;
+        *spin &= ~0x10u;                              // spinning up (the pin is active low)
+        *resets &= ~0x400u;                           // the drive held in reset
+        usleep(1000);
+        *resets |= 0x400u;
+        usleep(1000);
+        if (!raw(0xA8000040u, 0, 32)) {               // the disc's ID, before anything else of it
+            last_ = "I " + last_;
+            return false;
+        }
+        return true;
+    }
+
+    // One command that reads into the buffer. False: last_ says how it went wrong.
+    bool raw(u32 command, u32 at, u32 len) {
+        std::memset(buffer_.p, 0xA5, 32);             // to tell whether anything arrived
+        DCFlushRange(buffer_.p, 32);
+        DCInvalidateRange(buffer_.p, len);
+        reg()[0] = 0x54;                              // what it last reported is cleared
+        reg()[2] = command;                           // read: from a place in words, so many bytes
+        reg()[3] = at;
+        reg()[4] = len;
+        reg()[5] = (u32)buffer_.p & 0x1FFFFFFF;
+        reg()[6] = len;
+        reg()[7] = 3;                                 // into memory, and go
+        if (!finished(30)) { last_ = "T"; return false; }
+        DCInvalidateRange(buffer_.p, len);
+        if (reg()[0] & 0x4) {
+            char what[16];
+            std::snprintf(what, sizeof what, "E %06X", (unsigned)drive_error());
+            last_ = what;
+            return false;
+        }
+        for (int i = 0; i < 32; i++)
+            if (buffer_.p[i] != 0xA5) return true;
+        last_ = "N";                                  // no complaint, and nothing written
+        return false;
+    }
+
     Buffer buffer_;
+    std::string last_, trouble_;
+    bool ready_ = false, used_ = false;
 };
 
 // A card or drive that libfat has taken up.
@@ -143,7 +195,7 @@ std::shared_ptr<DiscCopy> WiiDumps::start(int volume) {
             target_.reset(new FatTarget(kUsbName));
         }
         drive_.hold(true);
-        reader_.reset(new Sectors(drive_));
+        reader_.reset(new Sectors);
         ends.disc = reader_.get();
         ends.to = target_.get();
         return ends;
@@ -169,7 +221,10 @@ void WiiDumps::run() {
         fatUnmount(kUsbName);
         usb_.forget();                                // what it had read of the drive is out of date
     }
-    if (reader_) drive_.hold(false);
+    if (reader_) {
+        if (static_cast<Sectors*>(reader_.get())->used()) drive_.restart();   // IOS takes it up again
+        drive_.hold(false);
+    }
     reader_.reset();
 }
 

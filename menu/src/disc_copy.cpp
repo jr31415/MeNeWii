@@ -1,6 +1,7 @@
 #include "disc_copy.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
@@ -48,9 +49,15 @@ bool DiscCopy::plan() {
     Bytes head;
     if (!bytes(0, 0x440, head)) return fail(Tr::kDiscUnreadable);
     wii_ = be32(&head[0x18]) == 0x5D1C9EA3;
-    if (!wii_ && be32(&head[0x1C]) != 0xC2339F3D) return fail(Tr::kDiscUnreadable);
     const std::string id((const char*)head.data(), 6);
-    for (const char c : id) if (c <= ' ' || c > '~') return fail(Tr::kDiscUnreadable);
+    bool named = wii_ || be32(&head[0x1C]) == 0xC2339F3D;
+    for (const char c : id) named = named && c > ' ' && c <= '~';
+    if (!named) {                                     // read, and not the start of a disc
+        char what[16];
+        std::snprintf(what, sizeof what, "H %08X", (unsigned)be32(head.data()));
+        trouble_ = what;
+        return fail(Tr::kDiscUnreadable);
+    }
     const std::string folder = folder_name(&head[0x20], id);
     paths_.clear();
     if (!wii_) {
@@ -113,6 +120,7 @@ bool DiscCopy::plan() {
 }
 
 bool DiscCopy::fail(Tr why) {
+    if (why == Tr::kDiscUnreadable && trouble_.empty() && ends_.disc) trouble_ = ends_.disc->trouble();
     abandon();
     why_ = why;
     phase_ = kFailed;

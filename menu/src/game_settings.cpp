@@ -266,7 +266,7 @@ void GameSettings::follow() {
     if (p == DiscCopy::kAskReplace && job_->waiting()) { if (copy_ != kAskReplace) view(kAskReplace); }
     else if (p == DiscCopy::kDone) { if (copy_ == kBusy) view(kAskAdd), s_.play("WIPL_SE_INFO_WINDOW"); }
     else if (p == DiscCopy::kFailed) {
-        if (copy_ == kBusy) { told_ = job_->why(); view(kTold); s_.play("WIPL_SE_INFO_WINDOW"); }
+        if (copy_ == kBusy) { told_ = job_->why(); told_code_ = job_->trouble(); view(kTold); s_.play("WIPL_SE_INFO_WINDOW"); }
     } else if (p == DiscCopy::kCancelled) show(kList);
 }
 
@@ -412,7 +412,11 @@ void GameSettings::rule(float y) const {
 void GameSettings::draw_copy() {
     if (copy_ == kAskReplace) { write(word(Tr::kReplaceCopy), 0, 46, 0.8f, 1); return; }
     if (copy_ == kAskAdd) { write(word(Tr::kCopied), 0, 46, 0.8f, 1); return; }
-    if (copy_ == kTold) { write(word(told_), 0, 46, 0.8f, 1); return; }
+    if (copy_ == kTold) {
+        write(word(told_), 0, 46, 0.8f, 1);
+        if (told_ == Tr::kDiscUnreadable && !told_code_.empty()) write("(" + told_code_ + ")", 0, -16, 0.6f, 1);
+        return;
+    }
     const u32 total = job_->total(), done = std::min(job_->done(), total);
     const int percent = total ? (int)((std::uint64_t)done * 100 / total) : 0;
     write(tr(Tr::kCopying, s_.set.language, percent), 0, 104, 0.8f, 1);

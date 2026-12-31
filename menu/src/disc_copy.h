@@ -26,6 +26,7 @@ public:
     bool over() const { return phase_ >= kDone; }
     bool waiting() const { return phase_ == kAskReplace && !replace_; }
     Tr why() const { return why_; }                   // of kFailed
+    const std::string& trouble() const { return trouble_; }       // and, of a disc that would not read, how
     u32 done() const { return done_; }                // in KB
     u32 total() const { return total_; }
     void replace() { replace_ = true; }               // the answer to kAskReplace; "no" is cancel()
@@ -49,6 +50,7 @@ private:
     volatile bool replace_ = false, cancel_ = false;
     volatile u32 done_ = 0, total_ = 0;
     Tr why_ = Tr::kDiscUnreadable;
+    std::string trouble_;
 
     bool wii_ = false;
     std::string key_;

@@ -94,6 +94,7 @@ struct DiscReader {
     virtual ~DiscReader() {}
     // off and len are whole sectors of 2 KB. False: the disc would not give them.
     virtual bool read(std::uint64_t off, u32 len, u8* to) = 0;
+    virtual std::string trouble() const { return ""; }            // a few letters on why the last read() failed
 };
 
 // The card or drive a disc is copied to.

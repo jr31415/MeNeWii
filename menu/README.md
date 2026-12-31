@@ -79,7 +79,7 @@ The cogwheel on the Disc Channel also has **Copy disc**, to the SD card or a USB
 
 A copy is written under a `.part` name and given its own only once all of it is there, so one that is cancelled or fails (the button, a disc that will not read, no room, the console switched off) leaves no game behind. HOME does nothing while a copy runs. A USB drive must be FAT32 to be written to.
 
-The drive is read through its own registers, which needs the full hardware access MeNeWii already has (`<ahb_access/>`). **Never yet tried on a console**, where the reading and the writing speed are unknown: it was tried in Dolphin with a disc of our own.
+The drive is read through its own registers, which needs the full hardware access MeNeWii already has (`<ahb_access/>`): it is reset by its pins and the disc's ID read first, as CleanRip does. A disc that will not read is reported with a short code (`A` no access, `T` no answer, `E` and the drive's own error, `N` nothing arrived, `I` in front for the ID read, `H` not a disc's header), and more is put in `menewii/log.txt`. On a console the first build could not read a disc; **this one has not been tried there**.
 
 MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The messages of the program that starts a disc, which has only a text console to write to, are in English.
 

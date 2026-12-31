@@ -91,6 +91,7 @@ private:
     std::shared_ptr<DiscCopy> job_;
     Copy copy_ = kBusy;
     Tr told_ = Tr::kDiscUnreadable;                   // of kTold
+    std::string told_code_;                           // ... and what a disc that would not read gave as why
     int to_ = 0;                                      // the SD card or a USB drive
     u32 copied_for_ = 0;                              // frames since the copying itself began
 };
