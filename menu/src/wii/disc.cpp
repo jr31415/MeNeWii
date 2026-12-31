@@ -47,6 +47,16 @@ bool DiscDrive::poll(DiscInfo& out) {
     return changed;
 }
 
+void DiscDrive::hold(bool on) {
+    hold_ = on;
+    while (on && !held_ && !quit_ && thread_ != LWP_THREAD_NULL) usleep(10000);
+}
+
+bool DiscDrive::restart() {
+    alignas(32) static u8 id[32];
+    return drive.reset() && drive.read_id(id);
+}
+
 void DiscDrive::publish(const DiscInfo& d) {
     LWP_MutexLock(lock_);
     info_ = d;
@@ -56,8 +66,10 @@ void DiscDrive::publish(const DiscInfo& d) {
 
 void DiscDrive::watch() {
     DiscInfo d;
-    if (!drive.open()) return;                        // the Disc Channel then stays empty
+    if (!drive.open()) { held_ = true; return; }      // the Disc Channel then stays empty
     for (bool inside = false; !quit_;) {
+        held_ = hold_;
+        if (held_) { usleep(50000); continue; }
         const bool now = drive.disc_inside();
         if (now != inside) {
             inside = now;

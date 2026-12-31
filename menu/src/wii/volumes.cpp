@@ -120,6 +120,13 @@ bool WiiUsb::ready() {
     return on;
 }
 
+void WiiUsb::forget() {
+    LWP_MutexLock(lock_);
+    disk_.reset();
+    none_at_ = 0;
+    LWP_MutexUnlock(lock_);
+}
+
 std::vector<Volume::Entry> WiiUsb::entries(const std::string& dir) {
     LWP_MutexLock(lock_);
     std::vector<Entry> out;

@@ -1,5 +1,6 @@
 #include "game_settings.h"
 
+#include "backups.h"
 #include "tr.h"
 
 namespace mnw {
@@ -70,8 +71,11 @@ GameSettings::GameSettings(Shared& s)
     for (const char* p : {"N_ArwBtnL", "N_ArwBtnR"}) arrows_.at(p).show(false);
 }
 
-void GameSettings::open(const riiv::Disc& disc) {
+void GameSettings::open(const riiv::Disc& disc, bool mods, bool copy) {
     disc_ = disc;
+    mods_offered_ = mods;
+    copy_offered_ = copy && s_.dumps;
+    job_.reset();
     read_ = false;
     phase_ = kComing;
     t_ = 0;
@@ -92,8 +96,21 @@ void GameSettings::show(Page page) {
     trouble_.clear();
     for (Arrow& a : arrow_) a = Arrow();
     if (page == kList) {
-        // Two to a row. More settings take the places after this one.
-        add(kPatchesButton, -116, 85, 236, word(Tr::kLaunchPatchesButton), 0.72f);
+        // Two to a row. More settings take the places after these.
+        float x = -116;
+        if (mods_offered_) add(kPatchesButton, x, 85, 236, word(Tr::kLaunchPatchesButton), 0.72f), x = 116;
+        if (copy_offered_) add(kCopyButton, x, 85, 236, word(Tr::kCopyDiscButton), 0.72f);
+    } else if (page == kTarget) {
+        add(kSdButton, -116, 60, 236, word(Tr::kSdCard));
+        add(kUsbButton, 116, 60, 236, word(Tr::kUsbDrive));
+    } else if (page == kCopy) {
+        if (copy_ == kBusy) add(kCancelButton, kBackX, kBackY, 236, word(Tr::kCancel));
+        else if (copy_ == kTold) add(kBack, kBackX, kBackY, 236, word(Tr::kBack));
+        else {
+            add(kYesButton, -kBackX, kBackY, 236, word(Tr::kYes));
+            add(kNoButton, kBackX, kBackY, 236, word(Tr::kNo));
+        }
+        return;
     } else {
         if (!read_) {                                 // once: what is picked stays picked while the window is up
             read_ = true;
@@ -236,10 +253,53 @@ void GameSettings::turn(int by) {
     for (int side = 0; side < 2; side++) arrow_[side] = kept[side];
 }
 
+void GameSettings::view(Copy what) {
+    copy_ = what;
+    show(kCopy);
+}
+
+// Where the copy has got to may change what the page asks.
+void GameSettings::follow() {
+    if (page_ != kCopy || !job_ || phase_ != kUp) return;
+    const DiscCopy::Phase p = job_->phase();
+    if (p == DiscCopy::kCopying) copied_for_++;
+    if (p == DiscCopy::kAskReplace && job_->waiting()) { if (copy_ != kAskReplace) view(kAskReplace); }
+    else if (p == DiscCopy::kDone) { if (copy_ == kBusy) view(kAskAdd), s_.play("WIPL_SE_INFO_WINDOW"); }
+    else if (p == DiscCopy::kFailed) {
+        if (copy_ == kBusy) { told_ = job_->why(); view(kTold); s_.play("WIPL_SE_INFO_WINDOW"); }
+    } else if (p == DiscCopy::kCancelled) show(kList);
+}
+
+void GameSettings::add_copy() {
+    BackupSource source;                              // what was kept of a copy it replaces goes
+    source.volume = s_.open_volume;
+    source.store = s_.card_store;
+    source.forget(job_->key());
+    s_.library.add(job_->key(), to_, job_->path());
+    s_.library.save(s_);
+    s_.channels_changed = true;
+}
+
 void GameSettings::chosen(int id) {
     if (id == kPatchesButton) show(kPatches);
-    else if (id == kBack) {
-        if (page_ == kPatches) show(kList);
+    else if (id == kCopyButton) show(kTarget);
+    else if (id == kSdButton || id == kUsbButton) {
+        to_ = id == kUsbButton;
+        job_ = s_.dumps->start(to_);
+        copied_for_ = 0;
+        view(kBusy);
+    } else if (id == kCancelButton) job_->cancel();
+    else if (id == kYesButton) {
+        if (copy_ == kAskReplace) { job_->replace(); view(kBusy); }
+        else {
+            add_copy();
+            phase_ = kGoing; t_ = 0; leaving_ = kClosed;
+        }
+    } else if (id == kNoButton) {
+        if (copy_ == kAskReplace) { job_->cancel(); view(kBusy); }
+        else show(kList);
+    } else if (id == kBack) {
+        if (page_ != kList) show(kList);
         else { phase_ = kGoing; t_ = 0; leaving_ = kClosed; }
     } else if (id == kLaunchButton) {
         // The launch reads the choices from the card.
@@ -260,6 +320,7 @@ GameSettings::Event GameSettings::step() {
     rolling_.next();
     for (Arrow& a : arrow_) { a.focus.next(); a.press.next(); }
     for (Button& b : buttons_) { b.focus.next(); b.press.next(); }
+    if (s_.dumps) s_.dumps->tick();
     if (phase_ == kComing) { if (t_ >= in_->frames - 1) phase_ = kUp; return kNone; }
     if (phase_ == kGoing) {
         if (t_ < out_->frames - 1) return kNone;
@@ -277,7 +338,12 @@ GameSettings::Event GameSettings::step() {
             }
         return kNone;
     }
-    if (s_.down() & kB) { s_.play("WIPL_SE_CANCEL"); chosen(kBack); return kNone; }
+    follow();
+    // B does not end a copy, which takes a while to do again: its "Cancel" button does.
+    if (s_.down() & kB) {
+        if (page_ != kCopy || copy_ != kBusy) { s_.play("WIPL_SE_CANCEL"); chosen(page_ != kCopy ? kBack : copy_ == kTold ? kBack : kNoButton); }
+        return kNone;
+    }
     if (paged() && (s_.down() & (kPrev | kLeftKey))) { turn(-1); return kNone; }
     if (paged() && (s_.down() & (kNext | kRightKey))) { turn(1); return kNone; }
     for (int side = 0; paged() && side < 2; side++) {
@@ -343,13 +409,36 @@ void GameSettings::rule(float y) const {
     gfx::fill(p.cx - w / 2, p.cy - (y + rise_) * p.ky - 1, w, 2, fade(kRule, ink_));
 }
 
+void GameSettings::draw_copy() {
+    if (copy_ == kAskReplace) { write(word(Tr::kReplaceCopy), 0, 46, 0.8f, 1); return; }
+    if (copy_ == kAskAdd) { write(word(Tr::kCopied), 0, 46, 0.8f, 1); return; }
+    if (copy_ == kTold) { write(word(told_), 0, 46, 0.8f, 1); return; }
+    const u32 total = job_->total(), done = std::min(job_->done(), total);
+    const int percent = total ? (int)((std::uint64_t)done * 100 / total) : 0;
+    write(tr(Tr::kCopying, s_.set.language, percent), 0, 104, 0.8f, 1);
+    const Projection& p = s_.proj;
+    const float w = 420 * p.adjust() * p.kx, h = 14 * p.ky, left = p.cx - w / 2, top = p.cy - (72 + rise_) * p.ky - h / 2;
+    gfx::fill(left, top, w, h, fade(kRule, ink_));
+    if (total) gfx::fill(left, top, w * done / total, h, fade(rgba(52, 190, 237), ink_));
+    // How long is left, once there is something to go by.
+    if (copied_for_ > 600 && done) {
+        const int minutes = (int)((std::uint64_t)copied_for_ * (total - done) / done / (60 * 60)) + 1;
+        write(tr(Tr::kMinutesLeft, s_.set.language, minutes), 0, 44, 0.66f, 1);
+    }
+    write(word(Tr::kKeepDisc), 0, 2, 0.66f, 1);
+}
+
 void GameSettings::draw() {
     if (phase_ == kAway) return;
     pose();
     lyt_.draw_only("N_Base", s_.proj, Mtx::translate(0, kMiddle + rise_), ink_ * kOpacity);
-    write(word(page_ == kList ? Tr::kPanelTitle : Tr::kLaunchPatches), kLeft, kTitleY, 1, 0);
+    std::string title = word(page_ == kList ? Tr::kPanelTitle : page_ == kPatches ? Tr::kLaunchPatches : page_ == kTarget ? Tr::kCopyDisc : Tr::kCopyDiscButton);
+    std::replace(title.begin(), title.end(), '\n', ' ');
+    write(title, kLeft, kTitleY, 1, 0);
     rule(kTopLine);
     rule(kBottomLine);
+    if (page_ == kTarget && !trouble_.empty()) write(trouble_, 0, 0, 0.66f, 1);
+    if (page_ == kCopy && job_) draw_copy();
     if (page_ == kPatches) {
         if (pages_.empty())
             write(word(mods_.unread ? Tr::kModsUnreadable : Tr::kNoPatches), 0, 46, 0.8f, 1);

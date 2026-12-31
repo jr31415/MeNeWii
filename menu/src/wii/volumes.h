@@ -36,6 +36,7 @@ public:
     bool size(const std::string& path, std::uint64_t& bytes) override;
     bool read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) override;
     Disk* disk() { return disk_.get(); }              // once ready(): for where its files lie
+    void forget();                                    // what has been read of it: it has been written to
 
 private:
     mutex_t lock_ = LWP_MUTEX_NULL;

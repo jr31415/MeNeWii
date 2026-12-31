@@ -89,6 +89,25 @@ struct CardStore {
     virtual bool remove(const std::string& path) = 0;
 };
 
+// The disc in the drive, sector by sector: for a copy of it.
+struct DiscReader {
+    virtual ~DiscReader() {}
+    // off and len are whole sectors of 2 KB. False: the disc would not give them.
+    virtual bool read(std::uint64_t off, u32 len, u8* to) = 0;
+};
+
+// The card or drive a disc is copied to.
+struct CopyTarget {
+    virtual ~CopyTarget() {}
+    virtual std::uint64_t room() = 0;                 // bytes free
+    virtual std::uint64_t size(const std::string& path) = 0;      // 0: there is no such file
+    virtual bool create(const std::string& path) = 0; // empty, its folders made
+    virtual bool write(const u8* data, u32 len) = 0;  // at the end of the one made
+    virtual bool close() = 0;
+    virtual bool rename(const std::string& from, const std::string& to) = 0;
+    virtual void remove(const std::string& path) = 0;
+};
+
 // The Memory Cards in the GameCube slots (0 is A, 1 is B). A file is the card's 64-byte directory
 // entry for it and its blocks of 8 KB. One card is taken up at a time, from open() to close().
 struct GcCards {

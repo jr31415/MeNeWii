@@ -27,6 +27,8 @@ public:
     void disc_reading();                              // ... or it has begun to read what was put in
     bool active() const { return state_ != kOff; }
     int slot() const { return slot_; }                // of the channel on show
+    // A disc is being copied: nothing may take the menu elsewhere.
+    bool copying() const { return state_ == kSettings && settings_->copying(); }
     bool pointer_hidden() const { return state_ == kStarting && t_ >= 3; }
     u64 title() const { return title_; }
     void draw();

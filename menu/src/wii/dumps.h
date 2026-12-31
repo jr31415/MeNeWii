@@ -1,0 +1,34 @@
+// Copying the disc in the drive on the console: the drive's sectors, the SD card or a USB drive to
+// write to, and a thread for the work (disc_copy.h).
+#pragma once
+#include <gccore.h>
+
+#include <memory>
+
+#include "card.h"
+#include "disc.h"
+#include "disc_copy.h"
+#include "volumes.h"
+
+namespace mnw {
+
+class WiiDumps : public Dumps {
+public:
+    WiiDumps(DiscDrive& drive, WiiCard& card, WiiUsb& usb) : drive_(drive), card_(card), usb_(usb) {}
+    ~WiiDumps() override { stop(); }
+    std::shared_ptr<DiscCopy> start(int volume) override;
+    void stop() override;
+
+private:
+    void run();
+    DiscDrive& drive_;
+    WiiCard& card_;
+    WiiUsb& usb_;
+    std::shared_ptr<DiscCopy> job_;
+    std::unique_ptr<DiscReader> reader_;
+    std::unique_ptr<CopyTarget> target_;
+    lwp_t thread_ = LWP_THREAD_NULL;
+    int volume_ = 0;
+};
+
+}  // namespace mnw

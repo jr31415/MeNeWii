@@ -293,7 +293,7 @@ void Menu::step() {
     }
     if (!fade_.len) { fade_.in(20); return; }
     if (home_->active()) { home_step(); return; }
-    if ((s_.down() & kHome) && !switching_ && !fade_.busy() && !s_.no_home) {
+    if ((s_.down() & kHome) && !switching_ && !fade_.busy() && !s_.no_home && !(channel && channel->copying())) {
         main->put_back();                             // a channel in hand goes back to its place
         if (home_->open()) return;
         leave = Leave::kHomebrew;                     // without it there is still a way out

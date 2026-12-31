@@ -34,6 +34,8 @@ const DISC_INTERFACE* slot() {
 WiiCard::WiiCard() { LWP_MutexInit(&lock, false); }
 WiiCard::~WiiCard() { unmount(); }
 
+const char* WiiCard::name() { return kName; }
+
 void WiiCard::unmount() {
     files_.forget();
     drop_writes = taken_out_;

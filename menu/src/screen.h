@@ -25,6 +25,7 @@ struct Pointer {                                      // one Wii Remote, or the 
 };
 
 struct Shared;
+struct Dumps;
 // A channel's icon, set going as the menu's grid has it; null if it cannot be made.
 std::shared_ptr<Picture> channel_icon(Shared& s, const Channel& c);
 // What some channels' own programs, not run here, do to their icon or banner for the console's language.
@@ -95,6 +96,7 @@ struct Shared {
     std::function<bool(u8 certificate[0x180])> device_cert{};
     std::function<bool(u32& id)> device_id{};
     CardStore* card_store = nullptr;
+    Dumps* dumps = nullptr;                           // copying the disc in the drive (disc_copy.h); null: not here
     // The other way: the console's check of a signature with its certificates (the console's own,
     // then the signer's), and the writing into a title's save.
     std::function<bool(const u8 hash[20], const u8 signature[60], const Bytes& certificates)> verify{};

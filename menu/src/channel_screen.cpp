@@ -246,7 +246,8 @@ Mtx ChannelScreen::camera(float e) const {
 }
 
 bool ChannelScreen::has_settings() const {
-    return parts_ && (parts_->disc == DiscInfo::kWii || !parts_->game.empty()) && turn_ < 0 && !coming_ && !next_ && age_ >= 0;
+    // A GameCube disc's settings are its copying alone.
+    return parts_ && (parts_->disc == DiscInfo::kWii || (parts_->disc == DiscInfo::kGameCube && s_.dumps) || !parts_->game.empty()) && turn_ < 0 && !coming_ && !next_ && age_ >= 0;
 }
 
 Mtx ChannelScreen::settings_place() const {
@@ -290,7 +291,8 @@ void ChannelScreen::open_settings() {
     try {
         if (!settings_) settings_.reset(new GameSettings(s_));
     } catch (const Error&) { return; }                // the console's files lack the window
-    settings_->open(modded());
+    const bool drive = !parts_ || parts_->game.empty();
+    settings_->open(modded(), !drive || s_.disc.state == DiscInfo::kWii, drive);
     state_ = kSettings;
     s_.play("WIPL_SE_INFO_WINDOW");
     main_.show_arrows(false, false);

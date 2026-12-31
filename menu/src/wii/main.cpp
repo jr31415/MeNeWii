@@ -31,6 +31,7 @@
 #include "report.h"
 #include "card_values.h"
 #include "disc.h"
+#include "dumps.h"
 #include "gfx_gx.h"
 #include "menu.h"
 #include "net.h"
@@ -679,12 +680,14 @@ Chosen run() {
     SoundOut out;
     DiscDrive drive(set.region);
     UsbKeyboard keyboard;
+    static WiiUsb usb;
+    WiiDumps dumps(drive, sd, usb);
+    sh.dumps = &dumps;
     sh.card_decrypt = wii_card_decrypt;
     sh.card_encrypt = wii_card_encrypt;
     sh.sign = wii_sign;
     sh.device_cert = wii_device_cert;
     sh.device_id = wii_device_id;
-    static WiiUsb usb;
     sh.open_volume = [&sd](int which) -> Volume* {
         if (which == 0) return sd.ready() ? &sd : nullptr;
         return usb.ready() ? &usb : nullptr;
@@ -741,6 +744,8 @@ Chosen run() {
     VIDEO_WaitVSync();
     set_dimmed(false);                                // whatever comes next gets the full picture
     wii_remotes_quiet();
+    dumps.stop();                                     // a copy under way is given up, and what it wrote removed
+    sh.dumps = nullptr;
     LWP_JoinThread(thread, nullptr);
     finish_background();
     wii_finish_look_for_lan();

@@ -1,8 +1,9 @@
 // The settings of a disc's game, a window over its channel's blurred screen: a grid of the settings
-// there are, and behind "Launch with patches" the options of the Riivolution mods on the SD card, a
-// page to each XML file. MeNeWii's own, made of the console's parts: the window, its buttons and its way of coming and
+// there are; behind "Launch with patches" the options of the Riivolution mods on the SD card, a
+// page to each XML file; and behind "Copy disc" the copying of the disc in the drive (disc_copy.h). MeNeWii's own, made of the console's parts: the window, its buttons and its way of coming and
 // going from layout/common/dlgwdw.ash, the page arrows from cmnbtn.ash.
 #pragma once
+#include "disc_copy.h"
 #include "riivolution.h"
 #include "screen.h"
 #include "tr.h"
@@ -12,8 +13,10 @@ namespace mnw {
 class GameSettings {
 public:
     explicit GameSettings(Shared& s);                 // throws Error if the console's files lack something
-    void open(const riiv::Disc& disc);
-    void drop() { phase_ = kAway; }                   // gone at once
+    // mods: the game is a Wii one, which mods can be for. copy: it is the disc in the drive.
+    void open(const riiv::Disc& disc, bool mods, bool copy);
+    bool copying() const { return job_ && !job_->over(); }    // then nothing else should be started
+    void drop() { phase_ = kAway; if (job_) job_->cancel(); }    // gone at once
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
     enum Event { kNone, kClosed, kLaunch };
     Event step();                                     // one frame
@@ -21,9 +24,10 @@ public:
     void draw();
 
 private:
-    enum Page { kList, kPatches };
+    enum Page { kList, kPatches, kTarget, kCopy };
+    enum Copy { kBusy, kAskReplace, kAskAdd, kTold };     // what the copy's page shows
     enum Phase { kAway, kComing, kUp, kPressed, kGoing };
-    enum Id { kBack, kPatchesButton, kLaunchButton, kOption };    // kOption + its index in the section
+    enum Id { kBack, kPatchesButton, kLaunchButton, kCopyButton, kSdButton, kUsbButton, kCancelButton, kYesButton, kNoButton, kOption };    // kOption + its index in the section
     struct Button {
         int id;
         float x, y, width;                            // its middle in layout units; its width before the file's own scale
@@ -50,6 +54,10 @@ private:
     void pose();                                      // the window as the file has it this frame, coming or going
     void write(const std::string& text, float x, float y, float size, int column);    // size: of the file's; column: 0 left, 1 middle, 2 right
     void rule(float y) const;                         // a line across the window
+    void follow();                                    // the copy's page keeps up with the copy
+    void view(Copy what);
+    void add_copy();                                  // the copy goes on the menu
+    void draw_copy();
     std::string word(Tr what) const;                  // in the console's language
     void fit_text(const std::string& pane, float room);    // makes its letters smaller if a line is wider
 
@@ -79,6 +87,12 @@ private:
     float step_ = 0, small_ = 1;                      // from row to row, and how much its buttons shrink
     int at_ = 0;                                      // the page on show
     std::string trouble_;
+    bool mods_offered_ = true, copy_offered_ = false;
+    std::shared_ptr<DiscCopy> job_;
+    Copy copy_ = kBusy;
+    Tr told_ = Tr::kDiscUnreadable;                   // of kTold
+    int to_ = 0;                                      // the SD card or a USB drive
+    u32 copied_for_ = 0;                              // frames since the copying itself began
 };
 
 }  // namespace mnw

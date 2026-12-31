@@ -73,6 +73,14 @@ The save is looked for in Nintendont's virtual Memory Cards (`saves/<game code>.
 
 **GameCube games are started by [Nintendont](https://github.com/FIX94/Nintendont)**, which is not included: put it in `apps/nintendont/` on the SD card or the USB drive. MeNeWii passes it the game and the settings in `nincfg.bin`, if Nintendont has saved one. With no card in slot A, a virtual one is used. Nintendont reads FAT32 and exFAT only, so GameCube games on an NTFS or ext drive are not started. **Not yet tried with the real Nintendont**: in Dolphin a stand-in received the right path and settings.
 
+### Copying a disc
+
+The cogwheel on the Disc Channel also has **Copy disc**, to the SD card or a USB drive. A Wii disc becomes `wbfs/<title> [<id>]/<id>.wbfs`, split under 4 GB; only what lies in the disc's partitions is kept, and nothing is decrypted. A GameCube disc becomes `games/<title> [<id>]/game.iso` (`disc2.iso` for a second disc), 1.4 GB. When it is done MeNeWii offers to add it to the menu.
+
+A copy is written under a `.part` name and given its own only once all of it is there, so one that is cancelled or fails (the button, a disc that will not read, no room, the console switched off) leaves no game behind. HOME does nothing while a copy runs. A USB drive must be FAT32 to be written to.
+
+The drive is read through its own registers, which needs the full hardware access MeNeWii already has (`<ahb_access/>`). **Never yet tried on a console**, where the reading and the writing speed are unknown: it was tried in Dolphin with a disc of our own.
+
 MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The messages of the program that starts a disc, which has only a text console to write to, are in English.
 
 ## Game settings and patches

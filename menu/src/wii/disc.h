@@ -13,6 +13,10 @@ public:
     ~DiscDrive();
     bool poll(DiscInfo& out);                         // true, and out filled in, when something has changed
     void stop_when_done() { stop_ = true; }           // the console is being switched off
+    // For a copy of the disc, which drives the drive itself: the watching stops, and hold() returns
+    // once it has.
+    void hold(bool on);
+    bool restart();                                   // while held: as if the disc were put in anew
 
 private:
     void watch();
@@ -25,7 +29,7 @@ private:
     mutex_t lock_ = LWP_MUTEX_NULL;
     DiscInfo info_;
     u32 version_ = 0, seen_ = 0;
-    volatile bool quit_ = false, stop_ = false;
+    volatile bool quit_ = false, stop_ = false, hold_ = false, held_ = false;
 };
 
 }  // namespace mnw

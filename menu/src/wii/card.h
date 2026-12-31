@@ -27,6 +27,7 @@ public:
     bool size(const std::string& path, u32& bytes) override;
     // As a place to find backups.
     bool ready();                                     // taken up if it was not yet
+    static const char* name();                        // what libfat knows the card as, once it is ready
     std::vector<Entry> entries(const std::string& dir) override;
     bool size(const std::string& path, std::uint64_t& bytes) override;
     bool read(const std::string& path, std::uint64_t off, u32 len, Bytes& out) override;
