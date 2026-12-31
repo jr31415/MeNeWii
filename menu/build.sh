@@ -43,6 +43,6 @@ objs+=(build/booter_dol.o)
 powerpc-eabi-g++ "${objs[@]}" "${mach[@]}" -L"$DEVKITPRO/libogc/lib/wii" -L"$DEVKITPRO/portlibs/ppc/lib" -lwiiuse -lbte -lwiikeyboard -lfat -lz -logc -lm -o build/boot.elf
 elf2dol build/boot.elf build/boot.dol
 mkdir -p dist/apps/menewii
-cp build/boot.dol hbc/meta.xml dist/apps/menewii/
+cp build/boot.dol hbc/meta.xml ../icon.png dist/apps/menewii/       # the icon the Homebrew Channel shows
 cp ../LICENSE ../THIRD_PARTY.md ../licenses/GPL-3.0.txt dist/apps/menewii/
 echo "built menu/dist/apps/menewii"
