@@ -58,6 +58,39 @@ In Priiloader's menu:
 
 A GameCube disc in the drive starts without Nintendont.
 
+## What this is and what this isn't
+
+**It is:**
+
+- A replacement for the Wii Menu: a homebrew app that Priiloader starts in its place.
+- Written from scratch to look, move and sound like the original, using the graphics, sounds and fonts of the Wii Menu already on your console.
+
+**It is not:**
+
+- A decompilation or recompilation of the Wii Menu. None of the menu's code is in it, though studying the real one is how it learned to behave the same (see [Credits](#credits)).
+- A theme or patch for the Wii Menu. The real menu is left installed and unchanged, and is still needed.
+- A custom IOS. None is included: disc backups and Virtual Console and WiiWare `.wad` files need [d2x](https://github.com/wiidev/d2x-cios), which you install yourself.
+- Able to do everything the Wii Menu does. Use the real one (see [Getting the normal Wii Menu back](#getting-the-normal-wii-menu-back)) to copy, move or erase save data, to copy or move channels, to set up the internet, or to update or format the Wii.
+- Made or endorsed by Nintendo.
+
+## Not tested, not guaranteed to work
+
+Any of these may work, partly work or not work at all:
+
+- **vWii** (on a Wii U).
+- **Custom themes.** MeNeWii takes its look from the Wii Menu's files, so a themed menu may look wrong or stop it starting.
+- **Wii Menu versions other than 4.3.**
+- **PAL, Japanese and Korean consoles**, including 50 Hz. These have had at most emulator testing.
+- **16:9 on a real console.**
+- **Wii Mini**, which has no SD card slot.
+- **Classic Controllers and USB keyboards.**
+- **Friends and mail.** Adding friends and sending and receiving messages have only been checked in an emulator, never over a network.
+- **Parental Controls.**
+- **Game backups that need a USB loader's game-specific patches.** MeNeWii has none.
+- **Mods other than Newer Super Mario Bros. Wii.** Ocarina codes are not supported, and a mod's own save file is ignored, so **a mod saves over the game's normal save**. Back it up first.
+
+[The menu's README](menu/README.md#state) says in detail what has been checked, and how. If you try one of these, please open an issue and say how it went.
+
 ## What is in this repository
 
 - [`menu/`](menu/README.md): the menu itself, a homebrew app for Priiloader to start in place of the Wii Menu. In progress.
