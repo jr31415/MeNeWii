@@ -81,13 +81,12 @@ Any of these may work, partly work or not work at all:
 - **Custom themes.** MeNeWii takes its look from the Wii Menu's files, so a themed menu may look wrong or stop it starting.
 - **Wii Menu versions other than 4.3.**
 - **PAL, Japanese and Korean consoles**, including 50 Hz. These have had at most emulator testing.
-- **16:9 on a real console.**
 - **Wii Mini**, which has no SD card slot.
 - **Classic Controllers and USB keyboards.**
 - **Friends and mail.** Adding friends and sending and receiving messages have only been checked in an emulator, never over a network.
 - **Parental Controls.**
 - **Game backups that need a USB loader's game-specific patches.** MeNeWii has none.
-- **Mods other than Newer Super Mario Bros. Wii.** Ocarina codes are not supported, and a mod's own save file is ignored, so **a mod saves over the game's normal save**. Back it up first.
+- **Mods other than Newer Super Mario Bros. Wii.** Ocarina codes are not supported. Nor is Riivolution's separate save (`<savegame>`): a mod that relies on it uses the game's normal save instead, so back that up first. Newer is not affected, as it gives its save a name of its own.
 
 [The menu's README](menu/README.md#state) says in detail what has been checked, and how. If you try one of these, please open an issue and say how it went.
 
