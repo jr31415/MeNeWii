@@ -4,6 +4,56 @@ A Wii Menu replacement that looks and behaves like the original, with extra feat
 
 > **Warning.** MeNeWii writes to the Wii's internal memory, as the Wii Menu does (settings, the Message Board, friends and mail). A fault could damage that data, or stop the console starting properly. Make a NAND backup with BootMii first, and keep Priiloader installed: holding Reset while switching on opens it. There is no warranty; you use it at your own risk.
 
+## Install
+
+You need:
+
+- **A Wii with the [Homebrew Channel](https://wii.hacks.guide/)** (1.1.0 or newer), made against Wii Menu 4.3; older versions are untried.
+- **A NAND backup**, made with BootMii. Do this first.
+- **An SD card** (FAT32). It stays in the console: MeNeWii keeps its own settings on it.
+- **[Priiloader](https://github.com/DacoTaco/priiloader/releases)**, if the Wii is to start into MeNeWii.
+
+Nothing has to be dumped from your Wii: MeNeWii reads the Wii Menu already on it, so leave that installed.
+
+### 1. Try it from the Homebrew Channel
+
+1. Download the MeNeWii zip from [Releases](https://github.com/jr31415/MeNeWii/releases) (or [build it](menu/README.md#build)).
+2. Unzip it to the root of the SD card. You should have `apps/menewii/boot.dol`, with `meta.xml` and `icon.png` beside it.
+3. Put the card in the Wii, open the Homebrew Channel and start **MeNeWii**.
+
+Use it this way first. Nothing is installed, and restarting the console brings back the normal Wii Menu.
+
+### 2. Install Priiloader
+
+If you do not have it yet:
+
+1. Download Priiloader and copy its installer's folder into `apps/` on the SD card.
+2. Start the installer from the Homebrew Channel and press **+** (or **A**) to install.
+3. Turn the Wii off. **Hold RESET while turning it on**: Priiloader's menu should appear. This is also how you get back if anything goes wrong, so make sure it works before going on.
+
+### 3. Start the Wii into MeNeWii
+
+In Priiloader's menu:
+
+1. Choose **Load/Install File**, pick **MeNeWii** in the list and press **A** to install it. (Pressing **1** only runs it once.)
+2. Choose **Settings** and set, with left and right:
+   - **Autoboot:** `Installed File`
+   - **Return to:** `Installed File`, so that leaving a game comes back to MeNeWii
+3. Choose **save settings**, then **Exit Menu**.
+4. Turn the Wii off and on. It should start into MeNeWii.
+
+**After updating MeNeWii**, copy the new files to the card and do **Load/Install File** again: Priiloader runs its own copy, kept in the console.
+
+### Getting the normal Wii Menu back
+
+- **Once:** Wii Settings > MeNeWii Settings > second page > **Return to stock menu**.
+- **Once, if MeNeWii will not start:** hold RESET while turning the Wii on, and choose **System Menu**.
+- **For good:** in Priiloader's Settings set **Autoboot** and **Return to** to `System Menu`, and save.
+
+On a **Wii U**, MeNeWii Settings cannot be reached (the Wii button goes to Data Management), so use Priiloader to get back. Backups and GameCube games need extra programs: see [the menu's notes](menu/README.md#backups).
+
+## What is in this repository
+
 - [`menu/`](menu/README.md): the menu itself, a homebrew app for Priiloader to start in place of the Wii Menu. In progress.
 - [`extractor/`](extractor/README.md): Wii homebrew app that pulls every asset out of the console's own Wii Menu. A development tool: **you do not need it, or any dumped files, to build or use MeNeWii** (the menu shares some of its source, in `extractor/src/core`). **No Nintendo files are, or may be, committed to this repository.**
 
