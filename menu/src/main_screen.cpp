@@ -216,9 +216,9 @@ void MainScreen::focus(int t, bool on) {
 
 void MainScreen::turn(int dir) {
     if (turning_ || page + dir < 0 || page + dir >= pages_) return;
-    turning_ = dir;
     s_.play("WSD_SELECT");                           // the click, and three fainter ticks after it
     if (folder_) { page += dir; arrows(); return; }   // a window's pages change where they are
+    turning_ = dir;
     if (dir > 0) scroll_.start(scroll_a_, 40, 60); else scroll_.start(scroll_a_, 0, 20);
 }
 

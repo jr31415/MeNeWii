@@ -1,6 +1,7 @@
 #include "game_settings.h"
 
 #include "backups.h"
+#include "channel_art.h"
 #include "tr.h"
 
 namespace mnw {
@@ -71,9 +72,40 @@ GameSettings::GameSettings(Shared& s)
     for (const char* p : {"N_ArwBtnL", "N_ArwBtnR"}) arrows_.at(p).show(false);
 }
 
-void GameSettings::open_folder(const std::string& name) {
+namespace {
+// A plain round disc, flat-tinted, for a colour's button: the console has no such picture.
+Tex swatch_picture(const FolderColor& c) {
+    constexpr int kSide = 40;
+    Bytes texels((size_t)kSide * kSide * 4);
+    for (int y = 0; y < kSide; y++)
+        for (int x = 0; x < kSide; x++) {
+            float sum[4] = {};
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++) {
+                    const float dx = x + (sx + 0.5f) / 4 - kSide / 2.0f, dy = y + (sy + 0.5f) / 4 - kSide / 2.0f, r = std::sqrt(dx * dx + dy * dy);
+                    if (r > kSide / 2.0f) continue;
+                    const u32 edge = c.edge, body = c.edge_low;
+                    const bool rim = r > kSide / 2.0f - 3;
+                    for (int k = 0; k < 3; k++) sum[k] += (float)((rim ? edge : body) >> (24 - k * 8) & 255);
+                    sum[3] += 1;
+                }
+            const size_t at = (size_t)((y / 4) * (kSide / 4) + x / 4) * 64 + (size_t)((y % 4) * 4 + x % 4) * 2;
+            const float n = std::max(sum[3], 1.0f);
+            texels[at] = (u8)(sum[3] * 255 / 16 + 0.5f);
+            texels[at + 1] = (u8)(sum[0] / n);
+            texels[at + 32] = (u8)(sum[1] / n);
+            texels[at + 33] = (u8)(sum[2] / n);
+        }
+    return gfx::tex_native(6, kSide, kSide, View(texels));
+}
+}  // namespace
+
+void GameSettings::open_folder(const std::string& name, int color) {
     open({}, false, false);
     folder_ = name;
+    color_ = color;
+    if (!swatch_[0]) for (size_t i = 0; i < kFolderColors.size() && i < 16; i++) swatch_[i] = swatch_picture(kFolderColors[i]);
+    if (!ring_) ring_ = swatch_picture({0, 0, 0xFFFFFFFF, 0xFFFFFFFF});    // plain white, for the tint to colour
     show(kList);
 }
 
@@ -108,6 +140,17 @@ void GameSettings::show(Page page) {
         if (!folder_.empty()) {
             add(kRenameButton, -116, 85, 236, word(Tr::kRename), 0.72f);
             add(kDeleteButton, 116, 85, 236, word(Tr::kDeleteFolder), 0.72f);
+        }
+        if (!folder_.empty()) {             // the colours, as round swatches in two lines over the lower rule
+            constexpr int kAcross = 8;
+            for (int i = 0; i < (int)std::min<size_t>(16, kFolderColors.size()); i++) {
+                Button b;
+                b.id = kSwatch + i;
+                b.x = (i % kAcross - (kAcross - 1) / 2.0f) * 56;
+                b.y = 27.0f - 50 * (i / kAcross);
+                b.width = 0;
+                buttons_.push_back(b);
+            }
         }
         if (mods_offered_) add(kPatchesButton, x, 85, 236, word(Tr::kLaunchPatchesButton), 0.72f), x = 116;
         if (copy_offered_) add(kCopyButton, x, 85, 236, word(Tr::kCopyDiscButton), 0.72f);
@@ -300,6 +343,7 @@ void GameSettings::chosen(int id) {
     else if (id == kCopyButton) show(kTarget);
     else if (id == kDeleteButton) show(kDeleting);
     else if (id == kRenameButton) { phase_ = kGoing; t_ = 0; leaving_ = kRename; }
+    else if (id >= kSwatch && id < kSwatch + 16) color_ = id - kSwatch;
     else if (id == kYesButton && page_ == kDeleting) { phase_ = kGoing; t_ = 0; leaving_ = kDelete; }
     else if (id == kNoButton && page_ == kDeleting) show(kList);
     else if (id == kSdButton || id == kUsbButton) {
@@ -340,6 +384,7 @@ GameSettings::Event GameSettings::step() {
     for (Arrow& a : arrow_) { a.focus.next(); a.press.next(); }
     for (Button& b : buttons_) { b.focus.next(); b.press.next(); }
     if (s_.dumps) s_.dumps->tick();
+    if (color_picked_) { color_picked_ = false; return kColor; }
     if (phase_ == kComing) { if (t_ >= in_->frames - 1) phase_ = kUp; return kNone; }
     if (phase_ == kGoing) {
         if (t_ < out_->frames - 1) return kNone;
@@ -382,15 +427,21 @@ GameSettings::Event GameSettings::step() {
         }
     }
     for (Button& b : buttons_) {
-        const Mtx at = place(b);
-        auto on = [&](const Pointer& p) { return lyt_.hit("B_BtnB", p.x, p.y, s_.proj, at); };
+        const bool swatch = b.id >= kSwatch && b.id < kSwatch + 16;
+        auto on = [&](const Pointer& p) {
+            if (!swatch) return lyt_.hit("B_BtnB", p.x, p.y, s_.proj, place(b));
+            const float x = (p.x - s_.proj.cx) / s_.proj.kx, y = (s_.proj.cy - p.y) / s_.proj.ky;
+            const float dx = (x - b.x * s_.proj.adjust()) / (25 * s_.proj.adjust()), dy = (y - (b.y + rise_)) / 25;
+            return dx * dx + dy * dy <= 1;
+        };
         const bool over = s_.any(on);
         if (over != b.over) {
             b.over = over;
-            b.focus.once(over ? on_ : off_);
+            if (!swatch) b.focus.once(over ? on_ : off_);
             if (over) s_.hover("WIPL_SE_BT_TARGETTING", on);
         }
         if (s_.pressed(kA, on)) {
+            if (swatch) { s_.play("WIPL_SE_DECIDE"); chosen(b.id); color_picked_ = true; break; }
             b.press.once(press_);
             pressed_ = b.id;
             phase_ = kPressed;
@@ -433,7 +484,8 @@ void GameSettings::draw_copy() {
     if (copy_ == kAskAdd) { write(word(Tr::kCopied), 0, 46, 0.8f, 1); return; }
     if (copy_ == kTold) {
         write(word(told_), 0, 46, 0.8f, 1);
-        if (told_ == Tr::kDiscUnreadable && !told_code_.empty()) write("(" + told_code_ + ")", 0, -16, 0.6f, 1);
+        if (told_ == Tr::kDiscUnreadable && told_code_ == "A") write(word(mods_offered_ ? Tr::kNoWiiCopy : Tr::kRestartForDisc), 0, -16, 0.55f, 1);    // "A": no hardware access
+        else if (told_ == Tr::kDiscUnreadable && !told_code_.empty()) write("(" + told_code_ + ")", 0, -16, 0.6f, 1);
         return;
     }
     const u32 total = job_->total(), done = std::min(job_->done(), total);
@@ -482,6 +534,20 @@ void GameSettings::draw() {
         }
     }
     for (Button& b : buttons_) {
+        if (b.id >= kSwatch && b.id < kSwatch + 16) {
+            const int i = b.id - kSwatch;
+            const bool on = i == color_, over = b.over;
+            const float scale = on || over ? 1.1f : 1;
+            const Mtx at = Mtx::translate(b.x * s_.proj.adjust(), b.y + rise_) * Mtx::scale(scale * s_.proj.adjust(), scale);
+            const float w = 42 * at.m[0][0] * s_.proj.kx, h = 42 * at.m[1][1] * s_.proj.ky;
+            const float cx = s_.proj.cx + at.m[0][3] * s_.proj.kx, cy = s_.proj.cy - at.m[1][3] * s_.proj.ky;
+            if (on && ring_) {                            // a ring of the menu's blue around the one in use
+                const float rw = w * 1.26f, rh = h * 1.26f;
+                gfx::image(*ring_, cx - rw / 2, cy - rh / 2, rw, rh, rgba(52, 190, 237, (int)(255 * ink_)));
+            }
+            if (swatch_[i]) gfx::image(*swatch_[i], cx - w / 2, cy - h / 2, w, h, rgba(255, 255, 255, (int)(255 * ink_)));
+            continue;
+        }
         const Mtx at = place(b);
         Pane& label = lyt_.at("T_BtnB");
         lyt_.set_text("T_BtnB", b.label);

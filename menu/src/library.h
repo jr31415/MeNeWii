@@ -32,7 +32,7 @@ public:
     void moved(const std::string& key, int volume, const std::string& path);      // the same one, elsewhere
 
     // Folders of channels: each has a place on the menu under folder_key(), and places of its own.
-    struct Folder { int id = 0; std::string name; std::vector<std::string> places; };
+    struct Folder { int id = 0; std::string name; std::vector<std::string> places; int color = 0; };     // colour: an index into kFolderColors (channel_art.h)
     const std::vector<Folder>& folders() const { return folders_; }
     Folder* folder(int id);
     int add_folder(const std::string& name);          // the new one's number

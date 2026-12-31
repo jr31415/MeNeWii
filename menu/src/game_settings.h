@@ -15,11 +15,13 @@ public:
     explicit GameSettings(Shared& s);                 // throws Error if the console's files lack something
     // mods: the game is a Wii one, which mods can be for. copy: it is the disc in the drive.
     void open(const riiv::Disc& disc, bool mods, bool copy);
-    void open_folder(const std::string& name);        // a folder's: its name, and removing it
+    // A folder's: its name and colour, and removing it. chosen_color() after kColor.
+    void open_folder(const std::string& name, int color);
+    int chosen_color() const { return color_; }
     bool copying() const { return job_ && !job_->over(); }    // then nothing else should be started
     void drop() { phase_ = kAway; if (job_) job_->cancel(); }    // gone at once
     bool active() const { return phase_ != kAway; }   // then it takes the input and is drawn over the screen
-    enum Event { kNone, kClosed, kLaunch, kRename, kDelete };
+    enum Event { kNone, kClosed, kLaunch, kRename, kDelete, kColor };
     Event step();                                     // one frame
     float shown() const;                              // how far it has come, 0 to 1: the screen behind blurs with it
     void draw();
@@ -28,7 +30,8 @@ private:
     enum Page { kList, kPatches, kTarget, kCopy, kDeleting };
     enum Copy { kBusy, kAskReplace, kAskAdd, kTold };     // what the copy's page shows
     enum Phase { kAway, kComing, kUp, kPressed, kGoing };
-    enum Id { kBack, kPatchesButton, kLaunchButton, kCopyButton, kSdButton, kUsbButton, kCancelButton, kYesButton, kNoButton, kRenameButton, kDeleteButton, kOption };    // kOption + its index in the section
+    // kSwatch + a colour's index in kFolderColors (channel_art.h; at most 16). kOption + its index in the section.
+    enum Id { kBack, kPatchesButton, kLaunchButton, kCopyButton, kSdButton, kUsbButton, kCancelButton, kYesButton, kNoButton, kRenameButton, kDeleteButton, kSwatch, kOption = kSwatch + 16 };
     struct Button {
         int id;
         float x, y, width;                            // its middle in layout units; its width before the file's own scale
@@ -90,6 +93,9 @@ private:
     std::string trouble_;
     bool mods_offered_ = true, copy_offered_ = false;
     std::string folder_;                              // a folder's name; "": the window is a game's
+    int color_ = 0;                                    // the folder's, while its window is open
+    bool color_picked_ = false;
+    Tex swatch_[16], ring_;
     std::shared_ptr<DiscCopy> job_;
     Copy copy_ = kBusy;
     Tr told_ = Tr::kDiscUnreadable;                   // of kTold

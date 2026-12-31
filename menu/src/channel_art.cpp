@@ -354,30 +354,55 @@ Bytes app_icon(const Art& art) {
     return b.file("icon");
 }
 
+}  // namespace
+
 // A folder, seen from the front: its tab, and the sheet in front of what it holds, glossy as the
 // menu's buttons are: lighter towards the top, with a shine across the upper part and a shadow under it.
-void folder_shape(Board& b, float x, float y, float w, float h) {
-    const u32 edge = 0x86CBEAFF, edge_low = 0x4E9CC6FF, body = 0xE4F5FDFF, body_low = 0xA6D6F0FF;
+const std::vector<FolderColor> kFolderColors = {
+    {0xE4F5FDFF, 0xA6D6F0FF, 0x86CBEAFF, 0x4E9CC6FF},     // blue, the menu's own
+    {0xE9E9ECFF, 0xB7B8C2FF, 0x9496A3FF, 0x60636FFF},     // grey
+    {0xF5E9E4FF, 0xE0B7A3FF, 0xD69B82FF, 0xA6603FFF},     // brown
+    {0xFBE9E9FF, 0xF0ADADFF, 0xE88484FF, 0xBA4747FF},     // red
+    {0xFCEFE2FF, 0xF4C98FFF, 0xEDA94FFF, 0xC37A17FF},     // orange
+    {0xFBF5DFFF, 0xEFDD8DFF, 0xE4C941FF, 0xB89A12FF},     // yellow
+    {0xE9F5E2FF, 0xB6DD98FF, 0x8FC763FF, 0x5C9330FF},     // green
+    {0xE0F3EEFF, 0xA0DBCAFF, 0x5CC2A3FF, 0x2E8F72FF},     // teal
+    {0xE2EEFCFF, 0x9CC6F1FF, 0x5C9BE6FF, 0x2E6BB3FF},     // sky, a darker blue
+    {0xE8E4FBFF, 0xC0AFF0FF, 0x9B7DE6FF, 0x6D4BB3FF},     // purple
+    {0xFBE4F3FF, 0xF0AFD8FF, 0xE67DBCFF, 0xB34B8CFF},     // pink
+    {0xEDEDE5FF, 0xCFCFB0FF, 0xACAC7EFF, 0x7A7A4FFF},     // olive
+    {0xE4FBF9FF, 0xA6EEE7FF, 0x5CD8CCFF, 0x2EA59AFF},     // turquoise
+    {0xF9E4FBFF, 0xE2A6EEFF, 0xC95CD8FF, 0x962EA5FF},     // magenta
+    {0xFBEEE4FF, 0xEFCBA7FF, 0xE4A563FF, 0xB3752FFF},     // tan
+    {0xE4E8FBFF, 0xA7B7EFFF, 0x6384E4FF, 0x2F56B3FF},     // indigo
+};
+
+namespace {
+void folder_shape(Board& b, float x, float y, float w, float h, const FolderColor& c) {
+    const u32 edge = c.edge, edge_low = c.edge_low, body = c.body, body_low = c.body_low;
     const int tab_w = (int)(w * 0.4f), tab_h = (int)(h * 0.2f), round = (int)(h * 0.12f);
     b.picture(rounded((int)w + 8, (int)h + 8, round, 5), x, y - 3, w + 8, h + 8, 0x00000050, 0x00000050);
-    b.picture(rounded(tab_w, tab_h * 2, round), x - w / 2 + tab_w / 2.0f, y + h / 2, (float)tab_w, tab_h * 2.0f, 0xA8DDF3FF, edge);
+    // The lid a little lighter than the edge, toward white.
+    u32 tab_lid = 0xFF;
+    for (int k = 24; k >= 8; k -= 8) tab_lid |= (u32)std::min(255, (int)(edge >> k & 255) + (255 - (int)(edge >> k & 255)) * 2 / 5) << k;
+    b.picture(rounded(tab_w, tab_h * 2, round), x - w / 2 + tab_w / 2.0f, y + h / 2, (float)tab_w, tab_h * 2.0f, tab_lid, edge);
     b.picture(rounded((int)w, (int)h, round), x, y, w, h, edge, edge_low);
     b.picture(rounded((int)w - 4, (int)h - 4, round - 2), x, y, w - 4, h - 4, body, body_low);
     const int shine = (int)(h * 0.44f);
     b.picture(rounded((int)w - 8, shine, round - 2), x, y + (h - shine) / 2 - 4, w - 8, (float)shine, 0xFFFFFFF0, 0xFFFFFF38);
 }
 
-Bytes folder_icon() {
+Bytes folder_icon(int color) {
     Board b;
     paper(b);
-    folder_shape(b, 0, -6, 116, 76);
+    folder_shape(b, 0, -6, 116, 76, kFolderColors[(size_t)color % kFolderColors.size()]);
     return b.file("icon");
 }
 
 }  // namespace
 
-void make_folder_art(Channel& c) {
-    Bytes data = folder_icon();
+void make_folder_art(Channel& c, int color) {
+    Bytes data = folder_icon(color);
     c.icon = {0, (u32)data.size()};
     c.data = std::make_shared<const Bytes>(std::move(data));
 }

@@ -34,29 +34,6 @@ int tw = 0, th = 0;                                   // off-screen target size,
 Material last;                                        // what the GPU is set up for
 enum { kNothing, kPlain, kPlainTex, kLayout } state = kNothing;
 int coords = -1;
-const Texture* clip = nullptr;                        // what drawing is confined by, and ...
-float clip_at[4];                                     // ... where: x, y, w, h
-
-// One more stage after the `stages` that draw: the opacity is taken away where the clip's picture says.
-// Its place in that picture is made from where each corner is on the screen.
-void confine(int nc, int stages) {
-    if (!clip) return;
-    const float sx = 2 / clip_at[2], sy = 2 / clip_at[3];
-    ::Mtx at = {{sx, 0, 0, -clip_at[0] * sx}, {0, sy, 0, -clip_at[1] * sy}, {0, 0, 1, 0}};
-    GX_LoadTexMtxImm(at, GX_TEXMTX0, GX_MTX2x4);
-    // The coordinates before it come with the corners; one of them may have been the clip's a moment ago.
-    for (int i = 0; i < nc; i++) GX_SetTexCoordGen(GX_TEXCOORD0 + i, GX_TG_MTX2x4, GX_TG_TEX0 + i, GX_IDENTITY);
-    GX_SetTexCoordGen(GX_TEXCOORD0 + nc, GX_TG_MTX2x4, GX_TG_POS, GX_TEXMTX0);
-    GX_SetNumTexGens(nc + 1);
-    GX_SetTevOrder(stages, GX_TEXCOORD0 + nc, GX_TEXMAP7, GX_COLORNULL);
-    GX_SetTevSwapMode(stages, GX_TEV_SWAP0, GX_TEV_SWAP0);
-    GX_SetTevColorIn(stages, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_CPREV);
-    GX_SetTevAlphaIn(stages, GX_CA_APREV, GX_CA_ZERO, GX_CA_TEXA, GX_CA_ZERO);
-    GX_SetTevColorOp(stages, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    GX_SetTevAlphaOp(stages, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    GX_SetNumTevStages((u8)(stages + 1));
-}
-
 void vertices(int nc) {                               // position, colour, texture coordinates
     if (nc == coords) return;
     coords = nc;
@@ -96,7 +73,6 @@ void plain(const Texture* t) {
         GX_SetTevOrder(GX_TEVSTAGE0, t ? GX_TEXCOORD0 : GX_TEXCOORDNULL, t ? GX_TEXMAP0 : GX_TEXMAP_NULL, GX_COLOR0A0);
         GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
         GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
-        confine(t ? 1 : 0, 1);
     }
     if (t) bind(0, *t, GX_CLAMP, GX_CLAMP);
 }
@@ -250,18 +226,42 @@ void scissor(int x, int y, int w, int h) {
 }
 void scissor_off() { GX_SetScissor(0, 0, tw ? tw : kW, th ? th : kH); }
 
+// The shape is put into the depth buffer, which nothing else here uses, and drawing then passes only
+// where it is. Whatever the drawing is made of is cut alike, pictures that are not blended with what
+// is under them included. The edge is a hard one: the rim drawn over it hides that.
 void clip_begin(const Texture& outside, float x, float y, float w, float h) {
-    clip = &outside;
-    clip_at[0] = x; clip_at[1] = y; clip_at[2] = w; clip_at[3] = h;
-    bind(7, outside, GX_MIRROR, GX_MIRROR);
-    state = kNothing; coords = -1;                    // all is set up again, with the clip's stage
-}
-void clip_end() {
-    if (!clip) return;
-    clip = nullptr;
-    for (int i = 0; i <= kMaxCoords; i++) GX_SetTexCoordGen(GX_TEXCOORD0 + i, GX_TG_MTX2x4, GX_TG_TEX0 + i, GX_IDENTITY);
+    const f32 mw = (f32)(tw ? tw : kW), mh = (f32)(th ? th : kH);
+    GX_SetColorUpdate(GX_FALSE);
+    // First the whole rectangle at the far end, over what an earlier shape may have left there...
+    GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
+    GX_SetViewport(0, 0, mw, mh, 1, 1);
+    quad(nullptr, x, y, w, h, 0xFFFFFFFF, nullptr);
+    GX_SetViewport(0, 0, mw, mh, 0, 1);
+    // ... then, at the depth all drawing has, what of it is inside: where the picture is less than half.
+    state = kNothing; coords = -1;
+    vertices(1);
+    bind(0, outside, GX_MIRROR, GX_MIRROR);           // a quarter, turned over for the others
+    GX_SetNumTevStages(1);
+    GX_SetTevSwapMode(GX_TEVSTAGE0, GX_TEV_SWAP0, GX_TEV_SWAP0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_REPLACE);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GX_SetAlphaCompare(GX_LESS, 128, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetZCompLoc(GX_FALSE);                         // depth is written after that test, not before
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; i++) {
+        const bool r = i == 1 || i == 2, b = i >= 2;
+        GX_Position2f32(r ? x + w : x, b ? y + h : y);
+        GX_Color1u32(0xFFFFFFFF);
+        GX_TexCoord2f32(r ? 2.0f : 0.0f, b ? 2.0f : 0.0f);
+    }
+    GX_End();
+    GX_SetZCompLoc(GX_TRUE);
+    GX_SetColorUpdate(GX_TRUE);
+    GX_SetZMode(GX_TRUE, GX_EQUAL, GX_FALSE);
     state = kNothing; coords = -1;
 }
+void clip_end() { GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE); }
 
 void image(const Texture& t, float x, float y, float w, float h, u32 tint, const float* uv) {
     float below[4];                                   // with rows above the picture, v counts from under them
@@ -378,7 +378,6 @@ void layout_quad(const Material& m, const LV v[4]) {
         }
         GX_SetAlphaCompare(m.comp0, m.ref0, m.aop, m.comp1, m.ref1);
         GX_SetBlendMode(m.blend, m.src, m.dst, m.lop);
-        confine(nc, m.nstage);
     }
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     for (int i = 0; i < 4; i++) {

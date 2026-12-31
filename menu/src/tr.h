@@ -11,7 +11,7 @@ enum class Tr {
     kFileDamaged, kTakeOffDamaged, kTakeOffMissing, kTakeOff, kPutOn, kYes, kNo, kNoKey, kUnreadable,
     kNeedsD2x, kNotStartable, kNeedsNintendont, kNotKept,
     kPanelTitle, kLaunchPatchesButton, kLaunchPatches, kPage, kModsUnreadable, kNoPatches, kLaunch, kBack, kChoicesNotSaved,
-    kCopyDiscButton, kCopyDisc, kSdCard, kUsbDrive, kCopying, kKeepDisc, kCancel, kCopied, kDiscUnreadable, kNoRoom, kNotWritten,
+    kCopyDiscButton, kCopyDisc, kSdCard, kUsbDrive, kCopying, kKeepDisc, kCancel, kCopied, kDiscUnreadable, kRestartForDisc, kNoWiiCopy, kNoRoom, kNotWritten,
     kNoSdCard, kNoUsbDrive, kReplaceCopy, kMinutesLeft,
     kFolder, kNewFolder, kRename, kDeleteFolder, kConfirmDelete, kEmptyFolder,
     kCount

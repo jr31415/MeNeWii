@@ -34,6 +34,7 @@ std::string Library::text() const {
         if (!places_[i].empty()) t += fmt("place %d ", (int)i) + places_[i] + "\n";
     for (const Folder& f : folders_) {
         t += fmt("folder %d ", f.id) + f.name + "\n";
+        if (f.color) t += fmt("color %d %d\n", f.id, f.color);
         for (size_t i = 0; i < f.places.size(); i++)
             if (!f.places[i].empty()) t += fmt("in %d %d ", f.id, (int)i) + f.places[i] + "\n";
     }
@@ -68,6 +69,10 @@ bool Library::parse(const Bytes& file) {
             char* after = nullptr;
             const long id = std::strtol(line.c_str() + 7, &after, 10);
             if (id > 0 && id < 10000 && *after == ' ' && !folder((int)id)) folders_.push_back({(int)id, after + 1, {}});
+        } else if (!line.compare(0, 6, "color ")) {
+            char* after = nullptr;
+            const long id = std::strtol(line.c_str() + 6, &after, 10), color = std::strtol(after, nullptr, 10);
+            if (Folder* f = folder((int)id); f && color > 0 && color < 16) f->color = (int)color;
         } else if (!line.compare(0, 3, "in ")) {
             char *after = nullptr, *past = nullptr;
             const long id = std::strtol(line.c_str() + 3, &after, 10), i = std::strtol(after, &past, 10);

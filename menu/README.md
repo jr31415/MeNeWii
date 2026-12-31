@@ -79,6 +79,8 @@ Opened, a GameCube game's channel is heard with the Wii Menu's own tune for a Ga
 
 The cogwheel on the Disc Channel also has **Copy disc**, to the SD card or a USB drive. A Wii disc becomes `wbfs/<title> [<id>]/<id>.wbfs`, split under 4 GB; only what lies in the disc's partitions is kept, and nothing is decrypted. A GameCube disc becomes `games/<title> [<id>]/game.iso` (`disc2.iso` for a second disc), 1.4 GB. When it is done MeNeWii offers to add it to the menu.
 
+**Wii discs cannot be copied at present.** To show a Wii disc's banner the menu opens its partition through IOS, which takes away the hardware access that copying reads the drive with. A GameCube disc is not opened so; if a Wii disc was in earlier, turn the console off and on with the GameCube disc in.
+
 A copy is written under a `.part` name and given its own only once all of it is there, so one that is cancelled or fails (the button, a disc that will not read, no room, the console switched off) leaves no game behind. HOME does nothing while a copy runs. A USB drive must be FAT32 to be written to.
 
 The drive is read through its own registers, which needs the full hardware access MeNeWii already has (`<ahb_access/>`): it is reset by its pins and the disc's ID read first, as CleanRip does. A disc that will not read is reported with a short code (`A` no access, `T` no answer, `E` and the drive's own error, `N` nothing arrived, `I` in front for the ID read, `H` not a disc's header), and more is put in `menewii/log.txt`. On a console the first build could not read a disc; **this one has not been tried there**.
@@ -89,7 +91,7 @@ MeNeWii's own words are in each of the console's languages (`src/tr.cpp`). The m
 
 Pointing at an empty place on the grid and pressing A asks whether to make a folder there. A channel is put in one by holding A and B on it and letting go on the folder, and taken out by letting go outside the open folder's window or on its Back. A folder holds four pages of channels; it cannot hold another folder or the Disc Channel. Its tile shows the first four.
 
-An open folder is a window over the menu (`src/folder_window.cpp`). The window, its two buttons, the shade behind it and the way it comes and goes are the console's own pop-up window's, the places are cut to the shape of the menu's tiles, and pointing, pressing, sounds and rumble are those of the menu. Settings has Rename (the console's keyboard) and Delete folder, which puts its channels back on the grid. When a channel's screen is open, + and − reach a folder as they do any channel: its window shows, and its arrows lead on. Folders are kept in `menewii/menu.txt` on the SD card; nothing is written to the console.
+An open folder is a window over the menu (`src/folder_window.cpp`). The window, its two buttons, the shade behind it and the way it comes and goes are the console's own pop-up window's, the places are cut to the shape of the menu's tiles, and pointing, pressing, sounds and rumble are those of the menu. Settings has Rename (the console's keyboard), Delete folder, which puts its channels back on the grid, and sixteen colours for the folder's tile. When a channel's screen is open, + and − reach a folder as they do any channel: its window shows, and its arrows lead on. Folders are kept in `menewii/menu.txt` on the SD card; nothing is written to the console.
 
 ## Game settings and patches
 

@@ -23,7 +23,7 @@ Slot folder_slot(Shared& s, const Library::Folder& f, std::shared_ptr<std::vecto
     Channel c;
     c.key = Library::folder_key(f.id);
     c.name = f.name;
-    make_folder_art(c);
+    make_folder_art(c, f.color);
     Slot t;
     t.kind = Slot::kChannel;
     t.ch = std::make_shared<Channel>(c);
@@ -223,6 +223,8 @@ bool Menu::folder_window_step(bool input) {
         if (e == GameSettings::kDelete) {
             unfold();
             for (int k = 0; k < kSlots; k++) if (slots[k].folder == number) { delete_folder(k); break; }
+        } else if (e == GameSettings::kColor) {
+            recolor_folder(options_of_folder_->chosen_color());
         } else if (e == GameSettings::kRename) {
             const Library::Folder* f = s_.library.folder(number);
             try {
@@ -270,6 +272,19 @@ void Menu::rename_folder(const std::string& name) {
         t.noise = noise;
     }
     main->rename_folder(name);
+    s_.library.save_soon(s_);
+}
+
+void Menu::recolor_folder(int color) {
+    Library::Folder* f = s_.library.folder(main->folder());
+    if (!f) return;
+    f->color = color;
+    for (Slot& t : root_) {
+        if (t.folder != f->id) continue;
+        const float noise = t.noise;
+        t = folder_slot(s_, *f, t.inside);
+        t.noise = noise;
+    }
     s_.library.save_soon(s_);
 }
 
@@ -668,7 +683,7 @@ void Menu::grid_step(bool input) {
     else if (choice == MainScreen::kFolderOptions) {
         try {
             if (!options_of_folder_) options_of_folder_.reset(new GameSettings(s_));
-            if (const Library::Folder* f = s_.library.folder(main->folder())) options_of_folder_->open_folder(f->name);
+            if (const Library::Folder* f = s_.library.folder(main->folder())) options_of_folder_->open_folder(f->name, f->color);
         } catch (const Error&) {}
     }
     else if (choice == MainScreen::kOptions) go(kOptions, 6);

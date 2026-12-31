@@ -31,7 +31,11 @@ struct Art {
 };
 
 // A folder's tile: its shape alone, over which the menu draws the icons of what is in it.
-void make_folder_art(Channel& c);
+// The folder colours offered in its settings, as the menu's own buttons and icons are tinted: a
+// darker shade for the edge and the underside, a lighter one for the lid and its shine.
+struct FolderColor { u32 body, body_low, edge, edge_low; };
+extern const std::vector<FolderColor> kFolderColors;
+void make_folder_art(Channel& c, int color);
 
 // Makes the icon and banner and leaves them in `c` (data, icon, banner).
 void make_channel_art(const Art& art, Channel& c);

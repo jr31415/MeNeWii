@@ -60,6 +60,7 @@ private:
     bool folder_window_step(bool input);              // the folder's settings and naming; true while they are up
     void unfold();                                    // the menu's own places on screen again, at once
     void rename_folder(const std::string& name);      // the open one
+    void recolor_folder(int color);
     void delete_folder(int place);                    // what was in it goes back among the others
 
     std::vector<Slot> root_;                          // while a folder is open: the menu's places
