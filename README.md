@@ -9,7 +9,7 @@ A Wii Menu replacement that looks and behaves like the original, with extra feat
   <img src="screenshots/09-copying.png" width="49%" alt="Copying a disc">
 </p>
 
-> **Warning.** MeNeWii writes to the Wii's internal memory, as the Wii Menu does (settings, the Message Board, friends and mail). A fault could damage that data, or stop the console starting properly. Make a NAND backup with BootMii first, and keep Priiloader installed: holding Reset while switching on opens it. There is no warranty; you use it at your own risk.
+> **Warning.** MeNeWii writes to the Wii's internal memory, as the Wii Menu does (settings, the Message Board, friends and mail). A fault could damage that data, or stop the console starting properly. Make a NAND backup with BootMii first, and keep Priiloader installed: holding Reset while switching on opens it. There is no warranty; you use it at your own risk. See [when it writes](#when-menewii-writes-to-the-wiis-memory).
 
 ## Install
 
@@ -64,6 +64,20 @@ In Priiloader's menu:
 3. In Wii Settings > MeNeWii Settings > GameCube Games, add them to the menu.
 
 A GameCube disc in the drive starts without Nintendont.
+
+## When MeNeWii writes to the Wii's memory
+
+Most of the time it does not. Looking through channels, moving them, making folders, adding or removing games, choosing mods and copying discs write nothing to the Wii's internal memory: what MeNeWii keeps of its own is on the SD card.
+
+It does write in these cases:
+
+- **Starting something, or switching off.** When a game or app is started, or the Wii is turned off or restarted, the console's settings file is saved again, usually with nothing changed. The Wii Remote library does this, as in much homebrew.
+- **Starting a Wii game or channel** (disc, backup or `.wad`) also adds it to the play history on the Message Board, as the real Wii Menu does. GameCube games and homebrew apps are not added.
+- **New mail.** If you use WiiConnect24, messages that arrive are moved onto the Message Board.
+- **Changes you make:** settings (Wii Settings and the HOME Menu's Wii Remote Settings), the Message Board (writing, sending, moving, deleting) and the Address Book.
+- **Installing it.** Priiloader keeps its copy of MeNeWii in the Wii's memory.
+
+MeNeWii does not install games or channels, and moving or removing a channel only changes a file on the SD card. A game you play still saves its own data as usual.
 
 ## What this is and what this isn't
 
