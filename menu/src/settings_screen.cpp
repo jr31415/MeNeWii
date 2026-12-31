@@ -777,10 +777,12 @@ int SettingsScreen::take_network(int what) {
 }
 
 bool SettingsScreen::refuses(const std::string& path) {
-    // These two are left to the Wii Menu: their pages would claim to have done it.
+    // Left to the Wii Menu. The first two pages would claim to have done what they have not; the
+    // Internet's settings have not worked well on a console.
     static const struct { const char* page; const char* said; } kElsewhere[] = {
         {"ommon0201", "To use the Nintendo Wi-Fi\nUSB Connector, please go to\nthe regular Wii Menu."},
-        {"ommon0209", "To set up an AOSS connection,\nplease go to the regular\nWii Menu."}};
+        {"ommon0209", "To set up an AOSS connection,\nplease go to the regular\nWii Menu."},
+        {"internet/internet_index", "To change Internet settings,\nplease go to the regular\nWii Menu."}};
     for (const auto& n : kElsewhere)
         if (path.find(n.page) != std::string::npos) {
             dialog_.open(n.said, s_.files.text(46));

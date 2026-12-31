@@ -44,4 +44,5 @@ powerpc-eabi-g++ "${objs[@]}" "${mach[@]}" -L"$DEVKITPRO/libogc/lib/wii" -L"$DEV
 elf2dol build/boot.elf build/boot.dol
 mkdir -p dist/apps/menewii
 cp build/boot.dol hbc/meta.xml dist/apps/menewii/
+cp ../LICENSE ../THIRD_PARTY.md ../licenses/GPL-3.0.txt dist/apps/menewii/
 echo "built menu/dist/apps/menewii"
